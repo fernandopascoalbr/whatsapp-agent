@@ -36,3 +36,6 @@
 - A feature é em parte estrutural (organização, armazenamento); as histórias 2 e 3 têm o desenvolvedor
   como persona, como na spec 001.
 - Revisão feita pelo Product Owner; o Auditor ainda deve procurar lacunas antes do plan.
+- Reavaliado após a auditoria, ciclo 1: os ajustes de isolamento, recuperação, prazos e rastreio mantêm
+  todos os itens atendidos. Os comandos `pnpm check:env` e `pnpm check:secrets` são citados por já
+  existirem desde a 001.

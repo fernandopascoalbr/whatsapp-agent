@@ -47,7 +47,22 @@
 - [x] CHK023 O que depende de pessoa está registrado como pendência que não bloqueia? [Dependency, Spec §FR-031, §Assumptions]
 - [x] CHK024 Cada requisito funcional tem cenário de aceite, critério de sucesso ou forma de revisão que o comprove? [Traceability, Spec §Requirements]
 
+## Isolation, Recovery and Traceability (acrescentado após a auditoria, ciclo 1)
+
+- [x] CHK025 O isolamento entre dados da aplicação e da integração está definido nos dois sentidos, com a exceção administrativa declarada e cenários de recusa? [Completeness, Spec §FR-019, §US2.11, §SC-012]
+- [x] CHK026 O reinício do backend sem armazenamento define respostas, saúde, recuperação e prazo de falha da subida, sem conflito entre si? [Consistency, Recovery, Spec §FR-026, §US2.7-10, §SC-007]
+- [x] CHK027 Os prazos e a possibilidade de contagem em dobro dos avisos não confirmados estão quantificados? [Clarity, Spec §FR-024, §SC-007, §Edge Cases]
+- [x] CHK028 Os requisitos distinguem registro antigo inexistente, inválido e ilegível? [Edge Case, Spec §FR-023, §US2.13]
+
 ## Notes
+
+- Ciclo 1 do Auditor (REPROVADO no commit f80e98c): CHK024 estava marcado sem sustentação, pois havia
+  requisitos sem cenário (FR-018, FR-019, FR-027, FR-028 entre eles). Reavaliado após os ajustes:
+  FR-001 a FR-004 (US3.1-4, SC-008, SC-009); FR-005 a FR-011 (US1.1-8, SC-001, SC-002); FR-012 a
+  FR-015 (US5.1-5, SC-004, SC-010; as ferramentas de FR-014 também pela revisão do plan); FR-016 a
+  FR-018 (US4.1-6, SC-003); FR-019 (US2.11, SC-012); FR-020 (US2.5, 14, 15); FR-021 e FR-022 (US2.1,
+  3, 6); FR-023 (US2.1, 2, 13); FR-024 (US2.4, 7, SC-006, SC-007); FR-025 e FR-026 (US2.7-10, SC-007);
+  FR-027 (US2.4, 15, 16); FR-028 (US2.12, SC-008, SC-010); FR-029 (US3.5); FR-030 e FR-031 (US3.6).
 
 - Avaliação feita pelo Product Owner a pedido do orquestrador, para o fluxo sem aprovação humana.
 - CHK014 reprovou na primeira passada (o cenário de indisponibilidade presumia serviço separado da

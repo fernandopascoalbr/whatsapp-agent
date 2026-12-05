@@ -106,7 +106,7 @@ configuração têm "Verificar:" com resultado esperado.
 - [X] T052 [US5] Escrever `infra/test/docs.test.mjs`: todo item de `.env.example` e todo script `env:*`, `check:*`, `install`, `lint`, `test`, `build`, `pipeline` aparecem em `README.md`; `pipeline` aparece como `pnpm run pipeline`, e a forma sem `run` não ocorre em `README.md` nem em `docs/`; os quatro serviços, a porta publicada e cada linha da tabela de comunicações aparecem em `docs/architecture.md`
 - [X] T053 [P] [US5] Escrever `docs/architecture.md` a partir do plan: partes e responsabilidades, comunicações permitidas (quem inicia, finalidade, autenticação) e proibidas, portas e motivo, saúde e disponibilidade, ordem de build e inicialização, modos, retenção, filtro de log e seu custo, o que fica reservado a histórias futuras
 - [X] T054 [P] [US5] Escrever `README.md`: pré-requisitos com versões (inclusive máquina de referência e recomendação do Node 24 mais recente), passos do clone ao ambiente saudável, geração de segredos, todos os comandos (`pnpm run pipeline`, explicando que o `run` é obrigatório porque `pipeline` também é comando nativo do pnpm), dependência alterada em dev, porta ocupada, alteração de `WEBHOOK_SECRET`/`POSTGRES_PASSWORD`, alerta sobre `docker compose config`, links para `docs/`. Verificar: T052 passa
-- [ ] T055 [US5] Comprovar US5 cenários 4 e 5 e SC-008: portas abertas (`docker compose ps`) iguais às documentadas, versões explícitas, toda ligação do `compose.yaml` presente em `docs/architecture.md`
+- [X] T055 [US5] Comprovar US5 cenários 4 e 5 e SC-008: portas abertas (`docker compose ps`) iguais às documentadas, versões explícitas, toda ligação do `compose.yaml` presente em `docs/architecture.md`
 
 ## Phase 8: Polish e gate do PR
 

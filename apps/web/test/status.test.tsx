@@ -1,7 +1,8 @@
-import { act, cleanup, render, screen } from '@testing-library/react';
+import { act, cleanup, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../src/app/App';
 import { StatusPanel } from '../src/features/status';
+import { renderIn } from './render';
 
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
@@ -26,7 +27,7 @@ describe('estado das ligações', () => {
   });
 
   async function show() {
-    render(<StatusPanel />);
+    renderIn('en', <StatusPanel />);
     await advance(0);
   }
 
@@ -34,18 +35,18 @@ describe('estado das ligações', () => {
 
   function expectStates(backend: string, integration: string) {
     expect(text('backend-status')).toBe(`Backend: ${backend}`);
-    expect(text('integration-status')).toBe(`Integração de WhatsApp: ${integration}`);
+    expect(text('integration-status')).toBe(`WhatsApp integration: ${integration}`);
   }
 
   for (const [value, label] of [
-    ['available', 'disponível'],
-    ['unavailable', 'indisponível'],
-    ['unauthenticated', 'não autenticada'],
+    ['available', 'available'],
+    ['unavailable', 'unavailable'],
+    ['unauthenticated', 'not authenticated'],
   ] as const) {
     it(`backend disponível e integração ${label}`, async () => {
       fetchMock.mockResolvedValue(health(value));
       await show();
-      expectStates('disponível', label);
+      expectStates('available', label);
     });
   }
 
@@ -61,7 +62,7 @@ describe('estado das ligações', () => {
     it(`${name} → backend indisponível e integração desconhecida`, async () => {
       fetchMock.mockImplementation(answer);
       await show();
-      expectStates('indisponível', 'desconhecida');
+      expectStates('unavailable', 'unknown');
     });
   }
 
@@ -74,9 +75,9 @@ describe('estado das ligações', () => {
     );
     await show();
     await advance(4900);
-    expectStates('verificando', 'verificando');
+    expectStates('checking', 'checking');
     await advance(200);
-    expectStates('indisponível', 'desconhecida');
+    expectStates('unavailable', 'unknown');
   });
 
   it('atualiza a cada 10 s e acompanha a queda e o retorno', async () => {
@@ -84,13 +85,13 @@ describe('estado das ligações', () => {
     fetchMock.mockRejectedValueOnce(new TypeError('rede'));
     fetchMock.mockResolvedValueOnce(health('available'));
     await show();
-    expectStates('disponível', 'disponível');
+    expectStates('available', 'available');
     await advance(9900);
     expect(fetchMock).toHaveBeenCalledTimes(1);
     await advance(100);
-    expectStates('indisponível', 'desconhecida');
+    expectStates('unavailable', 'unknown');
     await advance(10_000);
-    expectStates('disponível', 'disponível');
+    expectStates('available', 'available');
     expect(fetchMock).toHaveBeenCalledTimes(3);
   });
 
@@ -106,9 +107,9 @@ describe('estado das ligações', () => {
     fetchMock.mockImplementation(async (url) =>
       url === '/api/health' ? health('available') : json({ error: { code: 'UNAUTHORIZED' } }, 401),
     );
-    render(<App />);
+    renderIn('en', <App />);
     await advance(20_000);
-    expectStates('disponível', 'disponível');
+    expectStates('available', 'available');
     expect(fetchMock.mock.calls.length).toBeGreaterThan(0);
     for (const [url] of fetchMock.mock.calls) expect(url).toMatch(/^\/api\//);
   });

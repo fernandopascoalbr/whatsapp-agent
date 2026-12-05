@@ -1,0 +1,11 @@
+# Somente para o cenário `prazo` de test:environment: atrasa o início do appdb pelo número de
+# segundos em APPDB_DELAY_SECONDS. Aplicado por COMPOSE_FILE, sobre o compose.yaml.
+services:
+  appdb:
+    entrypoint:
+      - /bin/sh
+      - -c
+      - 'sleep "$${APPDB_DELAY_SECONDS:?}"; exec /appdb/start.sh "$$@"'
+      - delay
+    environment:
+      APPDB_DELAY_SECONDS: "${APPDB_DELAY_SECONDS:-0}"

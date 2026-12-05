@@ -60,3 +60,4 @@ Uma linha por decisão tomada sem o humano.
 | 2026-12-05 | 003 | Gestão de contas identifica a conta pelo nome no corpo do pedido, nunca na URL, e a lista não traz identificador | O log de erro do nginx cita a URL (FR-019) e FR-017 limita os campos listados |
 | 2026-12-05 | 003 | Descarte de acessos e tentativas vencidos por serviço do backend a cada 60 s | Cumpre os prazos de 24 h e de 5 min após a volta sem agendador externo |
 | 2026-12-05 | 003 | Web segue em página única, composta por estado e papel, sem roteador | Poucas telas (constitution VI) |
+| 2026-12-05 | 003 | T056 executada no projeto compose novo whatsapp-agent-003, com .env sintético próprio do worktree, em vez de copiar o .env do worktree 002 e usar whatsapp-agent-002; a atualização sobre volumes da 002 fica provada pelo cenário atualizacao-002 | Decisão do coordenador: não copiar nem ler .env existentes; os volumes antigos dependem daquele arquivo |

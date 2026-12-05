@@ -125,7 +125,7 @@ e redefinida, tudo pela API.
 - [X] T053 [P] [US2] `docs/whatsapp-pairing.md`: roteiro com login do administrador e o que fica retido (FR-024)
 - [X] T054 [US3] Busca por `operador`/`OPERATOR`/`operator` fora de `specs/`: só restam a instância `operator` da Evolution, a atualização e os cenários antigos. Verificar: `git grep -in "operator\|operador" -- . ':!specs'` revisado
 - [X] T055 [US3] `pnpm verify:real` inteiro com código 0
-- [ ] T056 [US3] `COMPOSE_PROJECT_NAME=whatsapp-agent-002 pnpm run pipeline`, depois `check:env`, `check:secrets`, `check:retention` com a mesma variável. Os volumes desse projeto foram criados com o `.env` sintético do worktree `002-app-architecture`: copiá-lo com `cp` para este worktree, sem abrir nem exibir; se a permissão negar ou o arquivo faltar, parar e reportar BLOQUEADO, sem limpar volumes. Ao final, `env:down` e conferir `git status` sem `.env`
+- [X] T056 [US3] `COMPOSE_PROJECT_NAME=whatsapp-agent-002 pnpm run pipeline`, depois `check:env`, `check:secrets`, `check:retention` com a mesma variável. Os volumes desse projeto foram criados com o `.env` sintético do worktree `002-app-architecture`: copiá-lo com `cp` para este worktree, sem abrir nem exibir; se a permissão negar ou o arquivo faltar, parar e reportar BLOQUEADO, sem limpar volumes. Ao final, `env:down` e conferir `git status` sem `.env`
 - [ ] T057 [US3] Registrar resultados em `specs/003-accounts-auth/quickstart.md` e revisar os itens da 003 em `docs/validacao-final.md` (não marcar). Verificar: `pnpm verify`
 
 **Verificação**: T055 e T056 com código 0, e `pnpm verify`

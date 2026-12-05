@@ -4,7 +4,7 @@ import { NestFactory } from '@nestjs/core';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import request from 'supertest';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { ApiException, SafeExceptionFilter } from '../src/safe-exception.filter.js';
+import { ApiException, SafeExceptionFilter } from '../src/shared/safe-exception.filter.js';
 import { captureOutput, type Capture } from './capture-output.js';
 
 const SENTINEL = 'SENTINELA-CONTEUDO';

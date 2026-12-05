@@ -2,7 +2,7 @@ import { Body, Controller, Delete, Get, HttpCode, Inject, Post, Req, Res, UseGua
 import type { Request, Response } from 'express';
 import { COOKIE, OperatorGuard, sessionToken } from './operator.guard.js';
 import { Operator, SESSION_SECONDS } from './operator.js';
-import { ApiException } from './safe-exception.filter.js';
+import { ApiException } from '../../shared/safe-exception.filter.js';
 
 // Sem `Secure`: o acesso é HTTP, somente em loopback (research R10).
 const cookie = (value: string, maxAge: number) =>

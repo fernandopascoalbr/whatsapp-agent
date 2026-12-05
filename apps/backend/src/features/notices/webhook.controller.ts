@@ -1,9 +1,9 @@
 import type { IncomingMessage } from 'node:http';
 import { Body, Controller, HttpCode, Inject, Post } from '@nestjs/common';
 import type { NextFunction, Request, Response } from 'express';
-import { NoticesStore } from './notices-store.js';
-import { sameSecret } from './operator.js';
-import { ApiException } from './safe-exception.filter.js';
+import { ApiException } from '../../shared/safe-exception.filter.js';
+import { sameSecret } from '../../shared/secrets.js';
+import { NoticesStore } from '../../storage/index.js';
 
 export const WEBHOOK_PATH = '/webhooks/evolution';
 

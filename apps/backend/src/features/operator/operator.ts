@@ -1,14 +1,9 @@
-import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
+import { randomBytes } from 'node:crypto';
 import { Inject, Injectable } from '@nestjs/common';
-import { type Config, CONFIG } from './config.js';
+import { type Config, CONFIG } from '../../shared/config.js';
+import { digest, sameSecret } from '../../shared/secrets.js';
 
 export const SESSION_SECONDS = 8 * 60 * 60;
-
-const digest = (value: string) => createHash('sha256').update(value).digest();
-
-/** Comparação em tempo constante; os hashes igualam os tamanhos e não revelam o do segredo. */
-export const sameSecret = (given: string, expected: string): boolean =>
-  timingSafeEqual(digest(given), digest(expected));
 
 /**
  * Acesso de operador, somente em memória: reiniciar o backend exige novo login. Os tokens são

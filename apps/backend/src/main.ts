@@ -1,6 +1,6 @@
 import { createApp } from './app.js';
-import { ConfigError } from './config.js';
-import { log, logConfigError } from './log.js';
+import { ConfigError } from './shared/config.js';
+import { log, logConfigError } from './shared/log.js';
 
 // A saída padrão do Node para falhas não tratadas imprime a exceção, que pode citar dados.
 function fail(): never {

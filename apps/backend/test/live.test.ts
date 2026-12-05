@@ -2,7 +2,7 @@ import type { NestExpressApplication } from '@nestjs/platform-express';
 import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { createApp } from '../src/app.js';
-import { ConfigError } from '../src/config.js';
+import { ConfigError } from '../src/shared/config.js';
 import { testEnv } from './test-env.js';
 
 describe('GET /health/live', () => {

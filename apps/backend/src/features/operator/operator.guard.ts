@@ -1,7 +1,7 @@
 import { type CanActivate, type ExecutionContext, Inject, Injectable } from '@nestjs/common';
 import type { NextFunction, Request, Response } from 'express';
 import { Operator } from './operator.js';
-import { ApiException } from './safe-exception.filter.js';
+import { ApiException } from '../../shared/safe-exception.filter.js';
 
 export const COOKIE = 'operator_session';
 

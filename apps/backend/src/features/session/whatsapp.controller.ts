@@ -1,7 +1,11 @@
 import { Controller, Delete, Get, HttpCode, Inject, Post, UseGuards } from '@nestjs/common';
-import { EvolutionClient, type InstanceState, IntegrationError } from './evolution-client.js';
-import { OperatorGuard } from './operator.guard.js';
-import { ApiException } from './safe-exception.filter.js';
+import {
+  EvolutionClient,
+  type InstanceState,
+  IntegrationError,
+} from '../../integrations/evolution/index.js';
+import { ApiException } from '../../shared/safe-exception.filter.js';
+import { OperatorGuard } from '../operator/index.js';
 
 const STATES = {
   open: 'connected',

@@ -2,7 +2,7 @@ import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promis
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { NoticesStore } from '../src/notices-store.js';
+import { NoticesStore } from '../src/storage/notices-store.js';
 import { captureOutput } from './capture-output.js';
 
 const EMPTY = { total: 0, lastReceivedAt: null, types: {} };

@@ -1,5 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { type Config, CONFIG } from './config.js';
+import { type Config, CONFIG } from '../../shared/config.js';
 
 export type Availability = 'available' | 'unauthenticated' | 'unavailable';
 export type InstanceState = 'open' | 'connecting' | 'closed' | 'missing';

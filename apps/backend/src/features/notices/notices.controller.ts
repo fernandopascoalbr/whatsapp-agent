@@ -1,6 +1,6 @@
 import { Controller, Get, Inject, UseGuards } from '@nestjs/common';
-import { NoticesStore } from './notices-store.js';
-import { OperatorGuard } from './operator.guard.js';
+import { NoticesStore } from '../../storage/index.js';
+import { OperatorGuard } from '../operator/index.js';
 
 @Controller('api/whatsapp/notices')
 @UseGuards(OperatorGuard)

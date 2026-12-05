@@ -1,5 +1,5 @@
 import { Controller, Get, Inject } from '@nestjs/common';
-import { EvolutionClient } from './evolution-client.js';
+import { EvolutionClient } from '../../integrations/evolution/index.js';
 
 @Controller()
 export class HealthController {

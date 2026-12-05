@@ -155,3 +155,12 @@ dentro da fase.
 | US4, US5 | T019, T021, T025, T041, T045 |
 | SC-001, SC-005 | fluxo em T028, T045, T047; medição humana em `docs/validacao-final.md` |
 | SC-002 a SC-004, SC-006 | T011, T050, T006 e T047, T021 |
+
+## Phase 8: Convergence (complexidade: baixa; sem Docker de ambiente)
+
+Revisão do Tech Lead, ciclo 1. Teste antes do código.
+
+- [ ] T058 Mostrar no cartão de estado a existência do administrador como desconhecida ("Administrator: unknown" / "Administrador: desconocido") quando a saúde já foi consultada e o valor é `unknown` (inclusive sem resposta do backend); nenhuma linha nova para `present` ou `missing` nem antes da primeira resposta, e o aviso de criação continua só em `missing`. Arquivos: `apps/web/src/features/status/StatusPanel.tsx`, `apps/web/src/shared/i18n/messages/{en,es}.ts` (reusar `state.unknown`), `docs/glossary.md` se surgir termo novo. Testes: `apps/web/test/status.test.tsx` (en e es), `test/pseudo-locale.test.tsx`; a tela "estado indisponível e login com erro" de `apps/web/browser/fixtures.ts` cobre o leiaute per spec Edge Cases "Armazenamento indisponível", FR-011 (partial)
+- [ ] T059 Na troca de senha, traduzir `400 BAD_REQUEST` (senha atual vazia ou com mais de 128 caracteres) para a mensagem de senha atual incorreta (`error.currentPasswordIncorrect`) em vez da falha genérica; os campos são limpos e nada muda. Arquivos: `apps/web/src/features/accounts/ChangePassword.tsx`, `apps/web/test/fake-backend.ts`; teste em `apps/web/test/access.test.tsx`. Registrar em `specs/003-accounts-auth/contracts/http-api.md`, na rota `PUT /api/session/password`, `400 BAD_REQUEST` (atual ausente, vazia ou longa: sem conferir nem contar) per US5/AC3 (partial)
+
+**Verificação**: `pnpm verify && pnpm test:browser`

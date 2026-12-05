@@ -27,8 +27,8 @@ description: "Tarefas da feature 003-accounts-auth"
 **Teste independente**: regras e armazenamento verificados sem mudar o comportamento atual.
 
 - [X] T001 `pnpm install --frozen-lockfile && pnpm verify` como linha de base (sem mudança de código)
-- [ ] T002 [P] [US1] Testes em `apps/backend/test/account-rules.test.ts`: regras de nome e senha (data-model, FR-002, FR-003), hash `scrypt` (formato, verifica, recusa, sal distinto, NFC), token e chave de tentativas (HMAC, sem maiúsculas)
-- [ ] T003 [P] [US1] Implementar `apps/backend/src/features/accounts/{rules.ts,passwords.ts,tokens.ts,index.ts}` conforme o plan "Senhas, tokens e nomes". Teste: T002
+- [X] T002 [P] [US1] Testes em `apps/backend/test/account-rules.test.ts`: regras de nome e senha (data-model, FR-002, FR-003), hash `scrypt` (formato, verifica, recusa, sal distinto, NFC), token e chave de tentativas (HMAC, sem maiúsculas)
+- [X] T003 [P] [US1] Implementar `apps/backend/src/features/accounts/{rules.ts,passwords.ts,tokens.ts,index.ts}` conforme o plan "Senhas, tokens e nomes". Teste: T002
 - [ ] T004 [P] [US1] Testes em `apps/backend/test/attempts.test.ts`: reservar, concluir com sucesso ou falha, quinta falha em janela deslizante de 15 min, bloqueio que não se prolonga, recomeço após o prazo, pendentes contando e vencendo em 60 s, excedente que não bloqueia, `expires_at`
 - [ ] T005 [US1] Implementar a regra pura em `apps/backend/src/features/accounts/attempts.ts`. Teste: T004
 - [ ] T006 [US1] Testes contra PostgreSQL real em `apps/backend/test-storage/accounts.test.ts` (e acrescentar as tabelas novas à limpeza de `apps/backend/test-storage/storage.test.ts`): cada método de `AccountStore`; criação simultânea de dois administradores e do mesmo nome; 20 `updateAttempts` simultâneos sem perda; `openAccess`/`changePassword` recusados após desativar ou redefinir; nenhuma conta criada pela preparação (FR-006); etapa 3 sobre banco da 002 com avisos preserva as contagens, e etapa 3 com falha não altera nada e conclui na repetição (US3.4); busca de senha, nome tentado e token legíveis nas tabelas encontra zero (SC-004). `vitest.storage.config.ts` já serializa os arquivos

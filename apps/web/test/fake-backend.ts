@@ -112,6 +112,10 @@ export function fakeBackend() {
             currentPassword: string;
             newPassword: string;
           };
+          // Fora dos limites do login: recusada sem conferir nem contar.
+          if (input.currentPassword.length < 1 || input.currentPassword.length > 128) {
+            return failure(400, 'BAD_REQUEST');
+          }
           if (input.currentPassword !== own.password) {
             return failure(400, 'CURRENT_PASSWORD_INCORRECT');
           }

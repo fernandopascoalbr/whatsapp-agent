@@ -27,7 +27,7 @@ Recusas comuns às protegidas: `401 UNAUTHORIZED` (sem acesso válido); `403 PAS
 | `POST /api/session` | `{name,password}` | `200 {name,role,passwordChangeRequired}` e cookie; `401 INVALID_CREDENTIALS` (inexistente, errada ou desativada); `429 TRY_LATER`; `400 BAD_REQUEST` (ausente, vazio, longo); `503` |
 | `GET /api/session` | - | `200 {name,role,passwordChangeRequired}` |
 | `DELETE /api/session` | - | `204`, apaga o acesso atual e o cookie |
-| `PUT /api/session/password` | `{currentPassword,newPassword}` | `204`; `400 PASSWORD_LENGTH`, `PASSWORD_EQUALS_NAME`, `PASSWORD_UNCHANGED` (nova igual à atual informada; conferidos antes, sem contar tentativa); `400 CURRENT_PASSWORD_INCORRECT`; `429 TRY_LATER` (bloqueado: não confere, não encerra); `401 ACCESS_ENDED` (esta falha atingiu o limite: acesso apagado) |
+| `PUT /api/session/password` | `{currentPassword,newPassword}` | `204`; `400 PASSWORD_LENGTH`, `PASSWORD_EQUALS_NAME`, `PASSWORD_UNCHANGED` (nova igual à atual informada; conferidos antes, sem contar tentativa); `400 CURRENT_PASSWORD_INCORRECT`; `400 BAD_REQUEST` (atual ausente, vazia ou longa: sem conferir nem contar; a interface a trata como atual incorreta); `429 TRY_LATER` (bloqueado: não confere, não encerra); `401 ACCESS_ENDED` (esta falha atingiu o limite: acesso apagado) |
 | `GET /api/accounts` | - | `200 {"accounts":[{name,role,status:"active"\|"disabled",createdAt}]}` e nada mais |
 | `POST /api/accounts` | `{name,password}` | `201`; `400 NAME_INVALID`, `PASSWORD_LENGTH`, `PASSWORD_EQUALS_NAME`; `409 NAME_IN_USE` |
 | `PUT /api/accounts/status` | `{name,status}` | `204` (repetir é aceito); `400`; `404 NOT_FOUND`; `403 ADMINISTRATOR_PROTECTED` |

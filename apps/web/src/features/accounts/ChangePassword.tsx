@@ -1,11 +1,17 @@
 import { type FormEvent, useEffect, useRef, useState } from 'react';
 import { describeFailure } from '../../shared/alerts';
-import { UnauthorizedError } from '../../shared/api';
+import { RequestError, UnauthorizedError } from '../../shared/api';
 import { type MessageKey, useI18n } from '../../shared/i18n';
 import { Alert, Button, Input, Label } from '../../shared/ui';
 import { changePassword } from './api';
 
 const EMPTY = { current: '', next: '', confirmation: '' };
+
+/** Nesta rota, `BAD_REQUEST` é uma senha atual fora dos limites: não pode ser a correta. */
+const describeRefusal = (failure: unknown): MessageKey =>
+  failure instanceof RequestError && failure.status === 400 && failure.code === 'BAD_REQUEST'
+    ? 'error.currentPasswordIncorrect'
+    : describeFailure(failure);
 
 const FIELDS = [
   ['current', 'password.current', 'current-password'],
@@ -51,7 +57,7 @@ export function ChangePassword({ onChanged, onEnded }: Props) {
       if (!mounted.current) return;
       if (failure instanceof UnauthorizedError) {
         onEnded(failure.code === 'ACCESS_ENDED' ? 'error.accessEnded' : undefined);
-      } else setError(describeFailure(failure));
+      } else setError(describeRefusal(failure));
     }
     setBusy(false);
   }

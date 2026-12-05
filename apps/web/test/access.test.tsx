@@ -314,6 +314,26 @@ describe('acesso por conta', () => {
       });
     }
 
+    for (const [name, current] of [
+      ['vazia', ''],
+      ['com mais de 128 caracteres', `SENTINELA-${'x'.repeat(128)}`],
+    ] as const) {
+      it(`senha atual ${name}: informa que está incorreta, limpa os campos e nada muda`, async () => {
+        await provisional();
+        await changePassword(current);
+        expect(alertText()).toBe('The current password is incorrect.');
+        for (const label of ['Current password', 'New password', 'Confirm new password']) {
+          expect(field(label).value).toBe('');
+        }
+        expect(accountName()).toBe(`Signed in as ${PROVISIONAL}`);
+        expect(backend.count('PUT /api/session/password')).toBe(1);
+        expect(backend.accounts.get(PROVISIONAL)).toMatchObject({
+          password: PASSWORD,
+          passwordChangeRequired: true,
+        });
+      });
+    }
+
     it('ACCESS_ENDED volta ao login com a mensagem de tentar mais tarde', async () => {
       await provisional();
       backend.failures.set('PUT /api/session/password', failure(401, 'ACCESS_ENDED'));

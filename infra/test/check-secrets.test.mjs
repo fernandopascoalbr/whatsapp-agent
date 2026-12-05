@@ -4,7 +4,6 @@ import { describe, it } from 'node:test';
 import { runCheckSecrets } from '../scripts/check-secrets.mjs';
 
 const SECRETS = {
-  OPERATOR_SECRET: 'SENTINELA-operador',
   EVOLUTION_API_KEY: 'SENTINELA-evolution',
   WEBHOOK_SECRET: 'SENTINELA-webhook',
   POSTGRES_PASSWORD: 'SENTINELA-postgres',

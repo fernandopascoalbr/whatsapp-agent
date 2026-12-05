@@ -5,7 +5,6 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parseEnv } from 'node:util';
 
 export const SECRETS = [
-  'OPERATOR_SECRET',
   'EVOLUTION_API_KEY',
   'WEBHOOK_SECRET',
   'POSTGRES_PASSWORD',

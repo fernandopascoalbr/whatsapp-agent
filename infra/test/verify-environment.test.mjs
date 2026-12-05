@@ -213,7 +213,7 @@ describe('proteções da máquina', () => {
         secrets.push(context.secrets.APP_DB_PASSWORD);
         context.setSecret('APP_DB_PASSWORD', 'SENTINELA-nova-senha');
         context.log(`valor ${secrets[0]} e ${context.secrets.APP_DB_PASSWORD}`);
-        throw new Error(`falhou com ${context.secrets.OPERATOR_SECRET}`);
+        throw new Error(`falhou com ${context.secrets.WEBHOOK_SECRET}`);
       },
     });
     await runEnvironment(['novo'], options);

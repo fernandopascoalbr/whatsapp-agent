@@ -51,7 +51,7 @@ cada rota recusada sem login e a conta comum.
 - [X] T015 [US2] Aplicar em `features/{notices,session,status}` e `app.ts`/`app.module.ts`: tirar `OperatorGuard`, marcar webhook e saúde como públicos, remover `health/live`; ajustar `test/live.test.ts`. Teste: T011
 - [X] T016 [US1] Campo `administrator` (`present`/`missing`/`unknown`) em `features/status/health.controller.ts`, em paralelo e abaixo de 4 s; casos em `test/api-health.test.ts` (teste antes) (US1.1, FR-011)
 - [X] T017 [US2] Apagar `features/operator/` e `test/operator.test.ts`; remover `operatorSecret` de `shared/config.ts`; adaptar `test/{test-env,config.test,session.test,webhook.test,safe-errors.test}.ts` para o login de conta, incluindo aviso contado sem administrador (US3.3) e sessão/pareamento `503` sem armazenamento
-- [ ] T018 [US3] Remover `OPERATOR_SECRET` de `compose.yaml`, `.env.example` (quatro segredos; ajustar o comentário) e `infra/scripts/preflight.mjs`; ajustar `infra/test/{preflight,check-secrets,verify-environment}.test.mjs` e `check-env`; teste de que um arquivo com `OPERATOR_SECRET` sobrando passa no preflight (US3.2, FR-015)
+- [X] T018 [US3] Remover `OPERATOR_SECRET` de `compose.yaml`, `.env.example` (quatro segredos; ajustar o comentário) e `infra/scripts/preflight.mjs`; ajustar `infra/test/{preflight,check-secrets,verify-environment}.test.mjs` e `check-env`; teste de que um arquivo com `OPERATOR_SECRET` sobrando passa no preflight (US3.2, FR-015)
 
 **Verificação**: `pnpm verify && pnpm check:env`
 

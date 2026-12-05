@@ -1,0 +1,74 @@
+import type { NestExpressApplication } from '@nestjs/platform-express';
+import request from 'supertest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { createApp } from '../src/app.js';
+import { captureOutput, type Capture } from './capture-output.js';
+import { FakeEvolution } from './fake-evolution.js';
+import { TEST_SECRETS, testEnv } from './test-env.js';
+
+describe('GET /api/health', () => {
+  const evolution = new FakeEvolution(TEST_SECRETS.EVOLUTION_API_KEY);
+  let app: NestExpressApplication;
+  let capture: Capture;
+
+  beforeAll(async () => {
+    await evolution.start();
+    app = await createApp(testEnv({ EVOLUTION_BASE_URL: evolution.url }));
+    await app.init();
+  });
+
+  afterAll(async () => {
+    await app.close();
+    await evolution.stop();
+  });
+
+  beforeEach(() => {
+    evolution.reset();
+    capture = captureOutput();
+  });
+  afterEach(() => capture.restore());
+
+  async function health(whatsappIntegration: string) {
+    const response = await request(app.getHttpServer()).get('/api/health');
+    expect(response.status).toBe(200);
+    expect(response.body).toEqual({ backend: 'available', whatsappIntegration });
+    expect(response.headers['cache-control']).toBe('no-store');
+    for (const text of [JSON.stringify(response.headers), response.text, capture.text()]) {
+      expect(text).not.toContain('SENTINELA');
+      expect(text).not.toContain(evolution.url);
+    }
+  }
+
+  it('sem autenticação, informa disponível após consulta autenticada com 2xx', async () => {
+    await health('available');
+    expect(evolution.routes()).toEqual(['GET /instance/fetchInstances']);
+    expect(evolution.calls[0]?.apikey).toBe(TEST_SECRETS.EVOLUTION_API_KEY);
+  });
+
+  for (const status of [401, 403]) {
+    it(`${status} → não autenticada`, async () => {
+      evolution.forcedStatus = status;
+      await health('unauthenticated');
+    });
+  }
+
+  it('500 → indisponível', async () => {
+    evolution.forcedStatus = 500;
+    await health('unavailable');
+  });
+
+  it('sem resposta em 3 s → indisponível', async () => {
+    evolution.delayMs = 4000;
+    const started = Date.now();
+    await health('unavailable');
+    expect(Date.now() - started).toBeGreaterThanOrEqual(2900);
+    expect(Date.now() - started).toBeLessThan(3900);
+  }, 10_000);
+
+  it('conexão recusada → indisponível, e recupera sem reiniciar o backend', async () => {
+    await evolution.stop();
+    await health('unavailable');
+    await evolution.start();
+    await health('available');
+  });
+});

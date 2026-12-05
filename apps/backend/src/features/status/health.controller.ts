@@ -1,7 +1,7 @@
 import { Controller, Get, Inject } from '@nestjs/common';
 import { EvolutionClient } from '../../integrations/evolution/index.js';
 import { ApiException } from '../../shared/safe-exception.filter.js';
-import { STORAGE, type Storage } from '../../storage/index.js';
+import { STORAGE, type Storage, StorageUnavailableError } from '../../storage/index.js';
 import { Public } from '../accounts/index.js';
 
 @Controller()
@@ -26,14 +26,26 @@ export class HealthController {
   @Public()
   @Get('api/health')
   async health() {
-    const [whatsappIntegration, available] = await Promise.all([
+    const [whatsappIntegration, available, administrator] = await Promise.all([
       this.evolution.checkAvailability(),
       this.storage.isAvailable(),
+      this.administrator(),
     ]);
     return {
       backend: 'available',
       whatsappIntegration,
       storage: available ? 'available' : 'unavailable',
+      administrator: available ? administrator : 'unknown',
     };
+  }
+
+  /** Só se existe: nome e demais dados da conta nunca saem daqui (FR-011). */
+  private async administrator(): Promise<'present' | 'missing' | 'unknown'> {
+    try {
+      return (await this.storage.accounts.hasAdministrator()) ? 'present' : 'missing';
+    } catch (error) {
+      if (error instanceof StorageUnavailableError) return 'unknown';
+      throw error;
+    }
   }
 }

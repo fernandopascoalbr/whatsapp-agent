@@ -20,7 +20,8 @@
     "env:clean": "node infra/scripts/env.mjs clean",
     "check:env": "node infra/scripts/check-env.mjs",
     "check:secrets": "node infra/scripts/check-secrets.mjs",
-    "check:retention": "node infra/scripts/check-retention.mjs"
+    "check:retention": "node infra/scripts/check-retention.mjs",
+    "test:storage": "node infra/verify/storage.mjs"
   },
   "devDependencies": {
     "@eslint/js": "10.0.1",

@@ -6,7 +6,8 @@
     "build": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.build.json",
     "test": "vitest run",
     "lint": "eslint .",
-    "dev": "tsc -p tsconfig.build.json && { tsc -p tsconfig.build.json --watch --preserveWatchOutput & exec node --watch dist/main.js; }"
+    "dev": "tsc -p tsconfig.build.json && { tsc -p tsconfig.build.json --watch --preserveWatchOutput & exec node --watch dist/main.js; }",
+    "test:storage": "vitest run --config vitest.storage.config.ts"
   },
   "dependencies": {
     "@nestjs/common": "12.6.3",

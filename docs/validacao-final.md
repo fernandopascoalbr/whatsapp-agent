@@ -13,3 +13,8 @@ Itens que dependem de pessoa, conta ou chave reais. Agentes acrescentam itens e 
   leiaute e contraste, não o julgamento visual).
 - [ ] 002 / FR-031 (001 SC-001): uma pessoa que não participou do projeto vai do clone ao ambiente
   saudável, só com o README, em até 15 minutos.
+- [ ] 002 / T048: limpeza dos recursos Docker de teste desta feature, não feita porque a permissão da
+  sessão a negou. Restam os volumes `whatsapp-agent-002_*` (somente dados sintéticos) e as imagens
+  `whatsapp-agent-002-*`. Em um clone com `.env` preenchido, rodar
+  `COMPOSE_PROJECT_NAME=whatsapp-agent-002 pnpm env:clean` (sem a variável, o comando apagaria os dados
+  de `whatsapp-agent_*`) e remover somente as imagens `whatsapp-agent-002-*`.

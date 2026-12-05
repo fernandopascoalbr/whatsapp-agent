@@ -2,6 +2,7 @@
 // atrasado em 150 s ainda leva ao sucesso; o que nunca fica pronto reprova em até 180 s.
 import {
   compose,
+  createAdministrator,
   env,
   envCommand,
   expect,
@@ -26,6 +27,7 @@ function restore(context) {
 
 export default async function scenario(context) {
   await env(context, 'up');
+  await createAdministrator(context);
   await sendConfirmed(context, repeat(4));
   const before = await notices(context);
   await env(context, 'down');

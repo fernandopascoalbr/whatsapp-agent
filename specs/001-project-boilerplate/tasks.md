@@ -94,7 +94,7 @@ configuração têm "Verificar:" com resultado esperado.
 
 **Teste independente**: quickstart seção 3.
 
-- [ ] T048 [US4] Escrever `infra/test/root-scripts.test.mjs`: scripts de `contracts/environment.md` existem; `verify` e `pipeline` na ordem do plan; `lint`, `test`, `build` cobrem os três pacotes; nenhum workflow de CI remoto. Ajustar `package.json` até passar
+- [X] T048 [US4] Escrever `infra/test/root-scripts.test.mjs`: scripts de `contracts/environment.md` existem; `verify` e `pipeline` na ordem do plan; `lint`, `test`, `build` cobrem os três pacotes; nenhum workflow de CI remoto. Ajustar `package.json` até passar
 - [ ] T049 [US4] Criar `compose.dev.yaml`: estágios `dev` de `web` e `backend`, `develop.watch` com `sync` de `src/` (e `index.html`) e `rebuild` para `package.json` e `pnpm-lock.yaml`; healthchecks equivalentes; sem portas, redes ou variáveis de segurança novas. Ajustar Dockerfiles se preciso. Verificar: `pnpm check:env` aprova os dois modos
 - [ ] T050 [US4] Comprovar US4 cenários 6 e 7 e SC-002/SC-013: `pnpm env:dev` sobe com 1 comando, mudança em web e backend vale em até 10 s; em `env:up` nada muda sem novo comando. Reverter as mudanças de teste
 - [ ] T051 [US4] Comprovar quickstart seção 3 passos 1 a 4 e 7: falha proposital de teste, build e lint em cada um dos três pacotes detectada (em `infra`, build = erro de sintaxe); testes sem `.env` e sem Docker; Node 22 em contêiner rejeitado citando a faixa; lockfile desatualizado reprova; `pnpm pipeline` completa. Reverter tudo

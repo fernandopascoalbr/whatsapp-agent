@@ -47,8 +47,8 @@ configuração têm "Verificar:" com resultado esperado.
 
 **Teste independente**: quickstart seção 1.
 
-- [ ] T016 [US1] Escrever `apps/backend/test/live.test.ts`: `GET /health/live` → `200 {"status":"ok"}` sem consultar a Evolution; aplicação não inicia com configuração inválida
-- [ ] T017 [US1] Implementar `apps/backend/src/main.ts`, `apps/backend/src/app.ts` (fábrica testável), `apps/backend/src/app.module.ts` e `apps/backend/src/health.controller.ts` (porta 3000, sem CORS, filtro de T015, encerra com `SIGTERM`). Verificar: `pnpm --filter @whatsapp-agent/backend test` e `build` saem 0
+- [X] T016 [US1] Escrever `apps/backend/test/live.test.ts`: `GET /health/live` → `200 {"status":"ok"}` sem consultar a Evolution; aplicação não inicia com configuração inválida
+- [X] T017 [US1] Implementar `apps/backend/src/main.ts`, `apps/backend/src/app.ts` (fábrica testável), `apps/backend/src/app.module.ts` e `apps/backend/src/health.controller.ts` (porta 3000, sem CORS, filtro de T015, encerra com `SIGTERM`). Verificar: `pnpm --filter @whatsapp-agent/backend test` e `build` saem 0
 - [ ] T018 [US1] Escrever `apps/web/test/app.test.tsx`: a página inicial é exibida com o título do projeto
 - [ ] T019 [US1] Implementar `apps/web/index.html`, `apps/web/src/main.tsx`, `apps/web/src/App.tsx` até T018 passar. Verificar: `pnpm --filter @whatsapp-agent/web build` gera `apps/web/dist/index.html`
 - [ ] T020 [P] [US1] Criar `apps/backend/Dockerfile` (contexto na raiz; estágios `dev`, `build`, `runtime` em `node:24.23.0-alpine3.24`; `npm install -g pnpm@12.8.1`; `pnpm install --frozen-lockfile` filtrado; runtime só com dependências de produção, usuário `node`, `/data` pertencente a `node`; sem `ARG`/`ENV` de segredo). Verificar: `docker build -f apps/backend/Dockerfile --target runtime .` sai 0

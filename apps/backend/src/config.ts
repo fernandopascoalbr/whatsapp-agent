@@ -1,3 +1,6 @@
+/** Token de injeção da configuração. */
+export const CONFIG = Symbol('config');
+
 export interface Config {
   operatorSecret: string;
   evolutionApiKey: string;

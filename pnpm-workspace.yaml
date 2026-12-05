@@ -1,0 +1,10 @@
+packages:
+  - apps/*
+  - infra
+
+engineStrict: true
+# Os comandos env:* e check:* precisam funcionar sem node_modules.
+verifyDepsBeforeRun: false
+savePrefix: ''
+allowBuilds:
+  '@swc/core': true

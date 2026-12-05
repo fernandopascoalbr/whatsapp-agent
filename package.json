@@ -1,0 +1,32 @@
+{
+  "name": "whatsapp-agent",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@12.8.1",
+  "engines": {
+    "node": ">=24.4.0 <25"
+  },
+  "scripts": {
+    "lint": "pnpm -r run lint",
+    "test": "pnpm -r run test",
+    "build": "pnpm -r run build",
+    "verify": "pnpm lint && pnpm test && pnpm build",
+    "pipeline": "pnpm install --frozen-lockfile && pnpm verify && pnpm env:up",
+    "env:up": "node infra/scripts/env.mjs up",
+    "env:dev": "node infra/scripts/env.mjs dev",
+    "env:ps": "node infra/scripts/env.mjs ps",
+    "env:logs": "node infra/scripts/env.mjs logs",
+    "env:down": "node infra/scripts/env.mjs down",
+    "env:clean": "node infra/scripts/env.mjs clean",
+    "check:env": "node infra/scripts/check-env.mjs",
+    "check:secrets": "node infra/scripts/check-secrets.mjs",
+    "check:retention": "node infra/scripts/check-retention.mjs"
+  },
+  "devDependencies": {
+    "@eslint/js": "10.0.1",
+    "eslint": "10.16.0",
+    "globals": "17.15.0",
+    "typescript": "6.0.3",
+    "typescript-eslint": "8.74.0"
+  }
+}

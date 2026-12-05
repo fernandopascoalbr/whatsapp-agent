@@ -1,0 +1,87 @@
+import assert from 'node:assert/strict';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { describe, it } from 'node:test';
+import { fileURLToPath } from 'node:url';
+
+const root = fileURLToPath(new URL('../../', import.meta.url));
+const read = (path) => (existsSync(`${root}${path}`) ? readFileSync(`${root}${path}`, 'utf8') : '');
+
+const readme = read('README.md');
+const architecture = read('docs/architecture.md');
+const { scripts } = JSON.parse(read('package.json'));
+const escape = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+const mentions = (text, command) => new RegExp(`${escape(command)}(?![\\w:-])`).test(text);
+
+describe('README.md', () => {
+  it('cita todos os itens de .env.example', () => {
+    const items = [...read('.env.example').matchAll(/^([A-Z_]+)=/gm)].map((match) => match[1]);
+    assert.ok(items.length >= 5);
+    for (const item of items) assert.ok(mentions(readme, item), item);
+  });
+
+  it('cita todos os comandos', () => {
+    const names = Object.keys(scripts).filter((name) => /^(env|check):/.test(name));
+    assert.ok(names.length >= 9);
+    for (const name of [...names, 'install', 'lint', 'test', 'build']) {
+      assert.ok(mentions(readme, `pnpm ${name}`), `pnpm ${name}`);
+    }
+    assert.ok(mentions(readme, 'pnpm run pipeline'), 'pnpm run pipeline');
+  });
+
+  it('aponta para os documentos de docs/', () => {
+    for (const name of readdirSync(`${root}docs`)) assert.ok(readme.includes(`docs/${name}`), name);
+  });
+});
+
+describe('nomes de comandos na documentação (research R14)', () => {
+  const documents = ['README.md', ...readdirSync(`${root}docs`).map((name) => `docs/${name}`)];
+
+  for (const path of documents) {
+    it(`${path} não usa pipeline sem run`, () => {
+      assert.doesNotMatch(read(path), /pnpm\s+pipeline/);
+    });
+  }
+});
+
+describe('docs/architecture.md', () => {
+  const compose = read('compose.yaml');
+  const services = [
+    ...compose.split(/^services:$/m)[1].split(/^networks:$/m)[0].matchAll(/^ {2}([\w-]+):$/gm),
+  ].map((match) => match[1]);
+  const rows = architecture
+    .split('\n')
+    .filter((line) => line.startsWith('|'))
+    .map((line) => line.split('|').slice(1, -1).map((cell) => cell.replaceAll('`', '').trim()));
+
+  it('descreve os quatro serviços do compose', () => {
+    assert.deepEqual(services, ['web', 'backend', 'evolution', 'postgres']);
+    for (const service of services) {
+      assert.ok(rows.some((cells) => cells[0] === service), service);
+    }
+  });
+
+  it('declara a porta publicada', () => {
+    assert.ok(architecture.includes('127.0.0.1:${WEB_PORT:-8080}'));
+  });
+
+  for (const link of [
+    'navegador → web',
+    'web → backend',
+    'backend → evolution',
+    'evolution → backend',
+    'evolution → postgres',
+    'evolution → WhatsApp (externo)',
+    'evolution → web.whatsapp.com e GitHub (externo)',
+  ]) {
+    it(`documenta a comunicação ${link} com finalidade, protocolo e autenticação`, () => {
+      const row = rows.find((cells) => cells[0] === link);
+      assert.ok(row, link);
+      assert.equal(row.length, 4);
+      assert.ok(row.every(Boolean));
+    });
+  }
+
+  it('declara as comunicações proibidas', () => {
+    assert.match(architecture, /^## Comunicações proibidas$/m);
+  });
+});

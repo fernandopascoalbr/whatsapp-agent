@@ -1,0 +1,14 @@
+.env*
+**/.env*
+.git
+.worktrees
+node_modules
+**/node_modules
+**/dist
+**/coverage
+**/*.tsbuildinfo
+specs
+.specify
+.claude
+.ai-memory
+.ia-memory

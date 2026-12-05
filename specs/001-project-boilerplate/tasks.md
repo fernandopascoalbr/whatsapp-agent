@@ -110,7 +110,7 @@ configuração têm "Verificar:" com resultado esperado.
 
 ## Phase 8: Polish e gate do PR
 
-- [ ] T056 Em um clone limpo do branch em pasta temporária: cronometrar do clone ao ambiente saudável seguindo só `README.md` (SC-001, até 15 min, declarando se houve cache de imagens); subida seguinte até 2 min (SC-003); 10 ciclos `env:down`/`env:up` com 10 sucessos (SC-004); um comando por modo (SC-002). Remover a pasta ao final
+- [X] T056 Em um clone limpo do branch em pasta temporária: cronometrar do clone ao ambiente saudável seguindo só `README.md` (SC-001, até 15 min, declarando se houve cache de imagens); subida seguinte até 2 min (SC-003); 10 ciclos `env:down`/`env:up` com 10 sucessos (SC-004); um comando por modo (SC-002). Remover a pasta ao final
 - [ ] T057 Gate final: `pnpm run pipeline`, `pnpm check:env`, `pnpm check:secrets`, `pnpm check:retention` e `git status` limpo, sem `.env` rastreado (`git ls-files` só `.env.example`). Registrar resultados no handoff para o corpo do PR; `pnpm env:down`
 
 ## Dependencies & Execution Order

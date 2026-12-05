@@ -5,6 +5,8 @@ RUN npm install -g pnpm@12.8.1
 WORKDIR /app
 COPY package.json pnpm-workspace.yaml pnpm-lock.yaml tsconfig.base.json ./
 COPY apps/web/package.json apps/web/
+# As permissões do host não podem impedir o usuário node de ler os manifestos.
+RUN chmod 644 package.json pnpm-workspace.yaml pnpm-lock.yaml tsconfig.base.json apps/web/package.json
 
 FROM base AS dev
 RUN pnpm install --frozen-lockfile --filter @whatsapp-agent/web...

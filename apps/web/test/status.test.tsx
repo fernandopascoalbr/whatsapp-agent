@@ -114,6 +114,52 @@ describe('estado das ligações', () => {
     for (const [url] of fetchMock.mock.calls) expect(url).toMatch(/^\/api\//);
   });
 
+  describe('administrador', () => {
+    for (const [name, value, expected] of [
+      ['presente', 'present', 'present'],
+      ['ausente', 'missing', 'missing'],
+      ['desconhecido', 'unknown', 'unknown'],
+      ['não informado', undefined, 'unknown'],
+      ['não reconhecido', 'SENTINELA', 'unknown'],
+    ] as const) {
+      it(`${name} é repassado à moldura como ${expected}`, async () => {
+        fetchMock.mockResolvedValue(
+          json({ backend: 'available', whatsappIntegration: 'available', administrator: value }),
+        );
+        const received = vi.fn();
+        renderIn('en', <StatusPanel onAdministrator={received} />);
+        await advance(0);
+        expect(received).toHaveBeenLastCalledWith(expected);
+      });
+    }
+
+    it('backend sem resposta → desconhecido', async () => {
+      fetchMock.mockRejectedValue(new TypeError('rede'));
+      const received = vi.fn();
+      renderIn('en', <StatusPanel onAdministrator={received} />);
+      await advance(0);
+      expect(received).toHaveBeenLastCalledWith('unknown');
+    });
+
+    for (const [locale, start] of [
+      ['en', 'No administrator yet.'],
+      ['es', 'Aún no hay administrador.'],
+    ] as const) {
+      it(`ausente: a página avisa com o comando, em ${locale} (US1.1)`, async () => {
+        fetchMock.mockImplementation(async (url) =>
+          url === '/api/health'
+            ? json({ backend: 'available', whatsappIntegration: 'available', administrator: 'missing' })
+            : json({ error: { code: 'UNAUTHORIZED' } }, 401),
+        );
+        renderIn(locale, <App />);
+        await advance(0);
+        const notice = screen.getByRole('status').textContent;
+        expect(notice).toContain(start);
+        expect(notice).toContain('pnpm admin:create');
+      });
+    }
+  });
+
   describe('armazenamento', () => {
     const withStorage = (storage?: unknown) =>
       json({ backend: 'available', whatsappIntegration: 'available', storage });

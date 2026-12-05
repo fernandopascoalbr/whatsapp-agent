@@ -6,7 +6,7 @@ import { App } from '../src/app/App';
 import { type Catalogs, I18nProvider, LANGUAGE_NAMES, PRODUCT_NAME } from '../src/shared/i18n';
 import { en } from '../src/shared/i18n/messages/en';
 import { es } from '../src/shared/i18n/messages/es';
-import { failure, fakeBackend, json, SECRET } from './fake-backend';
+import { ADMIN, COMMON, failure, fakeBackend, json, NEW_PASSWORD, PASSWORD, PROVISIONAL } from './fake-backend';
 
 const AT = '2026-01-01T12:00:00.000Z';
 const ATTRIBUTES = [
@@ -104,10 +104,20 @@ describe('regra pseudo', () => {
     await advance(0);
   }
 
-  async function signIn(secret = SECRET) {
-    const field = document.querySelector('input[type="password"]') as HTMLInputElement;
-    fireEvent.change(field, { target: { value: secret } });
-    await click('operator.signIn');
+  const inputs = () => [...document.querySelectorAll('input')];
+  const type = (values: string[]) =>
+    values.forEach((value, index) =>
+      fireEvent.change(inputs()[index] as HTMLInputElement, { target: { value } }),
+    );
+
+  async function signIn(name = ADMIN, password = PASSWORD) {
+    type([name, password]);
+    await click('signIn.submit');
+  }
+
+  async function changePassword(current = PASSWORD, confirmation = NEW_PASSWORD) {
+    type([current, NEW_PASSWORD, confirmation]);
+    await click('password.submit');
   }
 
   it('o detector reprova um texto fora do catálogo, visível ou anunciado', () => {
@@ -120,13 +130,68 @@ describe('regra pseudo', () => {
     expect(strays()).toEqual(['⟦a.b ⟧ solto', 'Etiqueta', 'Imagem']);
   });
 
-  it('estado verificando, entrada de operador e recusas', async () => {
+  it('estado verificando, login e recusas', async () => {
+    vi.stubGlobal('fetch', () => new Promise(() => {}));
     await show();
     expectOnlyMarkers();
-    await signIn('errado');
+    cleanup();
+    vi.stubGlobal('fetch', backend.fetch);
+    await show();
     expectOnlyMarkers();
-    backend.fetch = async () => failure(500, 'INTERNAL_ERROR');
-    await signIn();
+    await signIn(ADMIN, 'errada');
+    expectOnlyMarkers();
+    for (const [status, code] of [
+      [429, 'TRY_LATER'],
+      [503, 'STORAGE_UNAVAILABLE'],
+      [500, 'INTERNAL_ERROR'],
+    ] as const) {
+      backend.failures.set('POST /api/session', failure(status, code));
+      await signIn();
+      expectOnlyMarkers();
+    }
+  });
+
+  it('acesso não conferido e administrador ausente', async () => {
+    health = async () => json({ backend: 'available', administrator: 'missing', whatsappIntegration: 'available' });
+    await show();
+    expectOnlyMarkers();
+    cleanup();
+    backend.failures.set('GET /api/session', failure(503, 'STORAGE_UNAVAILABLE'));
+    await show();
+    expectOnlyMarkers();
+  });
+
+  it('senha provisória, recusas da troca e conta comum', async () => {
+    await show();
+    await signIn(PROVISIONAL);
+    expectOnlyMarkers();
+    await changePassword(PASSWORD, 'outra');
+    expectOnlyMarkers();
+    for (const code of [
+      'CURRENT_PASSWORD_INCORRECT',
+      'PASSWORD_LENGTH',
+      'PASSWORD_EQUALS_NAME',
+      'PASSWORD_UNCHANGED',
+      'NAME_INVALID',
+      'NAME_IN_USE',
+    ]) {
+      backend.failures.set('PUT /api/session/password', failure(400, code));
+      await changePassword();
+      expect(screen.getByRole('alert')).toBeTruthy();
+      expectOnlyMarkers();
+    }
+    backend.failures.delete('PUT /api/session/password');
+    await changePassword();
+    expect(screen.getByRole('status')).toBeTruthy();
+    expectOnlyMarkers();
+  });
+
+  it('acesso encerrado pelo limite de tentativas e conta comum', async () => {
+    await show();
+    await signIn(COMMON);
+    expectOnlyMarkers();
+    backend.failures.set('PUT /api/session/password', failure(401, 'ACCESS_ENDED'));
+    await changePassword();
     expectOnlyMarkers();
   });
 
@@ -145,7 +210,7 @@ describe('regra pseudo', () => {
 
   for (const state of ['connected', 'connecting', 'disconnected', 'integration_unavailable', 'x']) {
     it(`sessão em ${state}`, async () => {
-      backend.authenticated = true;
+      backend.current = ADMIN;
       backend.state = state;
       await show();
       expectOnlyMarkers();
@@ -179,7 +244,7 @@ describe('regra pseudo', () => {
   });
 
   it('avisos vazios e preenchidos', async () => {
-    backend.authenticated = true;
+    backend.current = ADMIN;
     await show();
     expectOnlyMarkers();
     const entry = { count: 7, lastReceivedAt: AT };

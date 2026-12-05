@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { type MessageKey, useI18n } from '../../shared/i18n';
 import { usePolling } from '../../shared/polling';
 import { Badge, type BadgeVariant, Card, CardTitle } from '../../shared/ui';
-import { fetchHealth, type Health } from './api';
+import { type Administrator, fetchHealth, type Health } from './api';
 
 type State = Health['whatsappIntegration'] | Health['storage'];
 
@@ -13,13 +13,20 @@ const STATES: Record<State, { label: MessageKey; tone: BadgeVariant }> = {
   unknown: { label: 'state.unknown', tone: 'muted' },
 };
 
-export function StatusPanel() {
+interface Props {
+  /** A existência do administrador, a cada consulta; o aviso é da moldura. */
+  onAdministrator?: (administrator: Administrator) => void;
+}
+
+export function StatusPanel({ onAdministrator }: Props) {
   const { t } = useI18n();
   const [health, setHealth] = useState<Health>();
 
   usePolling(async (isCurrent) => {
     const next = await fetchHealth();
-    if (isCurrent()) setHealth(next);
+    if (!isCurrent()) return;
+    setHealth(next);
+    onAdministrator?.(next.administrator);
   }, 10_000);
 
   const line = (testId: string, message: MessageKey, value: State | undefined) => (

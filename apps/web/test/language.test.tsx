@@ -1,9 +1,11 @@
 import { act, cleanup, fireEvent, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../src/app/App';
-import { failure, fakeBackend, json, QR, SECRET } from './fake-backend';
+import { ADMIN, failure, fakeBackend, json, PASSWORD, QR } from './fake-backend';
 import { renderIn } from './render';
 
+const EN = ['Access name', 'Password', 'Sign in'];
+const ES = ['Nombre de acceso', 'Contraseña', 'Entrar'];
 const AT = '2026-01-01T12:00:00.000Z';
 const dateIn = (locale: string) =>
   new Intl.DateTimeFormat(locale, { dateStyle: 'short', timeStyle: 'medium' }).format(new Date(AT));
@@ -41,16 +43,20 @@ describe('idiomas', () => {
     await advance(0);
   }
 
-  async function signIn(label = 'Operator secret', button = 'Sign in', secret = SECRET) {
-    fireEvent.change(screen.getByLabelText(label), { target: { value: secret } });
-    await click(button);
+  const type = (label: string, value: string) =>
+    fireEvent.change(screen.getByLabelText(label), { target: { value } });
+
+  async function signIn(password = PASSWORD, [name, secret, button] = EN) {
+    type(name as string, ADMIN);
+    type(secret as string, password);
+    await click(button as string);
   }
 
   const alertText = () => screen.queryByRole('alert')?.textContent ?? null;
   const sessionText = () => screen.getByTestId('session-state').textContent;
   const text = (testId: string) => screen.getByTestId(testId).textContent;
   const accessCalls = () =>
-    backend.count('GET /api/operator/session') + backend.count('POST /api/operator/session');
+    backend.count('GET /api/session') + backend.count('POST /api/session');
 
   function selector(name: 'Language' | 'Idioma') {
     return within(screen.getByRole('group', { name }));
@@ -77,23 +83,23 @@ describe('idiomas', () => {
 
   it('um clique antes do acesso troca tudo, preservando o digitado e o alerta, sem chamar o login', async () => {
     await show();
-    await signIn('Operator secret', 'Sign in', 'SENTINELA-errado');
+    await signIn('SENTINELA-errado');
     expect(alertText()).toBe('Access denied.');
-    fireEvent.change(screen.getByLabelText('Operator secret'), { target: { value: 'digitado' } });
+    type('Password', 'digitado');
     const calls = accessCalls();
 
     await click('Español');
 
     expect(alertText()).toBe('Acceso denegado.');
-    expect((screen.getByLabelText('Secreto de operador') as HTMLInputElement).value).toBe('digitado');
+    expect((screen.getByLabelText('Contraseña') as HTMLInputElement).value).toBe('digitado');
     expect(screen.getByRole('button', { name: 'Entrar' })).toBeTruthy();
     expect(screen.getByRole('heading', { level: 2, name: 'Estado' })).toBeTruthy();
     expect(screen.getByRole('region', { name: 'Estado de las conexiones' })).toBeTruthy();
-    expect(screen.getByRole('region', { name: 'Operador' })).toBeTruthy();
+    expect(screen.getByRole('region', { name: 'Cuenta' })).toBeTruthy();
     expect(text('integration-status')).toBe('Integración de WhatsApp: no autenticada');
     expect(text('backend-status')).toBe('Backend: disponible');
     expect(document.documentElement.lang).toBe('es');
-    expect(document.title).toBe('WhatsApp Agent - Panel del operador');
+    expect(document.title).toBe('WhatsApp Agent - Panel de control');
     expect(accessCalls()).toBe(calls);
     expect(localStorage.getItem('whatsapp-agent.locale')).toBe('es');
   });
@@ -120,7 +126,7 @@ describe('idiomas', () => {
     );
     expect(alertText()).toBe('Almacenamiento no disponible.');
     expect(sessionText()).toBe('Sesión: conectando');
-    for (const name of ['Emparejar', 'Desconectar', 'Salir']) {
+    for (const name of ['Emparejar', 'Desconectar', 'Salir', 'Cambiar contraseña']) {
       expect(screen.getByRole('button', { name })).toBeTruthy();
     }
     expect(screen.getByRole('heading', { name: 'Notificaciones recibidas' })).toBeTruthy();
@@ -247,7 +253,7 @@ describe('idiomas', () => {
   }
 
   for (const [name, answer, message] of [
-    ['segredo recusado', () => failure(401, 'INVALID_CREDENTIALS'), 'Acceso denegado.'],
+    ['credencial recusada', () => failure(401, 'INVALID_CREDENTIALS'), 'Acceso denegado.'],
     ['401 com outro código', () => failure(401, 'SENTINELA'), 'No se pudo entrar.'],
     ['falha não prevista', () => failure(500, 'INTERNAL_ERROR'), 'No se pudo entrar.'],
   ] as const) {
@@ -260,7 +266,7 @@ describe('idiomas', () => {
             : failure(401, 'UNAUTHORIZED'),
       );
       await show('es');
-      await signIn('Secreto de operador', 'Entrar');
+      await signIn(PASSWORD, ES);
       expect(alertText()).toBe(message);
     });
   }
@@ -270,6 +276,6 @@ describe('idiomas', () => {
     await show('es');
     expect(text('backend-status')).toBe('Backend: no disponible');
     expect(text('integration-status')).toBe('Integración de WhatsApp: desconocido');
-    expect(screen.getByLabelText('Secreto de operador')).toBeTruthy();
+    expect(screen.getByLabelText('Nombre de acceso')).toBeTruthy();
   });
 });

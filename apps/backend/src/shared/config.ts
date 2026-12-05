@@ -7,9 +7,12 @@ export interface Config {
   webhookSecret: string;
   evolutionBaseUrl: string;
   dataDir: string;
+  appDbPassword: string;
+  appDbHost: string;
+  appDbPort: number;
 }
 
-const SECRETS = ['OPERATOR_SECRET', 'EVOLUTION_API_KEY', 'WEBHOOK_SECRET'] as const;
+const SECRETS = ['OPERATOR_SECRET', 'EVOLUTION_API_KEY', 'WEBHOOK_SECRET', 'APP_DB_PASSWORD'] as const;
 const REQUIRED = [...SECRETS, 'EVOLUTION_BASE_URL'] as const;
 
 export type ConfigItem = (typeof REQUIRED)[number];
@@ -37,5 +40,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     webhookSecret: read('WEBHOOK_SECRET'),
     evolutionBaseUrl: read('EVOLUTION_BASE_URL'),
     dataDir: env.DATA_DIR || '/data',
+    appDbPassword: read('APP_DB_PASSWORD'),
+    appDbHost: env.APP_DB_HOST || 'appdb',
+    appDbPort: Number(env.APP_DB_PORT || 5432),
   };
 }

@@ -28,6 +28,21 @@ describe('README.md', () => {
     assert.ok(mentions(readme, 'pnpm run pipeline'), 'pnpm run pipeline');
   });
 
+  it('cita as verificações reais, a limpeza e a troca de senha', () => {
+    for (const name of ['test:storage', 'test:browser', 'test:environment', 'verify:real', 'env:clean', 'env:rotate']) {
+      assert.ok(scripts[name], name);
+      assert.ok(mentions(readme, `pnpm ${name}`), `pnpm ${name}`);
+    }
+  });
+
+  it('explica a atualização a partir da 001 e a sequência antes do PR', () => {
+    assert.match(readme, /^## Atualizar um ambiente da feature 001$/m);
+    const before = readme.split('Antes de abrir um PR')[1]?.split(/^## /m)[0] ?? '';
+    for (const command of ['run pipeline', 'check:env', 'check:secrets', 'check:retention', 'verify:real']) {
+      assert.ok(before.includes(`pnpm ${command}`), command);
+    }
+  });
+
   it('aponta para os documentos de docs/', () => {
     for (const name of readdirSync(`${root}docs`)) assert.ok(readme.includes(`docs/${name}`), name);
   });

@@ -7,7 +7,7 @@ import { promisify } from 'node:util';
 import { loadValues, SECRETS } from './preflight.mjs';
 
 const ROOT = fileURLToPath(new URL('../../', import.meta.url));
-const SERVICES = ['web', 'backend', 'evolution', 'postgres'];
+const SERVICES = ['web', 'backend', 'evolution', 'postgres', 'appdb'];
 const BUILT = '/usr/share/nginx/html';
 const DEV = '/app/apps/web';
 const QR_TRACE = 'data:image/png;base64';

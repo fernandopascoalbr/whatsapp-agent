@@ -1,0 +1,58 @@
+# Glossário da interface
+
+Um termo em inglês e um em espanhol para cada conceito que a interface mostra ou anuncia. Toda
+mensagem dos catálogos (`apps/web/src/shared/i18n/messages/en.ts` e `es.ts`) que citar um destes
+conceitos usa o termo registrado aqui, conferido na revisão antes do merge e na revisão humana de
+[validação final](validacao-final.md).
+
+Maiúsculas iniciais e a concordância de gênero e número seguem a frase.
+
+## Conceitos
+
+| Conceito | en | es |
+|---|---|---|
+| backend | Backend | Backend |
+| integração de WhatsApp | WhatsApp integration | Integración de WhatsApp |
+| armazenamento | Storage | Almacenamiento |
+| operador | Operator | Operador |
+| segredo de operador | Operator secret | Secreto de operador |
+| sessão | Session | Sesión |
+| pareamento / parear | Pairing / Pair | Emparejamiento / Emparejar |
+| QR code | QR code | Código QR |
+| aviso | Notification | Notificación |
+
+## Estados
+
+| Estado | en | es |
+|---|---|---|
+| verificando | checking | comprobando |
+| disponível | available | disponible |
+| indisponível | unavailable | no disponible |
+| não autenticada (integração) | not authenticated | no autenticada |
+| desconhecido | unknown | desconocido |
+| conectado | connected | conectado |
+| conectando | connecting | conectando |
+| não conectado | not connected | no conectado |
+| integração indisponível (sessão) | WhatsApp integration unavailable | Integración de WhatsApp no disponible |
+
+## Ações
+
+| Ação | en | es |
+|---|---|---|
+| entrar | Sign in | Entrar |
+| sair | Sign out | Salir |
+| desconectar | Disconnect | Desconectar |
+
+## Tipos de aviso
+
+| Tipo recebido | en | es |
+|---|---|---|
+| `messages.upsert` | New messages | Mensajes nuevos |
+| `connection.update` | Connection changes | Cambios de conexión |
+| `other` | Other | Otros |
+| tipo que a interface não conhece | unknown | desconocido |
+
+## Fora do catálogo
+
+O nome do produto "WhatsApp Agent", os nomes dos idiomas no seletor ("English" e "Español") e os
+dados exibidos (datas, horas e quantidades, formatados pelo idioma ativo).

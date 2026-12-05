@@ -4,7 +4,13 @@ import { readFileSync, realpathSync } from 'node:fs';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parseEnv } from 'node:util';
 
-export const SECRETS = ['OPERATOR_SECRET', 'EVOLUTION_API_KEY', 'WEBHOOK_SECRET', 'POSTGRES_PASSWORD'];
+export const SECRETS = [
+  'OPERATOR_SECRET',
+  'EVOLUTION_API_KEY',
+  'WEBHOOK_SECRET',
+  'POSTGRES_PASSWORD',
+  'APP_DB_PASSWORD',
+];
 
 const DEFAULT_FILE = fileURLToPath(new URL('../../.env', import.meta.url));
 

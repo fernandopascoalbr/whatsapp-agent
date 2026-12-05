@@ -1,11 +1,10 @@
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import request from 'supertest';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createApp } from '../src/app.js';
 import { captureOutput, type Capture } from './capture-output.js';
+import { FakeStorage } from './fake-storage.js';
 import { TEST_SECRETS, testEnv } from './test-env.js';
 
 /** Aviso sintético no formato da Evolution, com marcadores nos campos que devem ser descartados. */
@@ -28,14 +27,14 @@ const notice = (overrides: Record<string, unknown> = {}) => ({
 const FORBIDDEN = /SENTINELA|00000000000/;
 
 describe('avisos da Evolution', () => {
-  let folder: string;
+  let storage: FakeStorage;
   let app: NestExpressApplication;
   let capture: Capture;
   let cookie: string;
 
   beforeEach(async () => {
-    folder = await mkdtemp(join(tmpdir(), 'webhook-'));
-    app = await createApp(testEnv({ DATA_DIR: folder }));
+    storage = new FakeStorage();
+    app = await createApp(testEnv(), storage);
     await app.init();
     capture = captureOutput();
     const login = await request(app.getHttpServer())
@@ -49,7 +48,6 @@ describe('avisos da Evolution', () => {
     const output = capture.text();
     capture.restore();
     await app.close();
-    await rm(folder, { recursive: true, force: true });
     expect(output).not.toMatch(FORBIDDEN);
   });
 
@@ -76,7 +74,7 @@ describe('avisos da Evolution', () => {
     expect(response.status).toBe(status);
     expect(response.body).toEqual({ error: { code } });
     expect(response.text).not.toMatch(FORBIDDEN);
-    expect((await notices()).total).toBe(0);
+    expect(storage.recorded).toEqual([]);
   }
 
   it('aceita aviso autenticado e guarda só tipo, horário e quantidade', async () => {
@@ -96,14 +94,18 @@ describe('avisos da Evolution', () => {
         'connection.update': { count: 1, lastReceivedAt: instant },
       },
     });
-    expect(await readFile(join(folder, 'notices.json'), 'utf8')).not.toMatch(FORBIDDEN);
+    // Do aviso, somente o tipo chega ao armazenamento.
+    expect(storage.recorded).toEqual([
+      'record messages.upsert',
+      'record messages.upsert',
+      'record connection.update',
+    ]);
   });
 
   it('tipo desconhecido, mas válido, conta em other', async () => {
     expect((await send(notice({ event: 'sentinela.tipo-novo_x' }))).status).toBe(200);
     const result = await notices();
     expect(Object.keys(result.types)).toEqual(['other']);
-    expect(await readFile(join(folder, 'notices.json'), 'utf8')).not.toContain('sentinela');
   });
 
   for (const [name, secret] of [
@@ -176,6 +178,52 @@ describe('avisos da Evolution', () => {
       .set('x-webhook-secret', TEST_SECRETS.WEBHOOK_SECRET)
       .send(notice());
     expect(response.status).toBe(404);
-    expect((await notices()).total).toBe(0);
+    expect(storage.recorded).toEqual([]);
+  });
+
+  describe('armazenamento', () => {
+    const unavailable = { error: { code: 'STORAGE_UNAVAILABLE' } };
+
+    for (const [name, state] of [
+      ['não preparado', { prepared: false }],
+      ['inacessível', { available: false }],
+    ] as const) {
+      it(`${name}: aviso e consulta recebem 503 STORAGE_UNAVAILABLE`, async () => {
+        Object.assign(storage, state);
+        const sent = await send(notice());
+        expect(sent.status).toBe(503);
+        expect(sent.body).toEqual(unavailable);
+        const read = await request(app.getHttpServer())
+          .get('/api/whatsapp/notices')
+          .set('cookie', cookie);
+        expect(read.status).toBe(503);
+        expect(read.body).toEqual(unavailable);
+        expect(read.headers['cache-control']).toBe('no-store');
+        expect(storage.notices.total).toBe(0);
+      });
+    }
+
+    it('o aviso só é confirmado depois de registrado', async () => {
+      let release = () => {};
+      storage.gate = new Promise((resolve) => (release = resolve));
+      let status: number | undefined;
+      const pending = send(notice()).then((response) => (status = response.status));
+      await vi.waitFor(() => expect(storage.recorded).toHaveLength(1));
+      await delay(100);
+      expect(status).toBeUndefined();
+      release();
+      await pending;
+      expect(status).toBe(200);
+      expect(storage.notices.total).toBe(1);
+    });
+
+    it('as recusas 401 e 400 vêm antes de qualquer acesso, mesmo com ele fora', async () => {
+      storage.available = false;
+      await expectRejected(send(notice(), 'SENTINELA-errado'), 401, 'UNAUTHORIZED');
+      await expectRejected(send(notice({ event: 'SENTINELA livre' })), 400, 'BAD_REQUEST');
+      const read = await request(app.getHttpServer()).get('/api/whatsapp/notices');
+      expect(read.status).toBe(401);
+      expect(storage.calls).toEqual([]);
+    });
   });
 });

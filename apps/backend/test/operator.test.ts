@@ -5,6 +5,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import { createApp } from '../src/app.js';
 import { captureOutput, type Capture } from './capture-output.js';
 import { FakeEvolution } from './fake-evolution.js';
+import { FakeStorage } from './fake-storage.js';
 import { TEST_SECRETS, testEnv } from './test-env.js';
 
 const SECRET = TEST_SECRETS.OPERATOR_SECRET;
@@ -23,12 +24,14 @@ const PROTECTED = [
 describe('acesso de operador', () => {
   const evolution = new FakeEvolution(TEST_SECRETS.EVOLUTION_API_KEY);
   let app: NestExpressApplication;
+  // O acesso de operador não depende do armazenamento: todo este arquivo roda com ele fora.
+  const storage = new FakeStorage({ prepared: false, available: false });
   let capture: Capture;
   const tokens: string[] = [];
 
   beforeAll(async () => {
     await evolution.start();
-    app = await createApp(testEnv({ EVOLUTION_BASE_URL: evolution.url }));
+    app = await createApp(testEnv({ EVOLUTION_BASE_URL: evolution.url }), storage);
     await app.init();
   });
 
@@ -39,6 +42,7 @@ describe('acesso de operador', () => {
 
   beforeEach(() => {
     evolution.reset();
+    storage.calls = [];
     capture = captureOutput();
   });
 
@@ -123,6 +127,7 @@ describe('acesso de operador', () => {
         expect(response.body).toEqual({ error: { code: 'UNAUTHORIZED' } });
         expect(response.headers['cache-control']).toBe('no-store');
         expect(evolution.calls).toEqual([]);
+        expect(storage.calls).toEqual([]);
       }
 
       it('sem cookie → 401 sem chamar a Evolution', async () => {
@@ -185,7 +190,7 @@ describe('acesso de operador', () => {
 
   it('reiniciar o backend invalida o acesso', async () => {
     const cookie = await session();
-    const other = await createApp(testEnv({ EVOLUTION_BASE_URL: evolution.url }));
+    const other = await createApp(testEnv({ EVOLUTION_BASE_URL: evolution.url }), storage);
     await other.init();
     const response = await request(other.getHttpServer())
       .get('/api/operator/session')

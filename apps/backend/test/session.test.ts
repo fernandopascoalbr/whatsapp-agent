@@ -2,10 +2,11 @@ import type { NestExpressApplication } from '@nestjs/platform-express';
 import request from 'supertest';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createApp } from '../src/app.js';
-import { loadConfig } from '../src/config.js';
-import { EvolutionClient, IntegrationError } from '../src/evolution-client.js';
+import { loadConfig } from '../src/shared/config.js';
+import { EvolutionClient, IntegrationError } from '../src/integrations/evolution/index.js';
 import { captureOutput, type Capture } from './capture-output.js';
 import { FakeEvolution } from './fake-evolution.js';
+import { FakeStorage } from './fake-storage.js';
 import { TEST_SECRETS, testEnv } from './test-env.js';
 
 const QR_1 = 'data:image/png;base64,SENTINELAQR1';
@@ -121,7 +122,9 @@ describe('sessão de WhatsApp pela API', () => {
   let capture: Capture;
 
   beforeAll(async () => {
-    app = await createApp(testEnv({ EVOLUTION_BASE_URL: evolution.url }));
+    // Sessão e pareamento não dependem do armazenamento: tudo aqui roda com ele fora.
+    const storage = new FakeStorage({ prepared: false, available: false });
+    app = await createApp(testEnv({ EVOLUTION_BASE_URL: evolution.url }), storage);
     await app.init();
     const login = await request(app.getHttpServer())
       .post('/api/operator/session')

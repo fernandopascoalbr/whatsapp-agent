@@ -28,6 +28,21 @@ describe('README.md', () => {
     assert.ok(mentions(readme, 'pnpm run pipeline'), 'pnpm run pipeline');
   });
 
+  it('cita as verificações reais, a limpeza e a troca de senha', () => {
+    for (const name of ['test:storage', 'test:browser', 'test:environment', 'verify:real', 'env:clean', 'env:rotate']) {
+      assert.ok(scripts[name], name);
+      assert.ok(mentions(readme, `pnpm ${name}`), `pnpm ${name}`);
+    }
+  });
+
+  it('explica a atualização a partir da 001 e a sequência antes do PR', () => {
+    assert.match(readme, /^## Atualizar um ambiente da feature 001$/m);
+    const before = readme.split('Antes de abrir um PR')[1]?.split(/^## /m)[0] ?? '';
+    for (const command of ['run pipeline', 'check:env', 'check:secrets', 'check:retention', 'verify:real']) {
+      assert.ok(before.includes(`pnpm ${command}`), command);
+    }
+  });
+
   it('aponta para os documentos de docs/', () => {
     for (const name of readdirSync(`${root}docs`)) assert.ok(readme.includes(`docs/${name}`), name);
   });
@@ -53,8 +68,8 @@ describe('docs/architecture.md', () => {
     .filter((line) => line.startsWith('|'))
     .map((line) => line.split('|').slice(1, -1).map((cell) => cell.replaceAll('`', '').trim()));
 
-  it('descreve os quatro serviços do compose', () => {
-    assert.deepEqual(services, ['web', 'backend', 'evolution', 'postgres']);
+  it('descreve os cinco serviços do compose', () => {
+    assert.deepEqual(services, ['web', 'backend', 'evolution', 'postgres', 'appdb']);
     for (const service of services) {
       assert.ok(rows.some((cells) => cells[0] === service), service);
     }
@@ -68,6 +83,7 @@ describe('docs/architecture.md', () => {
     'navegador → web',
     'web → backend',
     'backend → evolution',
+    'backend → appdb',
     'evolution → backend',
     'evolution → postgres',
     'evolution → WhatsApp (externo)',
@@ -81,7 +97,97 @@ describe('docs/architecture.md', () => {
     });
   }
 
-  it('declara as comunicações proibidas', () => {
+  it('declara as comunicações proibidas, inclusive as do armazenamento', () => {
     assert.match(architecture, /^## Comunicações proibidas$/m);
+    const section = architecture.split(/^## Comunicações proibidas$/m)[1]?.split(/^## /m)[0] ?? '';
+    for (const pattern of [
+      /web` para[^\n]*appdb/,
+      /`backend` para `postgres`/,
+      /`evolution` para `appdb`/,
+      /hospedeira para[^\n]*appdb/,
+    ]) {
+      assert.match(section, pattern);
+    }
+  });
+
+  it('declara redes, volumes, saúde e onde há uso administrativo do armazenamento', () => {
+    for (const text of [
+      '`storage`',
+      '`appdb_data`',
+      '/health/ready',
+      '165 s',
+      '175 s',
+      'infra/appdb/provision.sh',
+      'infra/appdb/rotate.sh',
+      'pnpm check:retention',
+    ]) {
+      assert.ok(architecture.includes(text), text);
+    }
+  });
+});
+
+describe('docs/organization.md (FR-001)', () => {
+  const organization = read('docs/organization.md');
+  const rules = [...new Set(read('infra/test/boundaries.test.mjs').match(/\b[BW]\d-[a-z]+\b/g))];
+  /** Texto de um roteiro, do título até o próximo. */
+  const recipe = (title) =>
+    organization.split(/^(?=#{1,3} )/m).find((part) => part.startsWith(`### ${title}\n`)) ?? '';
+
+  it('descreve todas as regras verificadas', () => {
+    assert.equal(rules.length, 11);
+    for (const rule of rules) assert.ok(organization.includes(`\`${rule}\``), rule);
+  });
+
+  const SAFETY = [/proteção de acesso/i, /validação de entrada/i, /códigos? estáve/i, /log sem dados/i];
+  for (const [title, required] of [
+    ['Nova tela', []],
+    ['Nova operação do backend', SAFETY],
+    ['Nova mensagem', []],
+    ['Nova cor', []],
+    ['Novo dado persistido', [...SAFETY, /etapa de evolução/i, /conferência de retenção/i]],
+  ]) {
+    it(`traz o roteiro: ${title}`, () => {
+      const text = recipe(title);
+      assert.ok(text.length > 100, title);
+      for (const pattern of required) assert.match(text, pattern);
+    });
+  }
+});
+
+describe('docs/whatsapp-pairing.md usa os textos da interface em inglês', () => {
+  const guide = read('docs/whatsapp-pairing.md');
+  const catalog = Object.fromEntries(
+    [...read('apps/web/src/shared/i18n/messages/en.ts').matchAll(/^ {2}'([\w.]+)':\s*'([^']*)',$/gm)].map(
+      (match) => [match[1], match[2]],
+    ),
+  );
+  const messages = Object.values(catalog);
+  const states = Object.entries(catalog)
+    .filter(([key]) => /^(state|session\.state)\./.test(key))
+    .map(([, text]) => text);
+  /** Tudo o que a interface pode mostrar: mensagens e linhas de estado preenchidas. */
+  const shown = new Set(
+    [...messages, ...messages.flatMap((text) => states.map((state) => text.replace('{state}', state)))]
+      .flatMap((text) => [text, text.replace(/\.$/, '')]),
+  );
+  // O nome do idioma no seletor não é do catálogo.
+  shown.add('English');
+  const quoted = [...guide.replace(/```[\s\S]*?```/g, '').matchAll(/"([^"\n]+)"/g)].map((m) => m[1]);
+
+  it('lê o catálogo e encontra rótulos no roteiro', () => {
+    assert.ok(messages.length >= 30);
+    for (const label of ['Pair', 'Disconnect', 'Sign in', 'Operator secret']) {
+      assert.ok(quoted.includes(label), label);
+    }
+  });
+
+  it('cada texto entre aspas existe na interface', () => {
+    assert.deepEqual(quoted.filter((label) => !shown.has(label)), []);
+  });
+
+  it('cita o armazenamento e onde os avisos ficam retidos', () => {
+    assert.match(guide, /armazenamento/i);
+    assert.ok(guide.includes('`appdb_data`'));
+    assert.match(guide, /cinco\s+partes/);
   });
 });

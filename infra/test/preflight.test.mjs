@@ -10,7 +10,13 @@ import { parseEnv } from 'node:util';
 const script = fileURLToPath(new URL('../scripts/preflight.mjs', import.meta.url));
 const exampleFile = fileURLToPath(new URL('../../.env.example', import.meta.url));
 
-const SECRETS = ['OPERATOR_SECRET', 'EVOLUTION_API_KEY', 'WEBHOOK_SECRET', 'POSTGRES_PASSWORD'];
+const SECRETS = [
+  'OPERATOR_SECRET',
+  'EVOLUTION_API_KEY',
+  'WEBHOOK_SECRET',
+  'POSTGRES_PASSWORD',
+  'APP_DB_PASSWORD',
+];
 
 // Valores fictícios, com um marcador para detectar qualquer impressão.
 const VALID = {
@@ -18,6 +24,7 @@ const VALID = {
   EVOLUTION_API_KEY: 'SENTINELA-evolution',
   WEBHOOK_SECRET: 'SENTINELA-webhook',
   POSTGRES_PASSWORD: 'SENTINELA_postgres-1',
+  APP_DB_PASSWORD: 'SENTINELA-appdb 1!',
 };
 
 let folder;

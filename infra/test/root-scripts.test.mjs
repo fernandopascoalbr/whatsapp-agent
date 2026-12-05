@@ -21,9 +21,14 @@ describe('comandos da raiz (contracts/environment.md)', () => {
       'env:logs',
       'env:down',
       'env:clean',
+      'env:rotate',
       'check:env',
       'check:secrets',
       'check:retention',
+      'test:storage',
+      'test:browser',
+      'test:environment',
+      'verify:real',
     ]) {
       assert.ok(scripts[name], name);
     }
@@ -33,6 +38,10 @@ describe('comandos da raiz (contracts/environment.md)', () => {
     for (const [name, command] of Object.entries(scripts)) {
       if (/^(env|check):/.test(name)) assert.match(command, /^node infra\/scripts\/[\w-]+\.mjs/, name);
     }
+  });
+
+  it('verify:real roda as três verificações reais, nessa ordem', () => {
+    assert.equal(scripts['verify:real'], 'pnpm test:storage && pnpm test:browser && pnpm test:environment');
   });
 
   it('verify roda lint, testes e build, nessa ordem', () => {

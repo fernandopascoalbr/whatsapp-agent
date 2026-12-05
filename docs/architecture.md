@@ -1,9 +1,10 @@
 # Desenho macro
 
 Monorepo pnpm com duas aplicações (`apps/web`, React; `apps/backend`, NestJS) e uma pasta de
-infraestrutura (`infra`). O ambiente é um docker-compose com quatro partes. O backend é o único que
+infraestrutura (`infra`). O ambiente é um docker-compose com cinco partes. O backend é o único que
 opera a integração de WhatsApp (Evolution API) e recebe dela avisos autenticados, dos quais guarda
-apenas tipo, horário e quantidade.
+apenas tipo, horário e quantidade, em um armazenamento próprio da aplicação, separado do banco da
+integração. Onde fica cada coisa dentro das aplicações está em [organização](./organization.md).
 
 Configuração e comandos estão no [README](../README.md). O pareamento de um número está no
 [roteiro](./whatsapp-pairing.md): mensagens reais passam por este ambiente.
@@ -15,7 +16,9 @@ Configuração e comandos estão no [README](../README.md). O pareamento de um n
 | `apps/web` | interface web e configuração do nginx |
 | `apps/backend` | API do backend |
 | `infra/evolution` | imagem derivada da Evolution: filtro de log e verificação de saúde |
+| `infra/appdb` | imagem do armazenamento da aplicação: provisionamento, verificação e troca de senha |
 | `infra/scripts` | comandos `env:*` e `check:*` |
+| `infra/verify` | verificações reais: `test:storage` e `test:environment` |
 | `infra/test` | testes da infraestrutura |
 | `compose.yaml`, `compose.dev.yaml` | ambiente construído e acréscimos do modo de desenvolvimento |
 | `specs` | especificações e planos das histórias |
@@ -25,9 +28,10 @@ Configuração e comandos estão no [README](../README.md). O pareamento de um n
 | Parte | Imagem | Responsabilidade | Porta interna | Redes | Volumes |
 |---|---|---|---|---|---|
 | `web` | construída: `node:24.23.0-alpine3.24` para o build, `nginx:1.30.8-alpine` na execução | entrega a interface e repassa `/api/` | 8080 | `edge` | nenhum |
-| `backend` | construída: `node:24.23.0-alpine3.24` | estado, acesso de operador, sessão de WhatsApp, avisos | 3000 | `edge`, `integration` | `backend_data` em `/data` |
+| `backend` | construída: `node:24.23.0-alpine3.24` | estado, acesso de operador, sessão de WhatsApp, avisos; prepara e usa o armazenamento | 3000 | `edge`, `integration`, `storage` | `backend_data` em `/data` (somente leitura) |
 | `evolution` | derivada de `evoapicloud/evolution-api:v2.3.8`, fixada por digest | integração de WhatsApp | 8080 | `integration`, `data` | `evolution_instances` em `/evolution/instances` |
 | `postgres` | `postgres:17.12-alpine3.24` | persistência da Evolution | 5432 | `data` (interna, sem saída externa) | `postgres_data` |
+| `appdb` | derivada de `postgres:17.12-alpine3.24` | armazenamento da aplicação; cria o usuário e o banco do backend | 5432 | `storage` (interna, sem saída externa) | `appdb_data` em `/var/lib/postgresql/data` |
 
 O nome do projeto compose é `whatsapp-agent`. Todas as partes usam `restart: unless-stopped`.
 
@@ -40,6 +44,7 @@ O nome do projeto compose é `whatsapp-agent`. Todas as partes usam `restart: un
 | `backend` → `evolution` | estado, pareamento e desconexão | HTTP, rede `integration` | cabeçalho `apikey` |
 | `evolution` → `backend` | avisos | HTTP POST, rede `integration` | cabeçalho `x-webhook-secret` |
 | `evolution` → `postgres` | persistência | protocolo do PostgreSQL, rede `data` | usuário e senha |
+| `backend` → `appdb` | preparar a estrutura, importar o registro antigo, gravar e consultar avisos, conferir disponibilidade | protocolo do PostgreSQL (TCP 5432), rede `storage` interna, sem TLS | usuário `app_backend` e senha `APP_DB_PASSWORD` (SCRAM-SHA-256) |
 | `evolution` → WhatsApp (externo) | manter a sessão e receber avisos | TLS/WebSocket | credenciais da sessão |
 | `evolution` → `web.whatsapp.com` e GitHub (externo) | descobrir a versão do protocolo, sem dados de mensagem | HTTPS | nenhuma |
 
@@ -47,14 +52,43 @@ A única comunicação externa que envolve mensagens é a ligação entre a `evo
 
 ## Comunicações proibidas
 
-- Navegador ou `web` para `evolution` ou `postgres`: não há rede em comum.
-- `backend` para `postgres`: não há rede em comum.
-- Máquina hospedeira para `backend`, `evolution` ou `postgres`: nenhuma porta publicada.
+- Navegador ou `web` para `evolution`, `postgres` ou `appdb`: não há rede em comum.
+- `backend` para `postgres` (banco da integração): não há rede em comum.
+- `evolution` para `appdb`: não há rede em comum.
+- Máquina hospedeira para `backend`, `evolution`, `postgres` ou `appdb`: nenhuma porta publicada.
 - Máquina hospedeira ou navegador para a rota de avisos (`/webhooks/evolution`): `web` repassa somente
   `/api/`, nos dois modos.
 - Qualquer parte para telemetria, relatório de erros, IA ou outro serviço externo.
 
 O backend não habilita CORS: o navegador fala sempre com a mesma origem da interface.
+
+## Isolamento dos armazenamentos
+
+Os dados da aplicação e os da integração ficam em **duas instâncias PostgreSQL**, cada uma com volume
+próprio. O isolamento vale nos dois sentidos, em ambiente novo ou atualizado da feature 001:
+
+1. **Credenciais**: cada usuário só existe na própria instância. A senha da integração não autentica
+   no `appdb`, e `app_backend` não autentica no `postgres`.
+2. **Rede**: `evolution` não tem rede em comum com `appdb`; `backend` não tem rede em comum com
+   `postgres`.
+3. **Configuração**: `POSTGRES_PASSWORD` só chega a `postgres` e `evolution`; `APP_DB_PASSWORD`, só a
+   `appdb` e `backend`.
+
+**Não há credencial administrativa na configuração.** O superusuário do `appdb` (`appdb_admin`) nasce
+com uma senha aleatória descartável, anulada em seguida: só é utilizável pelo soquete local, dentro do
+contêiner. Onde esse uso administrativo acontece:
+
+| O quê | Quem | Quando |
+|---|---|---|
+| criar o usuário `app_backend` (sem poderes administrativos) e o banco `app` | `infra/appdb/provision.sh`, dentro do `appdb` | a cada início do `appdb`, repetindo até conseguir; nunca altera senha existente |
+| trocar a senha do backend | `infra/appdb/rotate.sh`, dentro do `appdb` | somente por `pnpm env:rotate` |
+| conferir a retenção | `pnpm check:retention`, por `docker compose exec appdb psql` | sob demanda |
+
+A estrutura do banco `app` não precisa desses poderes: o backend é dono dele e aplica sozinho, na
+subida, as etapas versionadas de `apps/backend/src/storage/migrations/`, cada uma uma única vez e em
+transação própria. Um armazenamento em versão mais nova que a do código não é tocado. Na primeira
+preparação, o registro de avisos anterior (`notices.json`) é importado uma única vez; o arquivo não é
+alterado.
 
 ## Portas publicadas
 
@@ -66,29 +100,42 @@ Nenhuma outra. `pnpm check:env` reprova qualquer porta, rede, volume ou imagem f
 
 ## Saúde e disponibilidade
 
-Uma parte está **saudável** quando `pnpm env:ps` a mostra como `healthy`. As verificações rodam a cada
-5 s, com limite de 5 s e 5 tentativas:
+Uma parte está **saudável** quando `pnpm env:ps` a mostra como `healthy`:
 
-| Parte | Verificação | Tolerância inicial |
-|---|---|---|
-| `postgres` | `pg_isready` no próprio contêiner | 30 s |
-| `evolution` | consulta autenticada das instâncias, que exige a API e o banco | 120 s |
-| `backend` | `GET /health/live` | 30 s |
-| `web` | `GET /` | 30 s |
+| Parte | Verificação | Intervalo, limite, tentativas | Tolerância inicial |
+|---|---|---|---|
+| `postgres` | `pg_isready` no próprio contêiner | 5 s, 5 s, 5 | 30 s |
+| `appdb` | o servidor aceita TCP e o usuário e o banco do backend existem | 2 s, 2 s, 3 | 165 s |
+| `evolution` | consulta autenticada das instâncias, que exige a API e o banco | 5 s, 5 s, 5 | 120 s |
+| `backend` | `GET /health/ready`: o armazenamento foi preparado desde o início do processo | 2 s, 2 s, 3 | 165 s |
+| `web` | `GET /` | 5 s, 5 s, 5 | 30 s |
 
-**Ambiente saudável** são as quatro partes `healthy`.
+**Ambiente saudável** são as cinco partes `healthy`.
+
+Com o armazenamento fora depois de preparado, o backend continua saudável e respondendo: estado,
+acesso de operador, sessão e pareamento funcionam; a consulta de avisos e o recebimento de aviso
+respondem `503` em até 4 s, e nada é guardado para gravar depois. Voltando o armazenamento, a
+recuperação é automática em até 30 s. Um backend que reinicia sem armazenamento responde do mesmo
+modo, mas só fica saudável depois de prepará-lo.
 
 **Disponibilidade** é o que a página mostra, a partir de `/api/health`: o backend está disponível se
 responde em até 5 s; a integração aparece como disponível, não autenticada (chave recusada) ou
-indisponível. Ter um número pareado não faz parte da saúde nem da disponibilidade.
+indisponível; o armazenamento, como disponível ou indisponível; sem resposta do backend, as duas
+últimas aparecem como desconhecidas. Ter um número pareado não faz parte da saúde nem da
+disponibilidade.
 
 ## Ordem de construção e inicialização
 
-1. Build das imagens `web`, `backend` e `evolution`. Qualquer falha interrompe a subida.
-2. `postgres` até ficar saudável.
-3. `evolution`, que aplica as migrações ao arrancar, depois do `postgres`. O `backend` sobe em
-   paralelo, sem depender da `evolution`.
-4. `web`, depois do `backend` saudável.
+1. Build das imagens `web`, `backend`, `evolution` e `appdb`. Qualquer falha interrompe a subida.
+2. `postgres` até ficar saudável; depois `evolution`, que aplica as próprias migrações.
+3. `appdb` e `backend` sobem sem esperar um pelo outro: o `backend` escuta e prepara o armazenamento
+   em segundo plano, tentando a cada 2 s.
+4. `web`, depois do `backend` iniciado: a interface abre mesmo sem armazenamento.
+
+Depois da construção, `pnpm env:up` espera as partes por no máximo 175 s: um armazenamento que fica
+pronto até cerca de 160 s ainda leva ao sucesso, e um que nunca fica (inacessível, senha recusada,
+etapa com falha, versão mais nova ou registro antigo ilegível) reprova a subida em menos de 3
+minutos, sem apagar dados.
 
 O backend não guarda o estado da integração: consulta a `evolution` a cada pedido, o que cobre queda e
 retorno. O nginx resolve o endereço do backend a cada poucos segundos e sobrevive à recriação dele.
@@ -114,11 +161,13 @@ contexto na raiz do repositório e não recebem segredos no build.
 |---|---|
 | `postgres_data` | nome e token da instância; número, identificador, nome de perfil e URL da foto do próprio número pareado; estado e motivo de desconexão; credenciais da sessão; opções e o endereço e segredo do aviso |
 | `evolution_instances` | chaves do protocolo, cujos nomes e conteúdo **incluem identificadores (números) de contatos**; indispensáveis à sessão, não cifrados, somente nesta máquina |
-| `backend_data` | `notices.json`: tipo, horário e quantidade de avisos |
+| `appdb_data` | somente o registro de avisos (tipo do conjunto fechado, horário e quantidade) e as versões da estrutura |
+| `backend_data` | o `notices.json` anterior à atualização, preservado e somente para leitura (vazio em ambiente novo) |
 | memória do `backend` | acessos de operador, por no máximo 8 horas |
 
-Mensagens, mídias, contatos, conversas, etiquetas e histórico não são gravados no banco
-(`pnpm check:retention`). `pnpm env:clean` apaga os volumes.
+Mensagens, mídias, contatos, conversas, etiquetas e histórico não são gravados em banco algum
+(`pnpm check:retention`, que no armazenamento da aplicação reprova qualquer dado além do declarado).
+`pnpm env:down` preserva os volumes; `pnpm env:clean` os apaga.
 
 ## Logs
 
@@ -129,14 +178,16 @@ texto original é repassado, somente linhas fixas `evolution-guard:` e contadore
 **Custo**: os logs da `evolution` servem pouco para depuração, e não há modo de log bruto. Atualizar a
 versão da Evolution exige conferir de novo o filtro e a retenção.
 
-Nas demais partes: o `postgres` não registra instruções, parâmetros nem mensagens que possam citar
-valores; o nginx não registra acessos; o backend escreve somente mensagens constantes.
+Nas demais partes: o `postgres` e o `appdb` não registram instruções, parâmetros nem mensagens que
+possam citar valores; o nginx não registra acessos; o backend escreve somente mensagens constantes,
+inclusive sobre o armazenamento (preparado, ou pendente e por qual causa, registrada quando muda); os
+scripts do `appdb` escrevem somente mensagens constantes.
 
 ## Reservado a histórias futuras
 
-Está fixado apenas o necessário: a divisão em `apps/web` e `apps/backend`, as comunicações acima e as
-ferramentas de build, teste e estilo. O código em `src/` fica sem convenção de camadas ou pastas.
+Estão decididas a organização por área funcional, as dependências permitidas, os idiomas, o tema, os
+componentes visuais e o acesso ao armazenamento ([organização](./organization.md)).
 
-Não estão decididos: bibliotecas de interface, estilo, estado, rotas e acesso a dados na web; módulos,
-camadas, ORM, banco do backend, validação, logger e padrões internos do backend; autenticação de
-usuários; integração contínua remota.
+Não estão decididos: navegação entre páginas e gerência de estado na web; autenticação de usuários,
+contas e isolamento entre elas; ORM ou outra camada de acesso a dados, caso o modelo cresça;
+validação e logger no backend; integração contínua remota; produção.

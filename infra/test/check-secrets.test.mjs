@@ -8,6 +8,7 @@ const SECRETS = {
   EVOLUTION_API_KEY: 'SENTINELA-evolution',
   WEBHOOK_SECRET: 'SENTINELA-webhook',
   POSTGRES_PASSWORD: 'SENTINELA-postgres',
+  APP_DB_PASSWORD: 'SENTINELA-appdb',
 };
 
 const HTML = '/usr/share/nginx/html';
@@ -50,7 +51,7 @@ describe('check:secrets', () => {
   });
 
   for (const name of Object.keys(SECRETS)) {
-    for (const service of ['web', 'backend', 'evolution', 'postgres']) {
+    for (const service of ['web', 'backend', 'evolution', 'postgres', 'appdb']) {
       it(`${name} nos logs de ${service} → reprova citando nome e local`, async () => {
         const { code, text } = await run({ logs: { [service]: `x ${SECRETS[name]} y\n` } });
         assert.equal(code, 1);

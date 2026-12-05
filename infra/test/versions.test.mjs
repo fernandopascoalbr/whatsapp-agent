@@ -61,7 +61,7 @@ function pnpmProblems({ packageManager, dockerfiles }) {
 }
 
 function repositoryFiles() {
-  const folders = ['infra/evolution', ...readdirSync(join(root, 'apps')).map((app) => `apps/${app}`)];
+  const folders = ['infra/appdb', 'infra/evolution', ...readdirSync(join(root, 'apps')).map((app) => `apps/${app}`)];
   const dockerfiles = {};
   for (const folder of folders) {
     const file = join(root, folder, 'Dockerfile');
@@ -134,6 +134,15 @@ describe('funções de verificação de versões (entradas sintéticas)', () => 
 
 describe('versões do repositório', () => {
   const files = repositoryFiles();
+
+  it('confere os Dockerfiles das partes construídas, inclusive o do appdb', () => {
+    assert.deepEqual(Object.keys(files.dockerfiles).sort(), [
+      'apps/backend/Dockerfile',
+      'apps/web/Dockerfile',
+      'infra/appdb/Dockerfile',
+      'infra/evolution/Dockerfile',
+    ]);
+  });
 
   it('toda imagem tem versão explícita e nunca latest', () => {
     const sources = [

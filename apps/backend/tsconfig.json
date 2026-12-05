@@ -7,5 +7,5 @@
     "experimentalDecorators": true,
     "emitDecoratorMetadata": true
   },
-  "include": ["src", "test", "vitest.config.ts"]
+  "include": ["src", "test", "test-storage", "vitest.config.ts", "vitest.storage.config.ts"]
 }

@@ -6,16 +6,35 @@ import { runPreflight } from './preflight.mjs';
 
 const ROOT = fileURLToPath(new URL('../../', import.meta.url));
 
+/**
+ * A construção é um comando separado para o prazo de espera contar somente da subida: um
+ * armazenamento que não fica pronto reprova em menos de 3 minutos depois das imagens (FR-026).
+ */
+const UP = [
+  { args: ['build'], done: 'env: imagens construídas' },
+  { args: ['up', '--detach', '--wait', '--wait-timeout', '175'] },
+];
+
 const COMMANDS = {
-  up: { args: ['up', '--build', '--detach', '--wait'], preflight: true },
+  up: { steps: UP, preflight: true, reports: true },
   dev: {
-    args: ['-f', 'compose.yaml', '-f', 'compose.dev.yaml', 'up', '--build', '--watch'],
+    steps: [{ args: ['-f', 'compose.yaml', '-f', 'compose.dev.yaml', 'up', '--build', '--watch'] }],
     preflight: true,
   },
-  ps: { args: ['ps', '--all'] },
-  logs: { args: ['logs'], forwards: true },
-  down: { args: ['down'] },
-  clean: { args: ['down', '--volumes', '--remove-orphans'] },
+  // Troca da senha do armazenamento: o appdb é recriado com o valor novo, que é aplicado por dentro.
+  rotate: {
+    steps: [
+      { args: ['up', '--build', '--detach', '--wait', 'appdb'] },
+      { args: ['exec', '-T', 'appdb', '/appdb/rotate.sh'] },
+      ...UP,
+    ],
+    preflight: true,
+    reports: true,
+  },
+  ps: { steps: [{ args: ['ps', '--all'] }] },
+  logs: { steps: [{ args: ['logs'] }], forwards: true },
+  down: { steps: [{ args: ['down'] }] },
+  clean: { steps: [{ args: ['down', '--volumes', '--remove-orphans'] }] },
 };
 
 function docker(args) {
@@ -46,18 +65,24 @@ export async function runEnv(
   const [name, ...rest] = argv;
   const command = Object.hasOwn(COMMANDS, name ?? '') ? COMMANDS[name] : undefined;
   if (!command) {
-    log('uso: env.mjs up|dev|ps|logs|down|clean [serviço]');
+    log('uso: env.mjs up|dev|rotate|ps|logs|down|clean [serviço]');
     return 2;
   }
   if (command.preflight && !preflight()) return 1;
   const extra = command.forwards ? rest.filter((argument) => argument !== '--') : [];
-  const code = await exec(['compose', ...command.args, ...extra]);
-  if (name === 'up' && code !== 0) {
-    log('env: a subida falhou. Estado de cada parte:');
-    await exec(['compose', ...COMMANDS.ps.args]);
-    log('env: veja os detalhes com pnpm env:logs <parte>.');
+  for (const step of command.steps) {
+    const code = await exec(['compose', ...step.args, ...extra]);
+    if (code !== 0) {
+      if (command.reports) {
+        log('env: a subida falhou. Estado de cada parte:');
+        await exec(['compose', 'ps', '--all']);
+        log('env: veja os detalhes com pnpm env:logs <parte>.');
+      }
+      return code;
+    }
+    if (step.done) log(step.done);
   }
-  return code;
+  return 0;
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href) {

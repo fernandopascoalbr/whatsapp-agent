@@ -64,6 +64,23 @@ Remover somente imagens `whatsapp-agent-002-*`.
 
 Preencher durante a implementação (data, comando, resultado).
 
+### 2026-12-05: testes sem ambiente e violações propositais (T034)
+
+| Comando | Condição | Resultado |
+|---|---|---|
+| `pnpm test` | sem `.env` (renomeado), `DOCKER_HOST=tcp://127.0.0.1:9` e saída de rede bloqueada por `sandbox-exec` (só loopback) | código 0: web 152, backend 164, infra 338 testes |
+
+Violações temporárias, cada uma reprovada com arquivo e regra, e revertidas:
+
+| Violação | Reprovação |
+|---|---|
+| área do backend importando parte interna de outra | `apps/backend/src/features/status/zz.ts: B1-area` |
+| `shared/` do backend importando o armazenamento | `apps/backend/src/shared/zz.ts: B2-shared` |
+| `fetch` fora de `shared/api/` na web | `apps/web/src/features/status/zz.ts: W3-api` |
+| arquivo solto em `src/` da web | `apps/web/src/zz.ts: W5-layout` |
+| texto escrito fora do catálogo | `literals`: `src/features/status/zz.tsx:1: texto em JSX` |
+| mensagem vazia em um idioma | `catalog`: `es: notices.empty vazia` |
+
 ## Pendências humanas
 
 Registradas em `docs/validacao-final.md` (FR-031).

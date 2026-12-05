@@ -93,7 +93,7 @@ description: "Tarefas da feature 002-app-architecture"
 
 - [X] T032 [US3] Acrescentar a `infra/test/docs.test.mjs` a exigência de `docs/organization.md` com todas as regras `B*`/`W*` presentes em `infra/test/boundaries.test.mjs` e os cinco roteiros (tela, operação, mensagem, cor, dado persistido), os de operação e dado citando proteção de acesso, validação de entrada, códigos estáveis, log sem dados, etapa de evolução e conferência de retenção
 - [X] T033 [US3] Escrever `docs/organization.md` (onde fica cada elemento na web e no backend, áreas, compartilhado, dependências permitidas e proibidas, intermediários de serviços externos, cinco roteiros) e ligar no `README.md`; conferir o código contra o documento, sem arquivos fora dele nem pastas vazias (FR-001, FR-002, US3.1, US3.2, SC-009). Verificar: `pnpm test`
-- [ ] T034 [US3] Comprovar `pnpm test` sem Docker, rede nem `.env` (renomear temporariamente o `.env`, `DOCKER_HOST=tcp://127.0.0.1:9`) e que uma violação temporária de cada grupo de regra reprova nomeando arquivo e regra (reverter); anotar em `specs/002-app-architecture/quickstart.md` "Resultados medidos" (FR-029, US3.3-3.5, SC-008)
+- [X] T034 [US3] Comprovar `pnpm test` sem Docker, rede nem `.env` (renomear temporariamente o `.env`, `DOCKER_HOST=tcp://127.0.0.1:9`) e que uma violação temporária de cada grupo de regra reprova nomeando arquivo e regra (reverter); anotar em `specs/002-app-architecture/quickstart.md` "Resultados medidos" (FR-029, US3.3-3.5, SC-008)
 
 ## Phase 6: User Story 5 - Aparência padronizada com cores em tokens (P2)
 

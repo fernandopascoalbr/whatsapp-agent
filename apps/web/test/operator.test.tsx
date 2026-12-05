@@ -341,5 +341,23 @@ describe('painel do operador', () => {
       expect(alertText()).toBeNull();
       expect(qrImage()).not.toBeNull();
     });
+
+    it('armazenamento fora: a consulta de avisos vira alerta e some quando volta, com sessão e pareamento intactos', async () => {
+      await authenticated();
+      await click('Pair');
+      backend.failures.set(NOTICES, failure(503, 'STORAGE_UNAVAILABLE'));
+      await advance(5000);
+      expect(alertText()).toBe('Storage unavailable.');
+      expect(sessionText()).toBe('Session: connecting');
+      expect(qrImage()).not.toBeNull();
+      await click('Disconnect');
+      expect(sessionText()).toBe('Session: not connected');
+      await click('Pair');
+      expect(qrImage()).not.toBeNull();
+      backend.failures.delete(NOTICES);
+      await advance(5000);
+      expect(alertText()).toBeNull();
+      expect(screen.getByText('No notification received.')).toBeTruthy();
+    });
   });
 });

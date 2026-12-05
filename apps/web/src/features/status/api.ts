@@ -2,13 +2,21 @@ import { send } from '../../shared/api';
 
 export type Integration = 'available' | 'unauthenticated' | 'unavailable';
 
+export type Storage = 'available' | 'unavailable';
+
 export interface Health {
   backend: 'available' | 'unavailable';
   whatsappIntegration: Integration | 'unknown';
+  storage: Storage | 'unknown';
 }
 
 const INTEGRATION: readonly string[] = ['available', 'unauthenticated', 'unavailable'];
-const UNREACHABLE: Health = { backend: 'unavailable', whatsappIntegration: 'unknown' };
+const STORAGE: readonly Storage[] = ['available', 'unavailable'];
+const UNREACHABLE: Health = {
+  backend: 'unavailable',
+  whatsappIntegration: 'unknown',
+  storage: 'unknown',
+};
 
 /** Nunca rejeita nem fica pendente: falha, demora ou resposta inválida viram "indisponível". */
 export async function fetchHealth(): Promise<Health> {
@@ -19,7 +27,12 @@ export async function fetchHealth(): Promise<Health> {
     if (body?.backend !== 'available' || !INTEGRATION.includes(body.whatsappIntegration ?? '')) {
       return UNREACHABLE;
     }
-    return { backend: 'available', whatsappIntegration: body.whatsappIntegration as Integration };
+    return {
+      backend: 'available',
+      whatsappIntegration: body.whatsappIntegration as Integration,
+      // Um valor ausente ou desconhecido não afeta a leitura das outras ligações.
+      storage: STORAGE.find((value) => value === body.storage) ?? 'unknown',
+    };
   } catch {
     return UNREACHABLE;
   }

@@ -29,6 +29,7 @@ export function StatusPanel() {
       <p data-testid="integration-status">
         {t('status.integration', { state: label(health?.whatsappIntegration) })}
       </p>
+      <p data-testid="storage-status">{t('status.storage', { state: label(health?.storage) })}</p>
     </section>
   );
 }

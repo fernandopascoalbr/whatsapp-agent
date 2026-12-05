@@ -74,7 +74,7 @@ description: "Tarefas da feature 002-app-architecture"
 
 ### Web
 
-- [ ] T025 [US2] Escrever casos em `apps/web/test/status.test.tsx` (linha de armazenamento disponível, indisponível e desconhecido, nos dois idiomas; backend sem resposta: desconhecido; volta em até uma consulta de 10 s) e em `apps/web/test/operator.test.tsx` (consulta de avisos `503 STORAGE_UNAVAILABLE` vira alerta e some ao voltar, sessão e pareamento intactos); implementar em `apps/web/src/features/status/`, `apps/web/src/features/notices/`, catálogos e `docs/glossary.md` (FR-025, US2.7, SC-007). Verificar: `pnpm --filter @whatsapp-agent/web test`
+- [X] T025 [US2] Escrever casos em `apps/web/test/status.test.tsx` (linha de armazenamento disponível, indisponível e desconhecido, nos dois idiomas; backend sem resposta: desconhecido; volta em até uma consulta de 10 s) e em `apps/web/test/operator.test.tsx` (consulta de avisos `503 STORAGE_UNAVAILABLE` vira alerta e some ao voltar, sessão e pareamento intactos); implementar em `apps/web/src/features/status/`, `apps/web/src/features/notices/`, catálogos e `docs/glossary.md` (FR-025, US2.7, SC-007). Verificar: `pnpm --filter @whatsapp-agent/web test`
 
 ### Ambiente completo
 

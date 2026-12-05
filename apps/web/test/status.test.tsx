@@ -113,4 +113,72 @@ describe('estado das ligações', () => {
     expect(fetchMock.mock.calls.length).toBeGreaterThan(0);
     for (const [url] of fetchMock.mock.calls) expect(url).toMatch(/^\/api\//);
   });
+
+  describe('armazenamento', () => {
+    const withStorage = (storage?: unknown) =>
+      json({ backend: 'available', whatsappIntegration: 'available', storage });
+    const storage = () => text('storage-status');
+
+    for (const [locale, name, value, label] of [
+      ['en', 'disponível', 'available', 'Storage: available'],
+      ['en', 'indisponível', 'unavailable', 'Storage: unavailable'],
+      ['es', 'disponível', 'available', 'Almacenamiento: disponible'],
+      ['es', 'indisponível', 'unavailable', 'Almacenamiento: no disponible'],
+    ] as const) {
+      it(`${name} (${locale})`, async () => {
+        fetchMock.mockResolvedValue(withStorage(value));
+        renderIn(locale, <StatusPanel />);
+        await advance(0);
+        expect(storage()).toBe(label);
+      });
+    }
+
+    for (const [locale, label] of [
+      ['en', 'Storage: unknown'],
+      ['es', 'Almacenamiento: desconocido'],
+    ] as const) {
+      for (const [name, value] of [
+        ['ausente', undefined],
+        ['não reconhecido', 'SENTINELA'],
+        ['de outro tipo', 1],
+      ] as const) {
+        it(`${name} (${locale}) → desconhecido, sem afetar backend e integração`, async () => {
+          fetchMock.mockResolvedValue(withStorage(value));
+          renderIn(locale, <StatusPanel />);
+          await advance(0);
+          expect(storage()).toBe(label);
+          expect(text('backend-status')).toBe(
+            locale === 'en' ? 'Backend: available' : 'Backend: disponible',
+          );
+          expect(text('integration-status')).toMatch(/(available|disponible)$/);
+          expect(document.body.textContent).not.toContain('SENTINELA');
+        });
+      }
+
+      it(`backend sem resposta (${locale}) → desconhecido`, async () => {
+        fetchMock.mockRejectedValue(new TypeError('rede'));
+        renderIn(locale, <StatusPanel />);
+        await advance(0);
+        expect(storage()).toBe(label);
+      });
+    }
+
+    it('antes da primeira resposta aparece como verificando', async () => {
+      fetchMock.mockReturnValue(new Promise(() => {}));
+      await show();
+      expect(storage()).toBe('Storage: checking');
+    });
+
+    it('a queda e o retorno aparecem em até uma consulta de 10 s', async () => {
+      fetchMock.mockResolvedValueOnce(withStorage('available'));
+      fetchMock.mockResolvedValueOnce(withStorage('unavailable'));
+      fetchMock.mockResolvedValueOnce(withStorage('available'));
+      await show();
+      expect(storage()).toBe('Storage: available');
+      await advance(10_000);
+      expect(storage()).toBe('Storage: unavailable');
+      await advance(10_000);
+      expect(storage()).toBe('Storage: available');
+    });
+  });
 });

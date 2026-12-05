@@ -28,6 +28,26 @@ export const ACCOUNTS = {
 } satisfies Record<string, Identity>;
 const AT = '2026-01-01T23:59:59.000Z';
 
+export interface ManagedAccount {
+  name: string;
+  role: Identity['role'];
+  status: 'active' | 'disabled';
+  createdAt: string;
+}
+
+/** Nome de 32 caracteres largos e sem ponto de quebra: o pior caso do leiaute. */
+export const WIDE_NAME = 'W'.repeat(32);
+
+const managed = (): ManagedAccount[] =>
+  [...Object.values(ACCOUNTS), { name: WIDE_NAME, role: 'common' as const }].map(
+    ({ name, role }) => ({
+      name,
+      role,
+      status: name === WIDE_NAME ? 'disabled' : 'active',
+      createdAt: AT,
+    }),
+  );
+
 /** QR sintético: PNG de 1 ponto escuro, ampliado pela página. */
 export const QR =
   'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAAAAAA6fptVAAAACklEQVR4nGNgAAAAAgABSK+kcQAAAABJRU5ErkJggg==';
@@ -50,6 +70,7 @@ export interface FakeApi {
   account: Identity | undefined;
   accessFailure: { status: number; code: string } | undefined;
   logins: number;
+  accounts: ManagedAccount[];
   session: string;
   qr: string | null;
   pairingFailure: { status: number; code: string } | undefined;
@@ -65,6 +86,7 @@ async function install(page: Page): Promise<FakeApi> {
     account: undefined,
     accessFailure: undefined,
     logins: 0,
+    accounts: managed(),
     session: 'disconnected',
     qr: QR,
     pairingFailure: undefined,
@@ -126,6 +148,25 @@ async function install(page: Page): Promise<FakeApi> {
       case 'GET /api/whatsapp/notices':
         if (api.noticesFailure) return refuse(api.noticesFailure.status, api.noticesFailure.code);
         return json(api.notices);
+      case 'GET /api/accounts':
+        return json({ accounts: api.accounts });
+      case 'POST /api/accounts': {
+        const { name } = request.postDataJSON() as { name: string };
+        if (api.accounts.some((one) => one.name.toLowerCase() === name.toLowerCase())) {
+          return refuse(409, 'NAME_IN_USE');
+        }
+        api.accounts.push({ name, role: 'common', status: 'active', createdAt: AT });
+        return route.fulfill({ status: 201 });
+      }
+      case 'PUT /api/accounts/status': {
+        const input = request.postDataJSON() as Pick<ManagedAccount, 'name' | 'status'>;
+        const target = api.accounts.find((one) => one.name === input.name);
+        if (!target) return refuse(404, 'NOT_FOUND');
+        target.status = input.status;
+        return empty();
+      }
+      case 'PUT /api/accounts/password':
+        return empty();
       default:
         return refuse(404, 'NOT_FOUND');
     }
@@ -191,6 +232,21 @@ const authenticated =
     );
   };
 
+/** A linha de uma conta na gestão. */
+export const accountRow = (page: Page, name: string) =>
+  page.getByRole('listitem', { name, exact: true });
+
+export async function createAccount(page: Page, locale: Locale, name: string) {
+  await page.getByLabel(text(locale, 'accounts.name'), { exact: true }).fill(name);
+  await page.getByLabel(text(locale, 'accounts.password'), { exact: true }).fill(PASSWORD);
+  await button(page, locale, 'accounts.create').click();
+}
+
+async function management(page: Page, api: FakeApi, locale: Locale) {
+  await authenticated('disconnected')(page, api, locale);
+  await expect(accountRow(page, WIDE_NAME)).toBeVisible();
+}
+
 async function pairing(page: Page, api: FakeApi, locale: Locale) {
   await authenticated('disconnected', (fake) => fake.fill())(page, api, locale);
   await button(page, locale, 'session.pair').click();
@@ -245,6 +301,44 @@ export const SCREENS: Screen[] = [
     },
   },
   { name: 'conta comum', open: signedIn(ACCOUNTS.common) },
+  { name: 'gestão de contas', open: management },
+  {
+    name: 'gestão com conta criada',
+    async open(page, api, locale) {
+      await management(page, api, locale);
+      await createAccount(page, locale, 'M'.repeat(32));
+      await expect(page.getByRole('status')).toHaveText(text(locale, 'accounts.created'));
+    },
+  },
+  {
+    name: 'gestão com nome em uso',
+    async open(page, api, locale) {
+      await management(page, api, locale);
+      // Nome curto: o campo mantém o que foi digitado, e um campo de texto rola o próprio valor.
+      await createAccount(page, locale, ACCOUNTS.provisional.name);
+      await expect(page.getByRole('alert')).toHaveText(text(locale, 'error.nameInUse'));
+    },
+  },
+  {
+    name: 'gestão com nova senha provisória aberta',
+    async open(page, api, locale) {
+      await management(page, api, locale);
+      const row = accountRow(page, WIDE_NAME);
+      await row.getByRole('button', { name: text(locale, 'accounts.newPassword') }).click();
+      await expect(row.locator('input[type=password]')).toBeVisible();
+    },
+  },
+  {
+    name: 'gestão com nova senha provisória definida',
+    async open(page, api, locale) {
+      await management(page, api, locale);
+      const row = accountRow(page, WIDE_NAME);
+      await row.getByRole('button', { name: text(locale, 'accounts.newPassword') }).click();
+      await row.locator('input[type=password]').fill(PASSWORD);
+      await row.getByRole('button', { name: text(locale, 'accounts.savePassword') }).click();
+      await expect(row.getByRole('status')).toHaveText(text(locale, 'accounts.passwordSet'));
+    },
+  },
   {
     name: 'conta comum com senha trocada',
     async open(page, api, locale) {

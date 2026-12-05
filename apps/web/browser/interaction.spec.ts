@@ -2,6 +2,7 @@
 import type { Page } from '@playwright/test';
 import {
   ACCOUNTS,
+  accountRow,
   button,
   expect,
   LOCALES,
@@ -11,6 +12,7 @@ import {
   signIn,
   test,
   text,
+  WIDE_NAME,
 } from './fixtures';
 
 const browserLocale = (locale: Locale) => (locale === 'es' ? 'es-ES' : 'en-US');
@@ -80,12 +82,22 @@ for (const locale of LOCALES) {
       await page.keyboard.press('Enter');
       await expect(button(page, locale, 'account.signOut')).toBeVisible();
       await expect(button(page, locale, 'session.pair')).toBeEnabled();
-      expect(await tabThrough(page, 9)).toEqual([
+      await expect(accountRow(page, WIDE_NAME)).toBeVisible();
+      // Três contas comuns, cada uma com duas ações; a do administrador não tem nenhuma.
+      const commonRows = [0, 1, 2].flatMap((row) => [
+        text(locale, row === 2 ? 'accounts.reactivate' : 'accounts.deactivate'),
+        text(locale, 'accounts.newPassword'),
+      ]);
+      expect(await tabThrough(page, 18)).toEqual([
         NAMES.en,
         NAMES.es,
         text(locale, 'account.signOut'),
         text(locale, 'session.pair'),
         text(locale, 'session.disconnect'),
+        text(locale, 'accounts.name'),
+        text(locale, 'accounts.password'),
+        text(locale, 'accounts.create'),
+        ...commonRows,
         ...passwordForm,
       ]);
       await button(page, locale, 'session.pair').focus();
@@ -99,6 +111,41 @@ for (const locale of LOCALES) {
       await button(page, other(locale), 'account.signOut').focus();
       await page.keyboard.press('Enter');
       await expect(field(page, 'signIn.name', other(locale))).toBeVisible();
+    });
+
+    test('gestão de contas só com o teclado: criar, desativar, reativar e nova senha', async ({
+      page,
+      api,
+    }) => {
+      api.account = { ...ACCOUNTS.administrator };
+      await page.goto('/');
+      await field(page, 'accounts.name').focus();
+      await page.keyboard.type('conta.criada');
+      await page.keyboard.press('Tab');
+      await page.keyboard.type(PASSWORD);
+      await page.keyboard.press('Enter');
+      await expect(page.getByRole('status')).toHaveText(text(locale, 'accounts.created'));
+      await expect(field(page, 'accounts.password')).toHaveValue('');
+
+      const row = accountRow(page, 'conta.criada');
+      const action = (key: Parameters<typeof text>[1]) =>
+        row.getByRole('button', { name: text(locale, key), exact: true });
+      await action('accounts.deactivate').focus();
+      await page.keyboard.press('Space');
+      await expect(action('accounts.reactivate')).toBeFocused();
+      await page.keyboard.press('Enter');
+      await expect(action('accounts.deactivate')).toBeFocused();
+
+      await action('accounts.newPassword').focus();
+      await page.keyboard.press('Enter');
+      await expect(action('accounts.newPassword')).toHaveAttribute('aria-expanded', 'true');
+      await page.keyboard.press('Tab');
+      await page.keyboard.type(PASSWORD);
+      await page.keyboard.press('Enter');
+      await expect(row.getByRole('status')).toHaveText(text(locale, 'accounts.passwordSet'));
+      await expect(action('accounts.newPassword')).toBeFocused();
+      await expect(row.locator('input')).toHaveCount(0);
+      expect(api.requests.every((url) => !url.includes('conta.criada'))).toBe(true);
     });
 
     test('senha provisória: troca só com o teclado e chega à área da conta', async ({ page, api }) => {

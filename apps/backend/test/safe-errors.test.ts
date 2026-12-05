@@ -6,6 +6,9 @@ import request from 'supertest';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { ApiException, SafeExceptionFilter } from '../src/shared/safe-exception.filter.js';
 import { captureOutput, type Capture } from './capture-output.js';
+import { createApp } from '../src/app.js';
+import { FakeStorage } from './fake-storage.js';
+import { TEST_SECRETS, testEnv } from './test-env.js';
 
 const SENTINEL = 'SENTINELA-CONTEUDO';
 
@@ -100,6 +103,46 @@ describe('erros seguros', () => {
   it('caminho com codificação inválida não é repetido', async () => {
     const response = await http().get(`/probe/${SENTINEL}%FF`);
     expect([400, 404]).toContain(response.status);
+    expect(response.text).not.toContain(SENTINEL);
+    expect(capture.text()).not.toContain(SENTINEL);
+  });
+});
+
+describe('falhas do armazenamento', () => {
+  const storage = new FakeStorage();
+  let app: NestExpressApplication;
+  let capture: Capture;
+
+  beforeAll(async () => {
+    app = await createApp(testEnv(), storage);
+    await app.init();
+  });
+  afterAll(() => app.close());
+  beforeEach(() => {
+    capture = captureOutput();
+  });
+  afterEach(() => capture.restore());
+
+  const notice = () =>
+    request(app.getHttpServer())
+      .post('/webhooks/evolution')
+      .set('x-webhook-secret', TEST_SECRETS.WEBHOOK_SECRET)
+      .send({ event: 'messages.upsert', instance: 'operator', data: {}, date_time: 'x' });
+
+  it('indisponível → 503 com código constante, sem nada no log', async () => {
+    storage.available = false;
+    const response = await notice();
+    expect(response.status).toBe(503);
+    expect(response.body).toEqual({ error: { code: 'STORAGE_UNAVAILABLE' } });
+    expect(capture.text()).toBe('');
+  });
+
+  it('erro inesperado dele → 500 constante, sem repetir a mensagem', async () => {
+    storage.available = true;
+    storage.failure = new Error(`insert falhou com ${SENTINEL}`);
+    const response = await notice();
+    expect(response.status).toBe(500);
+    expect(response.body).toEqual({ error: { code: 'INTERNAL_ERROR' } });
     expect(response.text).not.toContain(SENTINEL);
     expect(capture.text()).not.toContain(SENTINEL);
   });

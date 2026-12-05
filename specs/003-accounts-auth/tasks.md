@@ -74,8 +74,8 @@ e redefinida, tudo pela API.
 
 **Teste independente**: `create` e `recover` com entrada sintética, sobre armazenamento falso e real.
 
-- [ ] T026 [P] [US1] Testes em `apps/backend/test/terminal.test.ts` com terminal falso: modo bruto antes do pedido, senha sem eco, Backspace, Ctrl+C/Ctrl+D, modo restaurado; sem terminal, uma linha por pedido
-- [ ] T027 [P] [US1] `apps/backend/src/features/accounts/terminal.ts`. Teste: T026
+- [X] T026 [P] [US1] Testes em `apps/backend/test/terminal.test.ts` com terminal falso: modo bruto antes do pedido, senha sem eco, Backspace, Ctrl+C/Ctrl+D, modo restaurado; sem terminal, uma linha por pedido
+- [X] T027 [P] [US1] `apps/backend/src/features/accounts/terminal.ts`. Teste: T026
 - [ ] T028 [US1] Testes em `apps/backend/test/admin-command.test.ts`: cada linha de contracts/cli.md (US1.2 a US1.4, US1.9, US1.10, sem administrador, não preparado, interrupção, confirmação diferente, saída sem senha, falha inesperada sem exceção impressa)
 - [ ] T029 [US1] `features/accounts/admin-command.ts`, entrada `apps/backend/src/admin.ts`, e em `storage/` a conexão que só confere a versão sem aplicar etapas (teste em `test/postgres-storage.test.ts`); admitir `admin.ts` como arquivo solto em `infra/test/boundaries.test.mjs` e `docs/organization.md`. Teste: T028
 - [ ] T030 [US1] Testes em `infra/test/admin.test.mjs`: argumentos extras recusados sem eco, ambiente parado, `-T` sem terminal, código repassado

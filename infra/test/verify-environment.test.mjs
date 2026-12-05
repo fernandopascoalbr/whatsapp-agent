@@ -154,18 +154,33 @@ describe('proteções da máquina', () => {
     });
   }
 
-  it('imagens sem nome removidas são somente as do projeto', async () => {
+  it('remove as imagens do projeto, e as que perderam o nome numa reconstrução', async () => {
+    let built = 0;
     const { calls, options } = harness({
+      run: async (context) => context.trackImages(),
+      answers: (args) => {
+        if (args[0] !== 'image' || args[1] !== 'inspect') return undefined;
+        // `sha-1` perdeu o nome; as demais continuam nomeadas por alguém.
+        if (args[3] === '{{.Id}}') return { stdout: `sha-${(built += 1)}\n` };
+        return { stdout: args[4] === 'sha-1' ? '0\n' : '1\n' };
+      },
+    });
+    assert.equal(await runEnvironment(['novo'], options), 0);
+    const removed = calls
+      .map(({ line }) => /^docker image rm (\S+)$/.exec(line)?.[1])
+      .filter(Boolean);
+    assert.deepEqual(removed, [
+      ...['web', 'backend', 'evolution', 'appdb'].map((s) => `whatsapp-agent-verify-novo-${s}`),
+      'sha-1',
+    ]);
+    assert.ok(calls.some(({ line }) => line.endsWith('reference=whatsapp-agent-verify-novo-*')));
+  });
+
+  it('imagem do projeto que sobra reprova o cenário', async () => {
+    const { options } = harness({
       answers: (args) => (args[0] === 'images' ? { stdout: 'abc\n' } : undefined),
     });
-    await runEnvironment(['novo'], options);
-    const listed = calls.filter(({ line }) => line.startsWith('docker images'));
-    assert.ok(listed.length > 0);
-    for (const { line } of listed) {
-      assert.match(line, /label=com\.docker\.compose\.project=whatsapp-agent-verify-novo/);
-      assert.match(line, /dangling=true/);
-    }
-    assert.ok(calls.some(({ line }) => line === 'docker image rm abc'));
+    assert.equal(await runEnvironment(['novo'], options), 1);
   });
 
   it('uma falha em um cenário não impede os seguintes', async () => {

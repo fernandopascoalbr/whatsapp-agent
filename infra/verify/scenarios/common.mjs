@@ -1,0 +1,314 @@
+// Passos comuns aos cenários. Todo acesso é ao projeto do cenário; nenhum valor de segredo vai para
+// a linha de comando nem para a saída.
+import { setTimeout as sleep } from 'node:timers/promises';
+
+export { sleep };
+
+export const SERVICES = ['web', 'backend', 'evolution', 'postgres', 'appdb'];
+export const EVENTS = ['messages.upsert', 'connection.update', 'sentinela.desconhecido'];
+
+export function expect(condition, message) {
+  if (!condition) throw new Error(message);
+}
+
+export function expectEqual(actual, expected, message) {
+  const [a, b] = [actual, expected].map((value) => JSON.stringify(sorted(value)));
+  expect(a === b, `${message}: obtido ${a}, esperado ${b}`);
+}
+
+/** Objetos com as chaves em ordem, para comparar sem depender dela. */
+function sorted(value) {
+  if (Array.isArray(value)) return value.map(sorted);
+  if (value === null || typeof value !== 'object') return value;
+  return Object.fromEntries(
+    Object.keys(value)
+      .sort()
+      .map((key) => [key, sorted(value[key])]),
+  );
+}
+
+const tail = (context, text) => context.redact(text).split('\n').slice(-40).join('\n');
+
+/** Espera `check` devolver verdadeiro; devolve quanto demorou, em ms. */
+export async function waitFor(description, check, timeoutMs, intervalMs = 500) {
+  const started = Date.now();
+  let last = '';
+  while (Date.now() - started <= timeoutMs) {
+    try {
+      if (await check()) return Date.now() - started;
+    } catch (error) {
+      last = ` (${error.message})`;
+    }
+    await sleep(intervalMs);
+  }
+  throw new Error(`não ocorreu em ${timeoutMs / 1000} s: ${description}${last}`);
+}
+
+/** Comando `env:*` do projeto, medindo o tempo desde o fim da construção das imagens. */
+export async function envCommand(context, name) {
+  const started = Date.now();
+  let built;
+  let output = '';
+  const result = await context.exec(process.execPath, ['infra/scripts/env.mjs', name], {
+    onOutput: (chunk) => {
+      output += chunk;
+      if (built === undefined && output.includes('env: imagens construídas')) built = Date.now();
+    },
+  });
+  return {
+    code: result.code,
+    output: context.redact(output || result.stdout + result.stderr),
+    seconds: (Date.now() - started) / 1000,
+    secondsAfterBuild: built === undefined ? undefined : (Date.now() - built) / 1000,
+  };
+}
+
+export async function env(context, name) {
+  const result = await envCommand(context, name);
+  expect(result.code === 0, `env:${name} falhou (${result.code}):\n${tail(context, result.output)}`);
+  return result;
+}
+
+export async function compose(context, ...args) {
+  const result = await context.compose(args);
+  expect(
+    result.code === 0,
+    `docker compose ${args.slice(0, 3).join(' ')} falhou:\n${tail(context, result.stderr)}`,
+  );
+  return result.stdout;
+}
+
+/** Situação do contêiner de uma parte. */
+export async function container(context, service) {
+  const id = (await compose(context, 'ps', '--all', '--quiet', service)).trim();
+  expect(id, `${service}: sem contêiner`);
+  const result = await context.docker(['inspect', '--format', '{{json .State}}', id]);
+  expect(result.code === 0, `${service}: inspeção falhou`);
+  const state = JSON.parse(result.stdout);
+  return { status: state.Status, health: state.Health?.Status, startedAt: state.StartedAt };
+}
+
+export async function api(context, method, path, { cookie, body, timeoutMs = 40_000 } = {}) {
+  const started = Date.now();
+  const response = await fetch(`${context.baseUrl}${path}`, {
+    method,
+    headers: {
+      ...(method !== 'GET' && { 'x-requested-with': 'whatsapp-agent' }),
+      ...(body && { 'content-type': 'application/json' }),
+      ...(cookie && { cookie }),
+    },
+    body: body && JSON.stringify(body),
+    signal: AbortSignal.timeout(timeoutMs),
+  });
+  const text = await response.text();
+  let parsed = null;
+  try {
+    parsed = JSON.parse(text);
+  } catch {
+    // Respostas sem corpo.
+  }
+  return { status: response.status, body: parsed, headers: response.headers, ms: Date.now() - started };
+}
+
+export const health = async (context) => (await api(context, 'GET', '/api/health')).body;
+
+export async function login(context) {
+  const response = await api(context, 'POST', '/api/operator/session', {
+    body: { secret: context.secrets.OPERATOR_SECRET },
+  });
+  expect(response.status === 204, `acesso de operador: ${response.status}`);
+  return response.headers.get('set-cookie').split(';')[0];
+}
+
+export async function notices(context, cookie) {
+  const response = await api(context, 'GET', '/api/whatsapp/notices', {
+    cookie: cookie ?? (await login(context)),
+  });
+  expect(response.status === 200, `consulta de avisos: ${response.status}`);
+  return response.body;
+}
+
+// Roda dentro do backend: a rota de avisos não é alcançável pela máquina. O segredo vem do ambiente
+// do próprio contêiner.
+const SENDER = `
+const events = JSON.parse(process.argv[1]);
+const results = await Promise.all(events.map(async (event) => {
+  const started = Date.now();
+  const response = await fetch('http://127.0.0.1:3000/webhooks/evolution', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', 'x-webhook-secret': process.env.WEBHOOK_SECRET },
+    body: JSON.stringify({ event, instance: 'operator', data: { texto: 'SENTINELA-CONTEUDO' }, date_time: 'x' }),
+    signal: AbortSignal.timeout(20000),
+  });
+  const body = await response.text();
+  return { status: response.status, body, ms: Date.now() - started };
+}));
+process.stdout.write(JSON.stringify(results));
+`;
+
+/** Envia avisos sintéticos, todos ao mesmo tempo. */
+export async function sendNotices(context, events) {
+  const output = await compose(
+    context,
+    ...['exec', '-T', 'backend', 'node', '--input-type=module', '-e', SENDER, JSON.stringify(events)],
+  );
+  return JSON.parse(output);
+}
+
+export async function sendConfirmed(context, events) {
+  const results = await sendNotices(context, events);
+  expect(
+    results.every((result) => result.status === 200),
+    `avisos não confirmados: ${results.map((result) => result.status).join(' ')}`,
+  );
+}
+
+export const repeat = (count) => Array.from({ length: count }, (_, index) => EVENTS[index % 3]);
+
+/**
+ * `psql` dentro de uma parte. Sem `password`, pelo soquete local (uso administrativo); com ela, por
+ * TCP ao `host` informado, com a senha só no ambiente.
+ */
+export function psql(context, service, { user, database, sql, host, password }) {
+  const network = password === undefined ? [] : ['-e', 'PGPASSWORD'];
+  return context.compose(
+    [
+      ...['exec', '-T', ...network, service, 'psql', '-w', '-U', user, '-d', database],
+      ...(host ? ['-h', host] : []),
+      ...['-v', 'ON_ERROR_STOP=1', '-tAc', sql],
+    ],
+    password === undefined ? undefined : { env: { ...context.env, PGPASSWORD: password } },
+  );
+}
+
+/** Instrução que precisa funcionar, pelo soquete local. */
+export async function query(context, sql, { service = 'appdb', user = 'app_backend', database = 'app' } = {}) {
+  const result = await psql(context, service, { user, database, sql });
+  expect(result.code === 0, `psql em ${service} falhou:\n${tail(context, result.stderr)}`);
+  return result.stdout.trim();
+}
+
+/** O que uma subida reprovada não pode alterar: linhas, versões e o hash da senha do backend. */
+export async function snapshot(context) {
+  return {
+    notices: await query(context, 'SELECT type, count, last_received_at FROM notice ORDER BY type'),
+    versions: await query(context, 'SELECT version, name FROM schema_migration ORDER BY version'),
+    password: await query(context, "SELECT rolpassword FROM pg_authid WHERE rolname = 'app_backend'", {
+      user: 'appdb_admin',
+      database: 'postgres',
+    }),
+  };
+}
+
+export async function logs(context, service) {
+  return compose(context, 'logs', '--no-color', '--no-log-prefix', service);
+}
+
+/** Nenhum log, de nenhuma parte, contém segredo nem o conteúdo sintético dos avisos. */
+export async function expectCleanLogs(context, ...extra) {
+  const forbidden = [...Object.values(context.secrets), 'SENTINELA', ...extra];
+  for (const service of SERVICES) {
+    const output = await logs(context, service);
+    expect(
+      !forbidden.some((value) => output.includes(value)),
+      `logs de ${service} contêm um valor que não pode aparecer`,
+    );
+  }
+}
+
+export function check(context, name) {
+  return context.exec(process.execPath, [`infra/scripts/check-${name}.mjs`]);
+}
+
+export async function expectCheck(context, name) {
+  const result = await check(context, name);
+  expect(result.code === 0, `check:${name} reprovou:\n${tail(context, result.stdout)}`);
+  return result.stdout;
+}
+
+const OPERATIONS = {
+  app: [
+    'SELECT * FROM notice',
+    'UPDATE notice SET count = 0',
+    'DELETE FROM notice',
+    'ALTER TABLE notice ADD COLUMN invasor text',
+    'DROP TABLE notice',
+  ],
+  evolution: [
+    'SELECT * FROM "Instance"',
+    'UPDATE "Instance" SET name = \'invasor\'',
+    'DELETE FROM "Instance"',
+    'ALTER TABLE "Instance" ADD COLUMN invasor text',
+    'DROP TABLE "Instance" CASCADE',
+  ],
+};
+
+/**
+ * Isolamento por credencial, nos dois sentidos, de dentro da rede de cada instância (sem depender
+ * do isolamento de rede): toda tentativa com a credencial alheia é recusada na autenticação, e a
+ * própria funciona pelo mesmo caminho (SC-012).
+ */
+export async function expectIsolation(context) {
+  const { POSTGRES_PASSWORD: integration, APP_DB_PASSWORD: backend } = context.secrets;
+  const targets = [
+    {
+      service: 'appdb',
+      database: 'app',
+      own: { user: 'app_backend', password: backend },
+      count: 'SELECT count(*) FROM notice',
+      foreign: [
+        { user: 'evolution', password: integration },
+        { user: 'app_backend', password: integration },
+        { user: 'appdb_admin', password: integration },
+        // O superusuário não tem senha: nenhuma credencial em uso o alcança pela rede.
+        { user: 'appdb_admin', password: backend },
+      ],
+    },
+    {
+      service: 'postgres',
+      database: 'evolution',
+      own: { user: 'evolution', password: integration },
+      count: 'SELECT count(*) FROM "Instance"',
+      foreign: [
+        { user: 'app_backend', password: backend },
+        { user: 'evolution', password: backend },
+      ],
+    },
+  ];
+  let refused = 0;
+  for (const { service, database, own, count, foreign } of targets) {
+    const target = { database, host: service };
+    const before = await psql(context, service, { ...target, ...own, sql: count });
+    expect(before.code === 0, `controle positivo em ${service} falhou`);
+    for (const credential of foreign) {
+      for (const sql of OPERATIONS[database]) {
+        const result = await psql(context, service, { ...target, ...credential, sql });
+        expect(
+          result.code !== 0 && /password authentication failed/.test(result.stderr),
+          `${service}: ${credential.user} com senha alheia não foi recusado na autenticação`,
+        );
+        refused += 1;
+      }
+    }
+    const after = await psql(context, service, { ...target, ...own, sql: count });
+    expect(after.code === 0 && after.stdout === before.stdout, `${service}: dados mudaram`);
+  }
+  context.log(`isolamento: ${refused} tentativas recusadas na autenticação, controles positivos ok`);
+}
+
+/** Cada senha de banco está no ambiente somente das partes da própria instância. */
+export async function expectEnvironments(context) {
+  const allowed = {
+    POSTGRES_PASSWORD: ['evolution', 'postgres'],
+    APP_DB_PASSWORD: ['backend', 'appdb'],
+  };
+  for (const service of SERVICES) {
+    const environment = await compose(context, 'exec', '-T', service, 'env');
+    for (const [item, parts] of Object.entries(allowed)) {
+      expect(
+        environment.includes(context.secrets[item]) === parts.includes(service),
+        `${service}: presença de ${item} diferente do esperado`,
+      );
+    }
+  }
+}

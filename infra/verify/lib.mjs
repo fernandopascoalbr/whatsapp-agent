@@ -52,6 +52,9 @@ export function assertVerifyProject(name) {
 
 const synthetic = () => randomBytes(24).toString('hex');
 
+/** Partes cujas imagens o compose constrói e nomeia com o prefixo do projeto. */
+const BUILT = ['web', 'backend', 'evolution', 'appdb'];
+
 /**
  * Tudo o que um cenário usa: projeto compose próprio, `.env` sintético em diretório temporário,
  * porta própria e acesso ao Docker restrito a esse projeto. O `.env` do repositório não é tocado:
@@ -82,6 +85,10 @@ export function createContext(name, { port, base = process.env, exec = run, log 
   const redact = (text) =>
     [...known].reduce((result, value) => result.replaceAll(value, '***'), String(text));
 
+  const images = BUILT.map((service) => `${project}-${service}`);
+  /** Imagens já construídas pelo projeto: uma reconstrução lhes tira o nome. */
+  const seen = new Set();
+
   const context = {
     name,
     project,
@@ -103,23 +110,27 @@ export function createContext(name, { port, base = process.env, exec = run, log 
     exec: (command, args, options = {}) => exec(command, args, { env, capture: true, ...options }),
     docker: (args, options) => context.exec('docker', args, options),
     compose: (args, options) => context.docker(['compose', '-p', project, ...args], options),
+    /** Guarda as imagens atuais do projeto, para removê-las mesmo depois de perderem o nome. */
+    async trackImages() {
+      for (const image of images) {
+        const found = await context.docker(['image', 'inspect', '--format', '{{.Id}}', image]);
+        if (found.code === 0) seen.add(found.stdout.trim());
+      }
+    },
     /** Remove contêineres, volumes e imagens deste projeto, e somente deles. */
     async cleanup() {
       delete env.COMPOSE_FILE;
+      await context.trackImages();
       const down = await context.compose(['down', '--volumes', '--remove-orphans', '--rmi', 'local']);
-      // Imagens que perderam o nome numa reconstrução continuam marcadas com o projeto.
-      const dangling = await context.docker([
-        'images',
-        '--quiet',
-        '--filter',
-        'dangling=true',
-        '--filter',
-        `label=com.docker.compose.project=${project}`,
-      ]);
-      for (const id of new Set(dangling.stdout.split('\n').filter(Boolean))) {
-        await context.docker(['image', 'rm', id]);
+      // O `--rmi` do compose não alcança todas; as com o nome do projeto saem uma a uma.
+      for (const image of images) await context.docker(['image', 'rm', image]);
+      // Sem nome algum, a imagem era só deste projeto; com outro nome, não é tocada.
+      for (const id of seen) {
+        const tags = await context.docker(['image', 'inspect', '--format', '{{len .RepoTags}}', id]);
+        if (tags.code === 0 && tags.stdout.trim() === '0') await context.docker(['image', 'rm', id]);
       }
-      return down.code === 0;
+      const left = await context.docker(['images', '--quiet', '--filter', `reference=${project}-*`]);
+      return down.code === 0 && left.stdout.trim() === '';
     },
     dispose: () => rmSync(folder, { recursive: true, force: true }),
   };

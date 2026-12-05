@@ -53,8 +53,8 @@ describe('docs/architecture.md', () => {
     .filter((line) => line.startsWith('|'))
     .map((line) => line.split('|').slice(1, -1).map((cell) => cell.replaceAll('`', '').trim()));
 
-  it('descreve os quatro serviços do compose', () => {
-    assert.deepEqual(services, ['web', 'backend', 'evolution', 'postgres']);
+  it('descreve os cinco serviços do compose', () => {
+    assert.deepEqual(services, ['web', 'backend', 'evolution', 'postgres', 'appdb']);
     for (const service of services) {
       assert.ok(rows.some((cells) => cells[0] === service), service);
     }

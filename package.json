@@ -18,7 +18,9 @@
     "env:logs": "node infra/scripts/env.mjs logs",
     "env:down": "node infra/scripts/env.mjs down",
     "env:clean": "node infra/scripts/env.mjs clean",
-    "check:env": "node infra/scripts/check-env.mjs"
+    "check:env": "node infra/scripts/check-env.mjs",
+    "check:secrets": "node infra/scripts/check-secrets.mjs",
+    "check:retention": "node infra/scripts/check-retention.mjs"
   },
   "devDependencies": {
     "@eslint/js": "10.0.1",

@@ -81,6 +81,17 @@ Violações temporárias, cada uma reprovada com arquivo e regra, e revertidas:
 | texto escrito fora do catálogo | `literals`: `src/features/status/zz.tsx:1: texto em JSX` |
 | mensagem vazia em um idioma | `catalog`: `es: notices.empty vazia` |
 
+### 2026-12-05: metas de tempo (T047, SC-011)
+
+Máquina de desenvolvimento (macOS arm64, Docker 28.3.2), projeto `whatsapp-agent-002`, imagens já
+construídas.
+
+| Meta | Como foi medida | Resultado | Limite |
+|---|---|---|---|
+| subida seguinte | `pnpm env:down` e `pnpm env:up` cronometrado | 13,6 s, cinco partes `healthy` | 2 min |
+| desenvolvimento: texto do catálogo | `pnpm env:dev`; alterado `status.heading` em `en.ts`, até o Vite servir o texto novo | 0,6 s (desfeito em 0,6 s) | 10 s |
+| desenvolvimento: resposta do backend | campo temporário em `/api/health`, até a resposta mudar | 1,8 s (desfeito em 1,5 s) | 10 s |
+
 ## Pendências humanas
 
 Registradas em `docs/validacao-final.md` (FR-031).

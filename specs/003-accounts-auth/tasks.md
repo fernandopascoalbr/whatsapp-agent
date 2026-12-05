@@ -103,7 +103,7 @@ e redefinida, tudo pela API.
 
 **Teste independente**: administrador cria, desativa, reativa e redefine pela tela simulada.
 
-- [ ] T041 [US4] Testes em `apps/web/test/accounts.test.tsx` (acrescentar as rotas em `test/fake-backend.ts`): lista (nome, papel, estado, criação formatada), criar, `NAME_IN_USE`, regras, desativar, reativar, nova provisória, sem ações na linha do administrador, resposta perdida seguida de "nome em uso", campos de senha limpos após enviar
+- [X] T041 [US4] Testes em `apps/web/test/accounts.test.tsx` (acrescentar as rotas em `test/fake-backend.ts`): lista (nome, papel, estado, criação formatada), criar, `NAME_IN_USE`, regras, desativar, reativar, nova provisória, sem ações na linha do administrador, resposta perdida seguida de "nome em uso", campos de senha limpos após enviar
 - [ ] T042 [US4] `apps/web/src/features/accounts/{management-api.ts,AccountsPanel.tsx}` com os componentes de `shared/ui`, ligado em `app/Workspace.tsx`. Teste: T041
 - [ ] T043 [US4] Textos novos em `shared/i18n/messages/{en,es}.ts` e `docs/glossary.md`. Teste: `test/catalog.test.ts` e `pseudo-locale.test.tsx`
 - [ ] T044 [US4] Casos da gestão em `apps/web/browser/{fixtures,layout.spec,interaction.spec}.ts`: 320 a 1920 sem rolagem horizontal da página, alvos de 44 px, teclado, contraste, nomes de 32 caracteres

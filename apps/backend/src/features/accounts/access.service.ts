@@ -1,12 +1,12 @@
-// Acesso por conta: entrar, consultar e sair. Nada é guardado em memória: cada pedido consulta o
+// Acesso por conta: entrar, consultar, sair e trocar a própria senha. Nada é guardado em memória: cada pedido consulta o
 // armazenamento (plan, "Estado de autenticação no armazenamento").
 import { Inject, Injectable } from '@nestjs/common';
 import { type Config, CONFIG } from '../../shared/config.js';
 import { ApiException } from '../../shared/safe-exception.filter.js';
 import { STORAGE, type Storage, type StoredAccount } from '../../storage/index.js';
 import { conclude, reserve } from './attempts.js';
-import { verifyPassword } from './passwords.js';
-import { isLoginInput } from './rules.js';
+import { hashPassword, verifyPassword } from './passwords.js';
+import { isLoginInput, passwordProblem } from './rules.js';
 import { stored } from './stored.js';
 import { attemptKey, newToken, tokenHash } from './tokens.js';
 
@@ -68,6 +68,39 @@ export class AccessService {
 
   end(access: Access): Promise<void> {
     return stored(() => this.storage.accounts.endAccess(access.token));
+  }
+
+  /**
+   * Troca a própria senha. As regras da nova são conferidas antes, sem contar tentativa; a senha
+   * atual errada conta no mesmo limite do login (US5).
+   */
+  changePassword(access: Access, current: unknown, next: unknown): Promise<void> {
+    const { name } = access.account;
+    if (!isLoginInput(name, current)) throw new ApiException(400, 'BAD_REQUEST');
+    const problem = passwordProblem(next, name);
+    if (problem) throw new ApiException(400, problem);
+    const currentPassword = current as string;
+    const newPassword = next as string;
+    if (newPassword.normalize('NFC') === currentPassword.normalize('NFC')) {
+      throw new ApiException(400, 'PASSWORD_UNCHANGED');
+    }
+    return stored(async () => {
+      const { account, limitReached } = await this.checkPassword(name, currentPassword);
+      // Quem erra até o limite perde o acesso em uso; os demais continuam.
+      if (limitReached) {
+        await this.storage.accounts.endAccess(access.token);
+        throw new ApiException(401, 'ACCESS_ENDED');
+      }
+      if (!account) throw new ApiException(400, 'CURRENT_PASSWORD_INCORRECT');
+      const changed = await this.storage.accounts.changePassword(
+        account.id,
+        account.passwordHash,
+        await hashPassword(newPassword),
+        access.token,
+      );
+      // Desativação ou redefinição durante a conferência prevalece, e já encerrou o acesso.
+      if (!changed) throw new ApiException(401, 'UNAUTHORIZED');
+    });
   }
 
   /**

@@ -21,6 +21,7 @@ const ROUTES: readonly (readonly [Method, string, Level])[] = [
   ['post', '/webhooks/evolution', 'webhook'],
   ['get', '/api/session', 'signed-in'],
   ['delete', '/api/session', 'signed-in'],
+  ['put', '/api/session/password', 'signed-in'],
   ['get', '/api/whatsapp/session', 'administrator'],
   ['post', '/api/whatsapp/session/pairing', 'administrator'],
   ['delete', '/api/whatsapp/session', 'administrator'],
@@ -33,6 +34,11 @@ const CHANGES = ROUTES.filter(([method, , level]) => method !== 'get' && level !
 const EIGHT_HOURS = 8 * 60 * 60 * 1000;
 
 const title = (method: Method, path: string) => `${method.toUpperCase()} ${path}`;
+
+/** Corpo válido das rotas que exigem um, para os casos em que o pedido é aceito. */
+const BODIES: Partial<Record<string, object>> = {
+  'PUT /api/session/password': { currentPassword: PASSWORD, newPassword: 'SENTINELA-senha-nova' },
+};
 
 /** Rotas registradas no roteador: o inventário real, que a tabela acima precisa cobrir. */
 function inventory(app: NestExpressApplication): string[] {
@@ -78,6 +84,11 @@ describe('autorização', () => {
   }
 
   const enter = (seed: Seed = {}) => signedIn(app, storage, seed);
+
+  async function expectAccepted(method: Method, path: string, cookie: string) {
+    const response = await call(method, path, cookie).send(BODIES[title(method, path)]);
+    expect([200, 201, 204]).toContain(response.status);
+  }
 
   function expectNoEffect(accountCalls: string[]) {
     expect(evolution.calls).toEqual([]);
@@ -165,8 +176,7 @@ describe('autorização', () => {
       });
 
       it('administrador é aceito', async () => {
-        const response = await call(method, path, await enter());
-        expect([200, 204]).toContain(response.status);
+        await expectAccepted(method, path, await enter());
       });
     });
   }
@@ -174,7 +184,7 @@ describe('autorização', () => {
   for (const [method, path] of ROUTES.filter(([, , level]) => level === 'signed-in')) {
     it(`${title(method, path)} aceita qualquer conta, inclusive com senha provisória`, async () => {
       const cookie = await enter({ role: 'common', mustChangePassword: true });
-      expect([200, 204]).toContain((await call(method, path, cookie)).status);
+      await expectAccepted(method, path, cookie);
     });
   }
 

@@ -60,8 +60,8 @@ cada rota recusada sem login e a conta comum.
 **Teste independente**: administrador cria uma conta, ela troca a provisória, é desativada, reativada
 e redefinida, tudo pela API.
 
-- [ ] T019 [US5] Testes em `apps/backend/test/password.test.ts`: US5.1 a US5.5, ordem das recusas do contrato, `ACCESS_ENDED` na quinta falha, bloqueado por outro acesso mantém o acesso, demais acessos encerrados, `503` sem armazenamento
-- [ ] T020 [US5] `PUT /api/session/password` em `features/accounts/{access.service.ts,session.controller.ts}`. Teste: T019
+- [X] T019 [US5] Testes em `apps/backend/test/password.test.ts`: US5.1 a US5.5, ordem das recusas do contrato, `ACCESS_ENDED` na quinta falha, bloqueado por outro acesso mantém o acesso, demais acessos encerrados, `503` sem armazenamento
+- [X] T020 [US5] `PUT /api/session/password` em `features/accounts/{access.service.ts,session.controller.ts}`. Teste: T019
 - [ ] T021 [US4] Testes em `apps/backend/test/management.test.ts`: US4.1 a US4.6, US2.5, lista com exatamente `name,role,status,createdAt`, nome em uso (maiúsculas e desativada), criação simultânea, `404`, redefinir desativada, 0 operações com acessos anteriores (SC-006), gestão funcionando com a integração fora; acrescentar as rotas à tabela de `test/authorization.test.ts`
 - [ ] T022 [US4] `features/accounts/{management.service.ts,accounts.controller.ts}` conforme o contrato (nome só no corpo). Teste: T021
 - [ ] T023 [US4] Testes em `apps/backend/test/purge.test.ts` (relógio falso): apaga vencidos ao iniciar e a cada 60 s, ignora armazenamento fora e retoma, para no encerramento

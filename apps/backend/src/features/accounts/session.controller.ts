@@ -1,4 +1,4 @@
-import { Body, Controller, Delete, Get, HttpCode, Inject, Post, Res } from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, Inject, Post, Put, Res } from '@nestjs/common';
 import type { Response } from 'express';
 import { COOKIE, CurrentAccess, Public, SignedIn } from './access.guard.js';
 import { type Access, ACCESS_SECONDS, AccessService, identity } from './access.service.js';
@@ -25,6 +25,14 @@ export class SessionController {
   @SignedIn()
   current(@CurrentAccess() access: Access) {
     return identity(access.account);
+  }
+
+  @Put('password')
+  @SignedIn()
+  @HttpCode(204)
+  async changePassword(@CurrentAccess() access: Access, @Body() body: unknown) {
+    const { currentPassword, newPassword } = (body ?? {}) as Record<string, unknown>;
+    await this.accesses.changePassword(access, currentPassword, newPassword);
   }
 
   @Delete()

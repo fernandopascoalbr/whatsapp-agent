@@ -66,7 +66,7 @@ e redefinida, tudo pela API.
 - [X] T022 [US4] `features/accounts/{management.service.ts,accounts.controller.ts}` conforme o contrato (nome só no corpo). Teste: T021
 - [X] T023 [US4] Testes em `apps/backend/test/purge.test.ts` (relógio falso): apaga vencidos ao iniciar e a cada 60 s, ignora armazenamento fora e retoma, para no encerramento
 - [X] T024 [US4] `features/accounts/purge.service.ts`, iniciado por `main.ts` junto do armazenamento e parado no encerramento. Teste: T023 (FR-020)
-- [ ] T025 [US4] Teste de ponta a ponta em `apps/backend/test-storage/api.test.ts`: a aplicação sobre o PostgreSQL real percorre criar conta, entrar, trocar, desativar, reativar, redefinir; reinício da aplicação não revive acesso encerrado; `appdb` indisponível dá `503` (parar o armazenamento da aplicação de teste com credencial ou porta inválida)
+- [X] T025 [US4] Teste de ponta a ponta em `apps/backend/test-storage/api.test.ts`: a aplicação sobre o PostgreSQL real percorre criar conta, entrar, trocar, desativar, reativar, redefinir; reinício da aplicação não revive acesso encerrado; `appdb` indisponível dá `503` (parar o armazenamento da aplicação de teste com credencial ou porta inválida)
 
 **Verificação**: `pnpm verify && pnpm test:storage`
 

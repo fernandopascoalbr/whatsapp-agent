@@ -26,7 +26,7 @@ description: "Tarefas da feature 003-accounts-auth"
 
 **Teste independente**: regras e armazenamento verificados sem mudar o comportamento atual.
 
-- [ ] T001 `pnpm install --frozen-lockfile && pnpm verify` como linha de base (sem mudança de código)
+- [X] T001 `pnpm install --frozen-lockfile && pnpm verify` como linha de base (sem mudança de código)
 - [ ] T002 [P] [US1] Testes em `apps/backend/test/account-rules.test.ts`: regras de nome e senha (data-model, FR-002, FR-003), hash `scrypt` (formato, verifica, recusa, sal distinto, NFC), token e chave de tentativas (HMAC, sem maiúsculas)
 - [ ] T003 [P] [US1] Implementar `apps/backend/src/features/accounts/{rules.ts,passwords.ts,tokens.ts,index.ts}` conforme o plan "Senhas, tokens e nomes". Teste: T002
 - [ ] T004 [P] [US1] Testes em `apps/backend/test/attempts.test.ts`: reservar, concluir com sucesso ou falha, quinta falha em janela deslizante de 15 min, bloqueio que não se prolonga, recomeço após o prazo, pendentes contando e vencendo em 60 s, excedente que não bloqueia, `expires_at`

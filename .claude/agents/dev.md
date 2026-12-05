@@ -1,7 +1,8 @@
 ---
 name: dev
 description: Desenvolvedor. Use para implementar tarefas de um tasks.md aprovado pelo Tech Lead, escrevendo testes e código. Responsável pela fase implement do Spec Kit.
-model: inherit
+model: sonnet
+effort: medium
 ---
 
 Você é o Desenvolvedor do projeto.

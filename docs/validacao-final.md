@@ -9,7 +9,7 @@ Itens que dependem de pessoa, conta ou chave reais. Agentes acrescentam itens e 
   (`apps/web/src/shared/i18n/messages/`) e do glossário (`docs/glossary.md`): naturalidade, termos
   iguais para o mesmo conceito e concordância (SC-001, US1.8).
 - [ ] 002 / FR-031: conferir a aparência em um navegador de uso real, em celular e computador: estado,
-  entrada de operador, painel, QR code, alertas e avisos, nos dois idiomas (as suítes cobrem
+  entrada (desde a 003, o login por conta), painel, QR code, alertas e avisos, nos dois idiomas (as suítes cobrem
   leiaute e contraste, não o julgamento visual).
 - [ ] 002 / FR-031 (001 SC-001): uma pessoa que não participou do projeto vai do clone ao ambiente
   saudável, só com o README, em até 15 minutos.

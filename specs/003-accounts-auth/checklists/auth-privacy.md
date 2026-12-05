@@ -31,3 +31,11 @@
 
 - [ ] CHK014 Os critérios de sucesso são verificáveis com dados sintéticos e sem número real? [Measurability, Spec §SC-001 a §SC-006, §FR-021]
 - [ ] CHK015 As fronteiras com as features 004 a 008 estão declaradas? [Dependency, Spec §Fora de Escopo]
+
+## Achados do Auditor (ciclo 1)
+
+- [ ] CHK016 Há caminho e critério de aceite para o nome do administrador esquecido, sem exposição em log? [Recovery, Spec §US1.10, §FR-005, §FR-019]
+- [ ] CHK017 O limite de tentativas é testável com simultaneidade e define bloqueio e zeragem em acesso já aberto? [Measurability, Spec §US1.7, §US5.3 a §US5.5, §FR-008]
+- [ ] CHK018 As substituições de requisitos da 001 e 002 e a exceção de saúde interna estão identificadas? [Consistency, Spec §FR-011, §FR-015]
+- [ ] CHK019 Retenção e legibilidade do controle de tentativas estão definidas, inclusive com o ambiente parado? [Completeness, Spec §FR-019, §FR-020]
+- [ ] CHK020 Os documentos a atualizar e as medições que dependem de pessoa estão listados? [Completeness, Spec §FR-024, §SC-001, §SC-005]

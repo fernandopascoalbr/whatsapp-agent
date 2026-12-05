@@ -57,7 +57,7 @@ senha e sai quando terminar.
 
 **Acceptance Scenarios**:
 
-1. **Dado** um ambiente sem administrador, **Quando** a interface é aberta, **Então** ela mostra o
+1. **Dado** um ambiente sem administrador e com armazenamento disponível, **Quando** a interface é aberta, **Então** ela mostra o
    estado da plataforma e informa que falta criar o administrador pelo comando documentado, sem
    oferecer cadastro pela web.
 2. **Dado** um ambiente sem administrador, **Quando** o comando é executado com nome de acesso e senha
@@ -74,12 +74,18 @@ senha e sai quando terminar.
    minutos seguintes à quinta falha, mesmo com a senha certa, **Então** ela é recusada com aviso para
    tentar mais tarde, igual para nome existente ou não; tentativas durante o bloqueio não o prolongam;
    passado o prazo, a contagem recomeça e a senha certa entra. Um login bem-sucedido zera a contagem.
+   **Dado** um nome sem falhas, **Quando** 20 tentativas com senha errada chegam ao mesmo tempo,
+   **Então** no máximo 5 têm a senha conferida ("acesso negado") e as demais recebem "tentar mais
+   tarde" sem conferência.
 8. **Dado** uma pessoa autenticada, **Quando** sai, ou o acesso completa 8 horas, **Então** a próxima
    operação protegida é recusada e a interface volta ao login, sem manter dados da conta na tela.
 9. **Dado** a senha do administrador esquecida ou a conta bloqueada por tentativas, **Quando** o
    comando de recuperação é executado na máquina, **Então** a nova senha vale, o bloqueio é removido,
    os acessos anteriores do administrador são encerrados e nenhum outro dado muda. A senha definida por
    comando, na criação ou na recuperação, não é provisória.
+10. **Dado** o nome de acesso do administrador esquecido, **Quando** o comando de recuperação é
+    executado na máquina, **Então** ele mostra o nome no terminal local antes de pedir a nova senha; se
+    for interrompido nesse ponto, nada muda; o nome não aparece em log algum do ambiente.
 
 ---
 
@@ -183,16 +189,22 @@ A pessoa troca a senha provisória no primeiro acesso e pode trocar a senha quan
    **Então** a nova passa a valer, o acesso em uso continua e os demais acessos da conta são
    encerrados.
 3. **Dado** senha atual errada, nova senha fora das regras ou igual à atual, **Quando** tenta trocar,
-   **Então** é recusado com o motivo e nada muda. Erros na senha atual contam para o limite de
-   tentativas; atingido o limite, o acesso em uso é encerrado.
+   **Então** é recusado com o motivo e nada muda. Erros na senha atual contam para o mesmo limite do
+   login; o acesso que comete o erro que atinge o limite é encerrado.
+4. **Dado** um nome bloqueado (por falhas de login ou de outro acesso) e um acesso já aberto da conta,
+   **Quando** ele tenta trocar a senha, mesmo informando a atual correta, **Então** recebe "tentar mais
+   tarde", a senha não é conferida nem muda, o acesso continua aberto e o prazo não se prolonga.
+5. **Dado** até 4 falhas contadas, **Quando** a troca é bem-sucedida, **Então** a contagem zera.
 
 ### Edge Cases
 
 - **Armazenamento indisponível**: login, troca de senha, gestão de contas e toda operação protegida são
   recusados como "indisponível", nunca como senha errada e nunca liberando acesso sem conferir a
-  conta. A interface continua abrindo e mostrando o estado público. Voltando o armazenamento, o uso é
-  retomado sem reinício manual, em até 30 s. Isso substitui o comportamento da 002 em que operador e
-  pareamento funcionavam sem armazenamento.
+  conta. A interface continua abrindo e mostrando o estado público, no qual a existência do
+  administrador aparece como desconhecida, nunca como "falta criar". Voltando o armazenamento, o uso é
+  retomado sem reinício manual, em até 30 s. Isso substitui 002 FR-026 e, nesse ponto, 002 FR-004: o
+  acesso, a sessão e o pareamento passam a depender do armazenamento. O restante de 002 FR-026
+  (backend respondendo, recuperação e saúde) permanece.
 - **Integração de WhatsApp indisponível**: login e gestão de contas funcionam; a área de WhatsApp
   informa a indisponibilidade como hoje.
 - **Execuções simultâneas** do comando de criação, ou criações simultâneas do mesmo nome: apenas uma
@@ -204,6 +216,8 @@ A pessoa troca a senha provisória no primeiro acesso e pode trocar a senha quan
 - **Reinício do backend**: contas permanecem; pode ser exigido novo login e a contagem de tentativas
   pode recomeçar; um acesso encerrado ou expirado nunca volta a valer.
 - **Vários acessos da mesma conta** (dois navegadores) são permitidos; sair encerra somente o atual.
+- **Tentativas simultâneas** para o mesmo nome: valem US1.7 e FR-008; uma excedente recusada não
+  inicia nem prolonga bloqueio, que só decorre de 5 falhas conferidas.
 - **Resposta perdida na criação de conta**: repetir resulta em "nome em uso", sem conta duplicada.
 - **Campos vazios ou longos demais** no login: recusados sem processamento além dos limites.
 
@@ -218,14 +232,15 @@ A pessoa troca a senha provisória no primeiro acesso e pode trocar a senha quan
 - **FR-002**: O nome de acesso MUST ter de 3 a 32 caracteres entre letras sem acento, dígitos, ponto,
   hífen e sublinhado, sem diferenciar maiúsculas, e não muda depois de criado.
 - **FR-003**: A senha, inclusive a provisória, MUST ter de 12 a 128 caracteres, quaisquer que sejam, e
-  MUST NOT ser igual ao nome de acesso.
+  MUST NOT ser igual ao nome de acesso, sem diferenciar maiúsculas.
 - **FR-004**: MUST existir exatamente um administrador depois da criação inicial; ele não pode ser
   desativado nem rebaixado, e contas comuns não podem ser promovidas.
 
 **Primeiro administrador e recuperação**
 
 - **FR-005**: MUST existir comandos documentados, executáveis somente na máquina do ambiente, para
-  criar o primeiro administrador e para redefinir a senha dele. A senha MUST ser digitada sem eco,
+  criar o primeiro administrador e para redefinir a senha dele. O de recuperação MUST mostrar o nome de
+  acesso do administrador somente no terminal local em que foi executado, nunca em log. A senha MUST ser digitada sem eco,
   com confirmação (valores diferentes não alteram nada), e MUST NOT vir como argumento de linha de comando, do repositório ou de valor padrão. Os comandos MUST
   poder ser verificados automaticamente com dados sintéticos.
 - **FR-006**: MUST NOT existir conta, senha ou segredo de acesso pré-definido em código, exemplo,
@@ -236,7 +251,9 @@ A pessoa troca a senha provisória no primeiro acesso e pode trocar a senha quan
 - **FR-007**: A pessoa MUST entrar com nome de acesso e senha e poder sair. O acesso MUST expirar em no
   máximo 8 horas e MUST NOT ser legível por código que rode na página.
 - **FR-008**: A falha de login MUST ser indistinta entre nome inexistente, senha errada e conta
-  desativada, e MUST haver o limite de tentativas da US1.7.
+  desativada, e MUST haver o limite de tentativas das US1.7 e US5.3 a US5.5: por nome, somadas as
+  falhas de login e de senha atual, no máximo 5 senhas são conferidas antes do bloqueio, inclusive com
+  tentativas simultâneas (as ainda em conferência contam).
 - **FR-009**: Sair, trocar a senha, redefinir a senha e desativar a conta MUST encerrar os acessos
   descritos nas histórias, com efeito já na operação seguinte.
 - **FR-010**: Senha provisória MUST exigir troca antes de qualquer outro uso.
@@ -245,8 +262,9 @@ A pessoa troca a senha provisória no primeiro acesso e pode trocar a senha quan
 
 - **FR-011**: Toda operação MUST exigir login, exceto: abrir a interface, consultar o estado público
   da plataforma (o que já é público hoje e se há ou não administrador; sem dados de conta, de sessão ou
-  de avisos) e entrar. O
-  recebimento de avisos continua autenticado pela origem, como hoje.
+  de avisos; sem armazenamento, a existência do administrador é "desconhecida") e entrar. Também
+  dispensa login a verificação de saúde interna (`/health/ready`), alcançável somente pela rede interna
+  do ambiente. O recebimento de avisos continua autenticado pela origem, como hoje.
 - **FR-012**: A verificação de identidade, papel e posse MUST ser feita pelo backend em cada pedido; o
   que a interface esconde não conta como proteção.
 - **FR-013**: Todo dado de uma conta MUST ter dono e ser acessível somente por ele; na ausência de
@@ -255,7 +273,11 @@ A pessoa troca a senha provisória no primeiro acesso e pode trocar a senha quan
 - **FR-014**: A sessão de WhatsApp, o pareamento, o QR code, a desconexão e os registros de aviso,
   anteriores e novos, MUST pertencer à conta do administrador e ser acessíveis somente por ela.
 - **FR-015**: O acesso de operador e o seu segredo MUST deixar de existir como forma de acesso e de
-  configuração exigida (substitui 001 FR-024 e a exigência do segredo de operador em 001 FR-007).
+  configuração exigida. Substitui: 001 FR-024 e a exigência do segredo de operador em 001 FR-007; em
+  001 FR-026 e FR-028, o "operador" passa a ser a conta do administrador; 001 SC-011 passa a valer para
+  tentativas sem login dessa conta (e avisos não autenticados, como antes); 002 FR-004, quanto à
+  permanência do acesso de operador; e 002 FR-026, quanto a acesso, sessão e pareamento sem
+  armazenamento.
 - **FR-016**: Pedidos que alteram estado originados de outros sites MUST ser recusados.
 
 **Gestão de contas e senha**
@@ -269,11 +291,14 @@ A pessoa troca a senha provisória no primeiro acesso e pode trocar a senha quan
 
 - **FR-019**: Senhas MUST ser guardadas de forma que não permita recuperá-las, e MUST NOT aparecer em
   respostas, mensagens de erro, logs, saída de comandos ou no armazenamento do navegador feito pela
-  aplicação. Nomes de acesso e credenciais de sessão MUST NOT ser escritos em logs.
+  aplicação. Nomes de acesso e credenciais de sessão MUST NOT ser escritos em logs; a exibição pelo
+  comando de recuperação no terminal local (FR-005) não é log. O controle de tentativas MUST NOT
+  guardar de forma legível o nome digitado, exista ele ou não.
 - **FR-020**: De cada pessoa MUST ser guardado somente o necessário: os dados de FR-001 e o controle
   de acessos e tentativas. Não se coleta e-mail, telefone nem nome civil. Nenhum desses dados sai do
   ambiente local. Acessos encerrados ou expirados e controles de tentativas MUST ser descartados em
-  até 24 horas depois de perderem efeito. A documentação e a verificação de retenção MUST ser
+  até 24 horas depois de perderem efeito; se nesse prazo o ambiente estiver parado ou o armazenamento
+  fora, em até 5 minutos depois de voltarem. A documentação e a verificação de retenção MUST ser
   atualizadas para aceitar somente os dados declarados.
 - **FR-021**: Testes, exemplos e documentação MUST usar somente contas sintéticas, e os testes
   automatizados MUST NOT depender de número real.
@@ -287,8 +312,9 @@ A pessoa troca a senha provisória no primeiro acesso e pode trocar a senha quan
 - **FR-023**: As telas e mensagens novas MUST cumprir as regras da 002: inglês e espanhol, tokens de
   cor, uso de 320 a 1920 pontos, teclado e contraste.
 - **FR-024**: A documentação MUST descrever a criação e recuperação do administrador, a atualização a
-  partir da 002 e o novo roteiro de pareamento com login, e MUST atualizar o desenho macro quanto a
-  quem pode chamar o quê.
+  partir da 002 e o novo roteiro de pareamento com login. MUST atualizar: `README.md`, `.env.example`
+  (sem o segredo de operador), `docs/organization.md`, `docs/glossary.md`, `docs/architecture.md`
+  (quem pode chamar o quê e retenção) e `docs/whatsapp-pairing.md`.
 
 ### Fora de Escopo
 
@@ -305,7 +331,8 @@ A pessoa troca a senha provisória no primeiro acesso e pode trocar a senha quan
 - **Conta**: nome de acesso, senha irrecuperável, papel, estado, indicação de senha provisória, data de
   criação.
 - **Acesso**: vínculo temporário entre um navegador e uma conta, com início, validade e encerramento.
-- **Controle de tentativas**: falhas recentes por nome de acesso e prazo de bloqueio.
+- **Controle de tentativas**: falhas recentes e prazo de bloqueio por nome tentado, identificado sem
+  guardar o texto de forma legível.
 - **Sessão de WhatsApp e registros de aviso**: já existentes; passam a ter como dona a conta do
   administrador.
 
@@ -314,15 +341,17 @@ A pessoa troca a senha provisória no primeiro acesso e pode trocar a senha quan
 ### Measurable Outcomes
 
 - **SC-001**: Em ambiente já saudável, quem segue a documentação cria o administrador e faz o primeiro
-  login em até 3 minutos.
+  login em até 3 minutos. Medição com pessoa: pendência humana em `docs/validacao-final.md`, que não
+  bloqueia o merge; o fluxo em si tem teste automatizado.
 - **SC-002**: 100% das operações protegidas são recusadas sem login, e 100% das exclusivas do
   administrador ou do dono são recusadas a uma conta comum, com cada operação coberta por teste.
 - **SC-003**: Na atualização a partir da 002 com dados sintéticos, 100% das contagens de avisos são
   preservadas e nenhum volume é apagado.
 - **SC-004**: Busca por senhas sintéticas usadas nos testes em logs, respostas e saída dos comandos
-  encontra 0 ocorrências, e nenhuma aparece legível no armazenamento.
+  encontra 0 ocorrências, e nenhuma aparece legível no armazenamento. Nomes sintéticos digitados no
+  login, inclusive inexistentes, têm 0 ocorrências legíveis no controle de tentativas e nos logs.
 - **SC-005**: O administrador cria uma conta, e a pessoa entra e troca a senha provisória, em até 3
-  minutos no total.
+  minutos no total. Mesma forma de medição do SC-001.
 - **SC-006**: Após desativação ou redefinição de senha, 0 operações são aceitas com os acessos
   anteriores.
 
@@ -334,6 +363,9 @@ A pessoa troca a senha provisória no primeiro acesso e pode trocar a senha quan
 - Risco aceito: ao definir uma senha provisória, o administrador poderia entrar na conta antes da
   pessoa; ela percebe, pois precisa da provisória e a troca é obrigatória. Enquanto contas comuns não
   têm dados, não há conteúdo exposto; a 004 deve reavaliar.
+- O mesmo risco vale para a redefinição de senha (US4.5) de uma conta já em uso: o administrador
+  poderia entrar nela com a nova provisória e alcançar o que for dela; a pessoa percebe porque a senha
+  antiga deixa de valer. Fica para a 004 reavaliar, antes de contas comuns terem dados.
 - Prazos e limites (8 horas, 5 tentativas, 15 minutos, 12 caracteres) são os valores iniciais; o acesso
   de 8 horas mantém o do operador.
 - Voltar da 003 para o código da 002 não é suportado (a preparação do armazenamento só avança, como

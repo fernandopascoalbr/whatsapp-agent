@@ -35,4 +35,7 @@
   o estado público e "sem dados de WhatsApp" (FR-011), contagem e prazo do bloqueio (US1.7), natureza
   da senha definida por comando, redefinição em conta desativada e retenção de acessos e tentativas.
 - Referências a 001, 002 e a arquivos de documentação são rastreabilidade, não desenho técnico.
+- Ciclo 1 do Auditor (reprovado em 6ebd764): corrigidos os bloqueantes B1 (nome do administrador na
+  recuperação) e B2 (tentativas simultâneas e bloqueio em acesso aberto) e os 9 achados menores; itens
+  revalidados.
 - O estado dos itens de `auth-privacy.md` fica a cargo do revisor (Auditor ou Tech Lead).

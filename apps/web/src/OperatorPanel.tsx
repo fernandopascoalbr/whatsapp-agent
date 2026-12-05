@@ -29,6 +29,15 @@ function describeFailure(error: unknown): string {
   return 'Não foi possível concluir a operação.';
 }
 
+/**
+ * Alertas por origem, em ordem de exibição. O de uma ação do operador (`pair`, `action`) fica até a
+ * próxima ação; o de uma consulta periódica (`session`, `renewal`, `notices`) sai quando ela volta a
+ * ter sucesso.
+ */
+const SOURCES = ['pair', 'action', 'session', 'renewal', 'notices'] as const;
+type Source = (typeof SOURCES)[number];
+type Alerts = Partial<Record<Source, string>>;
+
 function Login({ onEnter }: { onEnter: () => void }) {
   const [secret, setSecret] = useState('');
   const [error, setError] = useState<string>();
@@ -89,17 +98,26 @@ function Session({ onLeave }: { onLeave: () => void }) {
   const [state, setState] = useState<SessionState>();
   const [qrCode, setQrCode] = useState<string | null>(null);
   const [notices, setNotices] = useState<Notices>();
-  const [error, setError] = useState<string>();
+  const [alerts, setAlerts] = useState<Alerts>({});
   const [hint, setHint] = useState(false);
   const [busy, setBusy] = useState(false);
+  const error = SOURCES.map((source) => alerts[source]).find(Boolean);
 
   const handle = useCallback(
-    (failure: unknown) => {
+    (source: Source, failure: unknown) => {
       if (failure instanceof UnauthorizedError) onLeave();
-      else setError(describeFailure(failure));
+      else setAlerts((current) => ({ ...current, [source]: describeFailure(failure) }));
     },
     [onLeave],
   );
+
+  const clear = useCallback((...sources: Source[]) => {
+    setAlerts((current) => {
+      const next = { ...current };
+      for (const source of sources) delete next[source];
+      return next;
+    });
+  }, []);
 
   usePolling(
     async (isCurrent) => {
@@ -107,54 +125,75 @@ function Session({ onLeave }: { onLeave: () => void }) {
         const next = await fetchSession();
         if (!isCurrent()) return;
         setState(next);
+        clear('session');
         if (next !== 'connecting') {
           setQrCode(null);
           setHint(false);
+          // Sem pareamento em curso, a renovação não volta a rodar para limpar o próprio alerta.
+          clear('renewal');
         }
+        // Com o número conectado, nenhum alerta de pareamento continua válido.
+        if (next === 'connected') clear('pair');
       } catch (failure) {
         if (!isCurrent()) return;
         setState(undefined);
-        handle(failure);
+        handle('session', failure);
       }
     },
     3000,
     { active: !busy },
   );
 
-  async function pairing(isCurrent: () => boolean) {
+  function showPairing(next: string | null) {
+    setState('connecting');
+    setQrCode(next);
+    setHint(next === null);
+  }
+
+  async function renew(isCurrent: () => boolean) {
     try {
       const next = await requestPairing();
       if (!isCurrent()) return;
-      setError(undefined);
-      setState('connecting');
-      setQrCode(next);
-      setHint(next === null);
+      clear('renewal');
+      showPairing(next);
     } catch (failure) {
-      if (isCurrent()) handle(failure);
+      if (!isCurrent()) return;
+      // `409`: o número conectou entre duas consultas de estado; a próxima mostra isso.
+      if (failure instanceof RequestError && failure.status === 409) clear('renewal');
+      else handle('renewal', failure);
     }
   }
 
   // O QR expira: enquanto conectando, pede o vigente. Pausado durante as ações do operador, para
   // nenhum pedido de pareamento sair depois de desconectar.
-  usePolling(pairing, 5000, { active: !busy && state === 'connecting', immediate: qrCode === null });
+  usePolling(renew, 5000, { active: !busy && state === 'connecting', immediate: qrCode === null });
 
   usePolling(async (isCurrent) => {
     try {
       const next = await fetchNotices();
-      if (isCurrent()) setNotices(next);
+      if (!isCurrent()) return;
+      setNotices(next);
+      clear('notices');
     } catch (failure) {
-      if (isCurrent()) handle(failure);
+      if (isCurrent()) handle('notices', failure);
     }
   }, 5000);
 
   async function act(action: () => Promise<void>) {
     setBusy(true);
-    setError(undefined);
+    clear('pair', 'action', 'renewal');
     await action();
     setBusy(false);
   }
 
-  const pair = () => act(() => pairing(() => true));
+  const pair = () =>
+    act(async () => {
+      try {
+        showPairing(await requestPairing());
+      } catch (failure) {
+        handle('pair', failure);
+      }
+    });
 
   const disconnect = () =>
     act(async () => {
@@ -164,11 +203,12 @@ function Session({ onLeave }: { onLeave: () => void }) {
         setQrCode(null);
         setHint(false);
       } catch (failure) {
-        handle(failure);
+        handle('action', failure);
       }
     });
 
-  const leave = () => act(() => logout().then(onLeave, handle));
+  const leave = () =>
+    act(() => logout().then(onLeave, (failure: unknown) => handle('action', failure)));
 
   return (
     <>

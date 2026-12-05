@@ -18,6 +18,8 @@ function fakeBackend() {
     qrCount: 0,
     qrAvailable: true,
     pairingFailure: undefined as Response | undefined,
+    /** Falhas forçadas por rota ("MÉTODO /caminho"), até serem removidas. */
+    failures: new Map<string, Response>(),
     notices: { total: 0, lastReceivedAt: null as string | null, types: {} as object },
     calls: [] as { url: string; method: string; headers: Headers; body: string }[],
     count: (route: string) =>
@@ -35,6 +37,8 @@ function fakeBackend() {
         return noContent();
       }
       if (!backend.authenticated) return failure(401, 'UNAUTHORIZED');
+      const forced = backend.failures.get(route);
+      if (forced) return forced.clone();
       switch (route) {
         case 'GET /api/operator/session':
           return noContent();
@@ -276,5 +280,127 @@ describe('painel do operador', () => {
     backend.authenticated = false;
     await click('Parear');
     expect(secretField()).toBeTruthy();
+  });
+
+  describe('alertas', () => {
+    const SESSION = 'GET /api/whatsapp/session';
+    const PAIRING = 'POST /api/whatsapp/session/pairing';
+    const NOTICES = 'GET /api/whatsapp/notices';
+    const GENERIC = 'Não foi possível concluir a operação.';
+    const UNAVAILABLE = 'Integração de WhatsApp indisponível.';
+    const alertText = () => screen.queryByRole('alert')?.textContent ?? null;
+    const unavailable = () => failure(503, 'INTEGRATION_UNAVAILABLE');
+
+    it('409 na renovação automática do QR não gera alerta: o estado seguinte prevalece', async () => {
+      await authenticated();
+      await click('Parear');
+      await advance(4000);
+      backend.state = 'connected';
+      backend.failures.set(PAIRING, failure(409, 'SESSION_ALREADY_CONNECTED'));
+      await advance(1000);
+      expect(backend.count(PAIRING)).toBe(2);
+      expect(alertText()).toBeNull();
+      await advance(1000);
+      expect(sessionText()).toBe('Sessão: conectado');
+      await advance(20_000);
+      expect(alertText()).toBeNull();
+    });
+
+    for (const [name, route, interval] of [
+      ['de estado', SESSION, 3000],
+      ['de avisos', NOTICES, 5000],
+    ] as const) {
+      it(`o alerta da consulta ${name} some quando ela volta a funcionar`, async () => {
+        await authenticated();
+        backend.failures.set(route, failure(500, 'INTERNAL'));
+        await advance(interval);
+        expect(alertText()).toBe(GENERIC);
+        backend.failures.delete(route);
+        await advance(interval);
+        expect(alertText()).toBeNull();
+      });
+    }
+
+    it('o alerta da renovação do QR some quando ela volta a funcionar', async () => {
+      await authenticated();
+      await click('Parear');
+      backend.failures.set(PAIRING, unavailable());
+      await advance(5000);
+      expect(alertText()).toBe(UNAVAILABLE);
+      backend.failures.delete(PAIRING);
+      await advance(5000);
+      expect(alertText()).toBeNull();
+    });
+
+    it('o alerta da renovação do QR some quando a renovação deixa de ser necessária', async () => {
+      await authenticated();
+      await click('Parear');
+      backend.failures.set(PAIRING, unavailable());
+      await advance(5000);
+      backend.state = 'disconnected';
+      await advance(1000);
+      expect(sessionText()).toBe('Sessão: não conectado');
+      expect(alertText()).toBeNull();
+    });
+
+    it('o sucesso de outra consulta não apaga o alerta da que continua falhando', async () => {
+      await authenticated();
+      backend.failures.set(NOTICES, failure(500, 'INTERNAL'));
+      await advance(5000);
+      await advance(4000);
+      expect(alertText()).toBe(GENERIC);
+    });
+
+    it('ao passar a conectado não resta alerta do botão Parear', async () => {
+      await authenticated();
+      backend.failures.set(PAIRING, failure(409, 'SESSION_ALREADY_CONNECTED'));
+      await click('Parear');
+      expect(alertText()).toBe('Já há um número conectado.');
+      backend.state = 'connected';
+      await advance(3000);
+      expect(sessionText()).toBe('Sessão: conectado');
+      expect(alertText()).toBeNull();
+    });
+
+    it('ao passar a conectado não resta alerta da renovação do QR', async () => {
+      await authenticated();
+      await click('Parear');
+      backend.failures.set(PAIRING, unavailable());
+      await advance(5000);
+      backend.state = 'connected';
+      await advance(1000);
+      expect(sessionText()).toBe('Sessão: conectado');
+      expect(alertText()).toBeNull();
+    });
+
+    for (const [button, route, state] of [
+      ['Parear', PAIRING, 'disconnected'],
+      ['Desconectar', 'DELETE /api/whatsapp/session', 'connected'],
+      ['Sair', 'DELETE /api/operator/session', 'disconnected'],
+    ] as const) {
+      it(`o erro de ${button} permanece apesar das consultas periódicas`, async () => {
+        await authenticated(state);
+        backend.failures.set(route, unavailable());
+        await click(button);
+        expect(alertText()).toBe(UNAVAILABLE);
+        await advance(3000);
+        expect(alertText()).toBe(UNAVAILABLE);
+        backend.failures.set(NOTICES, failure(500, 'INTERNAL'));
+        await advance(5000);
+        backend.failures.delete(NOTICES);
+        await advance(15_000);
+        expect(alertText()).toBe(UNAVAILABLE);
+      });
+    }
+
+    it('uma nova ação do operador limpa o erro da anterior', async () => {
+      await authenticated();
+      backend.failures.set(PAIRING, unavailable());
+      await click('Parear');
+      backend.failures.delete(PAIRING);
+      await click('Parear');
+      expect(alertText()).toBeNull();
+      expect(qrImage()).not.toBeNull();
+    });
   });
 });

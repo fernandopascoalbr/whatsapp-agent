@@ -63,6 +63,17 @@ describe('seleção de cenários', () => {
 
 });
 
+describe('arquivos dos cenários', () => {
+  it('todo cenário tem o próprio arquivo, que exporta a função', async () => {
+    const files = readdirSync(`${verify}scenarios`);
+    assert.deepEqual(files.sort(), [...SCENARIOS, 'common'].map((name) => `${name}.mjs`).sort());
+    for (const name of SCENARIOS) {
+      const scenario = await import(`../verify/scenarios/${name}.mjs`);
+      assert.equal(typeof scenario.default, 'function', name);
+    }
+  });
+});
+
 describe('proteções da máquina', () => {
   it('só aceita projetos whatsapp-agent-verify*', () => {
     for (const name of ['whatsapp-agent', 'whatsapp-agent-002', 'whatsapp-agent-verifyx', 'x']) {

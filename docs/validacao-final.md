@@ -27,4 +27,10 @@ Itens que dependem de pessoa, conta ou chave reais. Agentes acrescentam itens e 
   (parear, ver a sessão e os avisos, desconectar) e conferir que uma conta comum não vê nada disso.
 - [ ] 003 / número real: atualizar um ambiente da 002 com número pareado, criar o administrador e
   confirmar que a sessão continua, sem novo pareamento, e que os avisos permanecem (US3.1).
-- [ ] 003: revisão humana dos textos novos em inglês e em espanhol e do glossário.
+- [ ] 003: revisão humana dos textos novos em inglês e em espanhol (login, troca de senha e gestão de
+  contas) e do glossário (`docs/glossary.md`).
+- [ ] 003 / T056: limpeza do ambiente de verificação manual `whatsapp-agent-003` (volumes e imagens
+  `whatsapp-agent-003*`, somente dados sintéticos; contêineres já removidos por `env:down`). No
+  worktree `.worktrees/003-accounts-auth`, que guarda o `.env` sintético dele, rodar
+  `COMPOSE_PROJECT_NAME=whatsapp-agent-003 pnpm env:clean` (sem a variável, o comando apagaria os dados
+  de `whatsapp-agent_*`), remover somente as imagens `whatsapp-agent-003-*` e apagar o `.env`.

@@ -68,6 +68,7 @@ describe('docs/architecture.md', () => {
     'navegador → web',
     'web → backend',
     'backend → evolution',
+    'backend → appdb',
     'evolution → backend',
     'evolution → postgres',
     'evolution → WhatsApp (externo)',
@@ -81,8 +82,32 @@ describe('docs/architecture.md', () => {
     });
   }
 
-  it('declara as comunicações proibidas', () => {
+  it('declara as comunicações proibidas, inclusive as do armazenamento', () => {
     assert.match(architecture, /^## Comunicações proibidas$/m);
+    const section = architecture.split(/^## Comunicações proibidas$/m)[1]?.split(/^## /m)[0] ?? '';
+    for (const pattern of [
+      /web` para[^\n]*appdb/,
+      /`backend` para `postgres`/,
+      /`evolution` para `appdb`/,
+      /hospedeira para[^\n]*appdb/,
+    ]) {
+      assert.match(section, pattern);
+    }
+  });
+
+  it('declara redes, volumes, saúde e onde há uso administrativo do armazenamento', () => {
+    for (const text of [
+      '`storage`',
+      '`appdb_data`',
+      '/health/ready',
+      '165 s',
+      '175 s',
+      'infra/appdb/provision.sh',
+      'infra/appdb/rotate.sh',
+      'pnpm check:retention',
+    ]) {
+      assert.ok(architecture.includes(text), text);
+    }
   });
 });
 

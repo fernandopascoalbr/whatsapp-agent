@@ -1,0 +1,31 @@
+# Modo de desenvolvimento, sobre o compose.yaml (pnpm env:dev). Portas, redes, volumes,
+# autenticação e filtro de log são os mesmos: só mudam o estágio das imagens e o watch.
+services:
+  web:
+    build:
+      target: dev
+    develop:
+      watch:
+        - action: sync
+          path: ./apps/web/src
+          target: /app/apps/web/src
+        - action: sync
+          path: ./apps/web/index.html
+          target: /app/apps/web/index.html
+        - action: rebuild
+          path: ./apps/web/package.json
+        - action: rebuild
+          path: ./pnpm-lock.yaml
+
+  backend:
+    build:
+      target: dev
+    develop:
+      watch:
+        - action: sync
+          path: ./apps/backend/src
+          target: /app/apps/backend/src
+        - action: rebuild
+          path: ./apps/backend/package.json
+        - action: rebuild
+          path: ./pnpm-lock.yaml

@@ -7,6 +7,8 @@ export default defineConfig({
     host: true,
     port: 8080,
     strictPort: true,
+    // Como na execução construída: mesma origem, sem CORS.
+    cors: false,
     // Somente /api/ é repassado; a rota de webhook do backend nunca fica alcançável pelo navegador.
     proxy: { '^/api/': { target: 'http://backend:3000' } },
   },

@@ -64,8 +64,8 @@ e redefinida, tudo pela API.
 - [X] T020 [US5] `PUT /api/session/password` em `features/accounts/{access.service.ts,session.controller.ts}`. Teste: T019
 - [X] T021 [US4] Testes em `apps/backend/test/management.test.ts`: US4.1 a US4.6, US2.5, lista com exatamente `name,role,status,createdAt`, nome em uso (maiúsculas e desativada), criação simultânea, `404`, redefinir desativada, 0 operações com acessos anteriores (SC-006), gestão funcionando com a integração fora; acrescentar as rotas à tabela de `test/authorization.test.ts`
 - [X] T022 [US4] `features/accounts/{management.service.ts,accounts.controller.ts}` conforme o contrato (nome só no corpo). Teste: T021
-- [ ] T023 [US4] Testes em `apps/backend/test/purge.test.ts` (relógio falso): apaga vencidos ao iniciar e a cada 60 s, ignora armazenamento fora e retoma, para no encerramento
-- [ ] T024 [US4] `features/accounts/purge.service.ts`, iniciado por `main.ts` junto do armazenamento e parado no encerramento. Teste: T023 (FR-020)
+- [X] T023 [US4] Testes em `apps/backend/test/purge.test.ts` (relógio falso): apaga vencidos ao iniciar e a cada 60 s, ignora armazenamento fora e retoma, para no encerramento
+- [X] T024 [US4] `features/accounts/purge.service.ts`, iniciado por `main.ts` junto do armazenamento e parado no encerramento. Teste: T023 (FR-020)
 - [ ] T025 [US4] Teste de ponta a ponta em `apps/backend/test-storage/api.test.ts`: a aplicação sobre o PostgreSQL real percorre criar conta, entrar, trocar, desativar, reativar, redefinir; reinício da aplicação não revive acesso encerrado; `appdb` indisponível dá `503` (parar o armazenamento da aplicação de teste com credencial ou porta inválida)
 
 **Verificação**: `pnpm verify && pnpm test:storage`

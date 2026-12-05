@@ -107,7 +107,7 @@ e redefinida, tudo pela API.
 - [X] T042 [US4] `apps/web/src/features/accounts/{management-api.ts,AccountsPanel.tsx}` com os componentes de `shared/ui`, ligado em `app/Workspace.tsx`. Teste: T041
 - [X] T043 [US4] Textos novos em `shared/i18n/messages/{en,es}.ts` e `docs/glossary.md`. Teste: `test/catalog.test.ts` e `pseudo-locale.test.tsx`
 - [X] T044 [US4] Casos da gestão em `apps/web/browser/{fixtures,layout.spec,interaction.spec}.ts`: 320 a 1920 sem rolagem horizontal da página, alvos de 44 px, teclado, contraste, nomes de 32 caracteres
-- [ ] T045 [US4] Teste do fluxo do SC-005 em `apps/web/test/accounts.test.tsx`: criar conta, sair, entrar com a provisória, trocar e chegar à área da conta
+- [X] T045 [US4] Teste do fluxo do SC-005 em `apps/web/test/accounts.test.tsx`: criar conta, sair, entrar com a provisória, trocar e chegar à área da conta
 
 **Verificação**: `pnpm verify && pnpm test:browser`
 

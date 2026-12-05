@@ -10,7 +10,7 @@ As duas aplicações são organizadas por **área funcional**: um assunto, com t
 | Área | Assunto |
 |---|---|
 | `status` | estado das ligações |
-| `operator` | acesso de operador |
+| `accounts` | contas, login, acesso, gestão pelo administrador e comandos do administrador |
 | `session` | sessão de WhatsApp e pareamento |
 | `notices` | avisos recebidos |
 
@@ -28,7 +28,7 @@ nenhuma fica em `shared/`. Não se cria pasta vazia nem abstração para o que a
 | `shared/i18n/` | provedor, resolução e seletor de idioma, formatação e catálogos em `messages/` |
 | `shared/theme/` | `tokens.css` (cores) e estilos de base |
 | `shared/ui/` | componentes visuais comuns, no padrão shadcn/ui |
-| `shared/alerts/` | alertas por origem: um visível por vez, na ordem `pair`, `action`, `session`, `renewal`, `notices` |
+| `shared/alerts/` | alertas por origem: um visível por vez, na ordem `pair`, `action`, `access`, `session`, `renewal`, `notices`, `accounts` |
 | `shared/polling/` | consulta periódica |
 
 Fora de `src/`: `test/` (Vitest em happy-dom, sem rede) e `browser/` (Playwright, com `/api/`
@@ -101,9 +101,13 @@ Em todos os casos, o teste vem antes do código e usa somente dados sintéticos.
 ### Nova operação do backend
 
 1. Escolha a área em `apps/backend/src/features/` e escreva o teste em `apps/backend/test/`.
-2. **Proteção de acesso**: rota usada pelo navegador fica sob `/api/` e usa o guarda de operador,
-   salvo decisão explícita de ser pública; requisição que altera estado já exige o cabeçalho próprio.
-   Rota usada por outro serviço autentica antes de interpretar o corpo.
+2. **Proteção de acesso**: rota usada pelo navegador fica sob `/api/` e é negada por padrão. A guarda
+   global (`features/accounts/access.guard.ts`) exige o administrador com senha definitiva sem que a
+   rota declare nada; as exceções são declaradas na própria rota, com `@SignedIn()` (qualquer conta
+   autenticada) ou `@Public()` (sem login), e exigem decisão explícita. Acrescente a rota ao
+   inventário de `apps/backend/test/authorization.test.ts`, que reprova rota não coberta. Requisição
+   que altera estado já exige o cabeçalho próprio. Rota usada por outro serviço é `@Public()` para a
+   guarda e autentica antes de interpretar o corpo.
 3. **Validação de entrada**: leia somente os campos necessários, confira tipo, formato e tamanho e
    recuse o restante. Texto recebido não é repassado nem gravado sem conjunto fechado.
 4. **Códigos estáveis**: recusas e falhas saem como `ApiException` com um código constante

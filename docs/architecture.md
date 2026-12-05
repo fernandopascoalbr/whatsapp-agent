@@ -3,8 +3,8 @@
 Monorepo pnpm com duas aplicações (`apps/web`, React; `apps/backend`, NestJS) e uma pasta de
 infraestrutura (`infra`). O ambiente é um docker-compose com cinco partes. O backend é o único que
 opera a integração de WhatsApp (Evolution API) e recebe dela avisos autenticados, dos quais guarda
-apenas tipo, horário e quantidade, em um armazenamento próprio da aplicação, separado do banco da
-integração. Onde fica cada coisa dentro das aplicações está em [organização](./organization.md).
+apenas tipo, horário e quantidade. Em um armazenamento próprio da aplicação, separado do banco da
+integração, ficam esses avisos e as contas de quem usa a interface. Onde fica cada coisa dentro das aplicações está em [organização](./organization.md).
 
 Configuração e comandos estão no [README](../README.md). O pareamento de um número está no
 [roteiro](./whatsapp-pairing.md): mensagens reais passam por este ambiente.
@@ -17,7 +17,7 @@ Configuração e comandos estão no [README](../README.md). O pareamento de um n
 | `apps/backend` | API do backend |
 | `infra/evolution` | imagem derivada da Evolution: filtro de log e verificação de saúde |
 | `infra/appdb` | imagem do armazenamento da aplicação: provisionamento, verificação e troca de senha |
-| `infra/scripts` | comandos `env:*` e `check:*` |
+| `infra/scripts` | comandos `env:*`, `admin:*` e `check:*` |
 | `infra/verify` | verificações reais: `test:storage` e `test:environment` |
 | `infra/test` | testes da infraestrutura |
 | `compose.yaml`, `compose.dev.yaml` | ambiente construído e acréscimos do modo de desenvolvimento |
@@ -28,7 +28,7 @@ Configuração e comandos estão no [README](../README.md). O pareamento de um n
 | Parte | Imagem | Responsabilidade | Porta interna | Redes | Volumes |
 |---|---|---|---|---|---|
 | `web` | construída: `node:24.23.0-alpine3.24` para o build, `nginx:1.30.8-alpine` na execução | entrega a interface e repassa `/api/` | 8080 | `edge` | nenhum |
-| `backend` | construída: `node:24.23.0-alpine3.24` | estado, acesso de operador, sessão de WhatsApp, avisos; prepara e usa o armazenamento | 3000 | `edge`, `integration`, `storage` | `backend_data` em `/data` (somente leitura) |
+| `backend` | construída: `node:24.23.0-alpine3.24` | estado, contas e login, sessão de WhatsApp, avisos; prepara e usa o armazenamento | 3000 | `edge`, `integration`, `storage` | `backend_data` em `/data` (somente leitura) |
 | `evolution` | derivada de `evoapicloud/evolution-api:v2.3.8`, fixada por digest | integração de WhatsApp | 8080 | `integration`, `data` | `evolution_instances` em `/evolution/instances` |
 | `postgres` | `postgres:17.12-alpine3.24` | persistência da Evolution | 5432 | `data` (interna, sem saída externa) | `postgres_data` |
 | `appdb` | derivada de `postgres:17.12-alpine3.24` | armazenamento da aplicação; cria o usuário e o banco do backend | 5432 | `storage` (interna, sem saída externa) | `appdb_data` em `/var/lib/postgresql/data` |
@@ -40,11 +40,13 @@ O nome do projeto compose é `whatsapp-agent`. Todas as partes usam `restart: un
 | Quem inicia → destino | Finalidade | Protocolo | Autenticação |
 |---|---|---|---|
 | navegador → `web` | obter a interface e chamar `/api/` | HTTP em loopback | nenhuma para a interface |
-| `web` → `backend` | repasse de `/api/` | HTTP, rede `edge` | a do navegador: cookie de operador nas rotas protegidas; `/api/health` e a entrada do operador são públicos |
+| `web` → `backend` | repasse de `/api/`: login, conta, gestão de contas e WhatsApp | HTTP, rede `edge` | a do navegador: cookie `account_session` nas rotas protegidas; públicos: `GET /api/health` e `POST /api/session` |
 | `backend` → `evolution` | estado, pareamento e desconexão | HTTP, rede `integration` | cabeçalho `apikey` |
 | `evolution` → `backend` | avisos | HTTP POST, rede `integration` | cabeçalho `x-webhook-secret` |
+| pessoa na máquina → Docker (`pnpm admin:create` e `pnpm admin:recover`: `docker compose exec backend node dist/admin.js`) | criar o administrador e redefinir a senha dele | API local do Docker; entrada e saída pelo terminal | acesso ao Docker da máquina (quem o tem já controla os dados) |
+| processo do comando (dentro do `backend`) → `appdb` | ler e gravar a conta do administrador, os acessos e as tentativas | protocolo do PostgreSQL, rede `storage` | a mesma do backend, vinda do ambiente do contêiner |
 | `evolution` → `postgres` | persistência | protocolo do PostgreSQL, rede `data` | usuário e senha |
-| `backend` → `appdb` | preparar a estrutura, importar o registro antigo, gravar e consultar avisos, conferir disponibilidade | protocolo do PostgreSQL (TCP 5432), rede `storage` interna, sem TLS | usuário `app_backend` e senha `APP_DB_PASSWORD` (SCRAM-SHA-256) |
+| `backend` → `appdb` | preparar a estrutura, importar o registro antigo, gravar e consultar avisos, contas, acessos e tentativas, conferir disponibilidade | protocolo do PostgreSQL (TCP 5432), rede `storage` interna, sem TLS | usuário `app_backend` e senha `APP_DB_PASSWORD` (SCRAM-SHA-256) |
 | `evolution` → WhatsApp (externo) | manter a sessão e receber avisos | TLS/WebSocket | credenciais da sessão |
 | `evolution` → `web.whatsapp.com` e GitHub (externo) | descobrir a versão do protocolo, sem dados de mensagem | HTTPS | nenhuma |
 
@@ -60,7 +62,23 @@ A única comunicação externa que envolve mensagens é a ligação entre a `evo
   `/api/`, nos dois modos.
 - Qualquer parte para telemetria, relatório de erros, IA ou outro serviço externo.
 
+O comando do administrador não chama o backend em execução nem abre porta, e não existe rota HTTP
+para criar ou recuperar o administrador.
+
 O backend não habilita CORS: o navegador fala sempre com a mesma origem da interface.
+
+## Quem chama o quê
+
+| Rota do backend | Quem |
+|---|---|
+| `GET /api/health`, `POST /api/session` | qualquer um, sem login |
+| `GET /health/ready` | sem login, somente a verificação de saúde, dentro da rede |
+| `POST /webhooks/evolution` | somente a `evolution`, com o segredo do aviso |
+| `GET` e `DELETE /api/session`, `PUT /api/session/password` | qualquer conta autenticada, inclusive com senha provisória |
+| `/api/whatsapp/session`, `/api/whatsapp/session/pairing`, `/api/whatsapp/notices`, `/api/accounts` e o que houver abaixo dela | somente o administrador, com senha definitiva |
+
+O backend nega por padrão: rota sem declaração exige o administrador. A sessão de WhatsApp e os
+avisos pertencem a ele; as contas comuns ainda não têm WhatsApp.
 
 ## Isolamento dos armazenamentos
 
@@ -112,16 +130,21 @@ Uma parte está **saudável** quando `pnpm env:ps` a mostra como `healthy`:
 
 **Ambiente saudável** são as cinco partes `healthy`.
 
-Com o armazenamento fora depois de preparado, o backend continua saudável e respondendo: estado,
-acesso de operador, sessão e pareamento funcionam; a consulta de avisos e o recebimento de aviso
-respondem `503` em até 4 s, e nada é guardado para gravar depois. Voltando o armazenamento, a
-recuperação é automática em até 30 s. Um backend que reinicia sem armazenamento responde do mesmo
-modo, mas só fica saudável depois de prepará-lo.
+Com o armazenamento fora depois de preparado, o backend continua saudável e respondendo o estado,
+mas sem armazenamento não há como autorizar: login, acesso em uso, sessão, pareamento, avisos
+(consulta e recebimento) e gestão de contas respondem `503` em até 4 s, nada é guardado para gravar
+depois e os comandos `admin:*` falham sem efeito. Voltando o armazenamento, a recuperação é
+automática em até 30 s, e os acessos que não venceram continuam valendo. Um backend que reinicia sem
+armazenamento responde do mesmo modo, mas só fica saudável depois de prepará-lo.
+
+A saúde não depende de haver administrador: um ambiente sem ele fica saudável e continua contando
+avisos.
 
 **Disponibilidade** é o que a página mostra, a partir de `/api/health`: o backend está disponível se
 responde em até 5 s; a integração aparece como disponível, não autenticada (chave recusada) ou
 indisponível; o armazenamento, como disponível ou indisponível; sem resposta do backend, as duas
-últimas aparecem como desconhecidas. Ter um número pareado não faz parte da saúde nem da
+últimas aparecem como desconhecidas. A mesma consulta diz se há administrador (`present`, `missing`
+ou, sem armazenamento, `unknown`); a página avisa quando falta criá-lo. Ter um número pareado não faz parte da saúde nem da
 disponibilidade.
 
 ## Ordem de construção e inicialização
@@ -161,9 +184,12 @@ contexto na raiz do repositório e não recebem segredos no build.
 |---|---|
 | `postgres_data` | nome e token da instância; número, identificador, nome de perfil e URL da foto do próprio número pareado; estado e motivo de desconexão; credenciais da sessão; opções e o endereço e segredo do aviso |
 | `evolution_instances` | chaves do protocolo, cujos nomes e conteúdo **incluem identificadores (números) de contatos**; indispensáveis à sessão, não cifrados, somente nesta máquina |
-| `appdb_data` | somente o registro de avisos (tipo do conjunto fechado, horário e quantidade) e as versões da estrutura |
+| `appdb_data` | o registro de avisos (tipo do conjunto fechado, horário e quantidade); contas (nome de acesso, senha somente como `scrypt` com sal, papel, estado, criação); acessos em vigor (somente o hash do token, até 8 horas); controle de tentativas (chave não legível derivada do nome, instantes, até 15 minutos); versões da estrutura |
 | `backend_data` | o `notices.json` anterior à atualização, preservado e somente para leitura (vazio em ambiente novo) |
-| memória do `backend` | acessos de operador, por no máximo 8 horas |
+
+Acesso encerrado é apagado na hora. O backend apaga a cada 60 s os acessos expirados e os controles
+de tentativas sem efeito: em até 24 horas, e em até 5 minutos depois de uma parada ou da volta do
+armazenamento. Nada de autenticação fica na memória do backend.
 
 Mensagens, mídias, contatos, conversas, etiquetas e histórico não são gravados em banco algum
 (`pnpm check:retention`, que no armazenamento da aplicação reprova qualquer dado além do declarado).
@@ -186,8 +212,9 @@ scripts do `appdb` escrevem somente mensagens constantes.
 ## Reservado a histórias futuras
 
 Estão decididas a organização por área funcional, as dependências permitidas, os idiomas, o tema, os
-componentes visuais e o acesso ao armazenamento ([organização](./organization.md)).
+componentes visuais, o acesso ao armazenamento ([organização](./organization.md)) e a autenticação por
+conta.
 
-Não estão decididos: navegação entre páginas e gerência de estado na web; autenticação de usuários,
-contas e isolamento entre elas; ORM ou outra camada de acesso a dados, caso o modelo cresça;
+Não estão decididos: navegação entre páginas e gerência de estado na web; WhatsApp por conta (hoje há
+um número, do administrador); ORM ou outra camada de acesso a dados, caso o modelo cresça;
 validação e logger no backend; integração contínua remota; produção.

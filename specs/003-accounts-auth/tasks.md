@@ -121,7 +121,7 @@ e redefinida, tudo pela API.
 - [ ] T049 [US3] `scenarios/atualizacao.mjs` (origem 001) com `operatorLogin` no ambiente antigo e administrador depois da atualização
 - [ ] T050 [US3] Novo `scenarios/atualizacao-002.mjs` (origem `c8ed978`) registrado em `infra/verify/environment.mjs`: avisos e instância sintética, `.env` ainda com `OPERATOR_SECRET`, `env:up` sem editar, avisos antes do administrador, criar, mesmas contagens (mais as novas) e mesma instância, volumes preservados, segredo antigo sem acesso (SC-003, FR-022)
 - [X] T051 [P] [US1] `README.md`: quatro segredos, criar e recuperar o administrador, contas, atualizar a partir da 002, comandos; casos em `infra/test/docs.test.mjs` (comandos `admin:*` e a seção de atualização), teste antes (FR-024, SC-001)
-- [ ] T052 [P] [US2] `docs/architecture.md` (comunicações do plan, quem chama o quê, dados e retenção, saúde sem armazenamento), `docs/organization.md` (área `accounts`, guarda e negação por padrão), `docs/glossary.md`; revisar `.env.example` (FR-024)
+- [X] T052 [P] [US2] `docs/architecture.md` (comunicações do plan, quem chama o quê, dados e retenção, saúde sem armazenamento), `docs/organization.md` (área `accounts`, guarda e negação por padrão), `docs/glossary.md`; revisar `.env.example` (FR-024)
 - [ ] T053 [P] [US2] `docs/whatsapp-pairing.md`: roteiro com login do administrador e o que fica retido (FR-024)
 - [ ] T054 [US3] Busca por `operador`/`OPERATOR`/`operator` fora de `specs/`: só restam a instância `operator` da Evolution, a atualização e os cenários antigos. Verificar: `git grep -in "operator\|operador" -- . ':!specs'` revisado
 - [ ] T055 [US3] `pnpm verify:real` inteiro com código 0

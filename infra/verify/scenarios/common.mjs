@@ -1,5 +1,7 @@
 // Passos comuns aos cenários. Todo acesso é ao projeto do cenário; nenhum valor de segredo vai para
 // a linha de comando nem para a saída.
+import { mkdirSync } from 'node:fs';
+import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 
 export { sleep };
@@ -352,5 +354,93 @@ export async function expectEnvironments(context) {
         `${service}: presença de ${item} diferente do esperado`,
       );
     }
+  }
+}
+
+const CREATE_INSTANCE = `
+const response = await fetch('http://evolution:8080/instance/create', {
+  method: 'POST',
+  headers: { apikey: process.env.EVOLUTION_API_KEY, 'content-type': 'application/json' },
+  body: JSON.stringify({ instanceName: 'operator', integration: 'WHATSAPP-BAILEYS', qrcode: false }),
+  signal: AbortSignal.timeout(30000),
+});
+process.exit(response.ok ? 0 : 1);
+`;
+
+const MARKER = '/evolution/instances/marcador-sintetico';
+
+/**
+ * Sobe o código real de uma entrega anterior no projeto do cenário. Devolve o commit já extraído em
+ * uma pasta própria.
+ */
+export async function previousEnvironment(context, commit) {
+  const archive = join(context.folder, 'anterior.tar');
+  const folder = join(context.folder, 'anterior');
+  mkdirSync(folder);
+  const archived = await context.exec('git', ['archive', `--output=${archive}`, commit]);
+  expect(archived.code === 0, `git archive de ${commit} falhou`);
+  const extracted = await context.exec('tar', ['-xf', archive, '-C', folder]);
+  expect(extracted.code === 0, 'extração do código anterior falhou');
+  const old = ['--project-directory', folder, '-f', join(folder, 'compose.yaml')];
+  await compose(context, ...old, 'up', '--build', '--detach', '--wait');
+  context.log(`ambiente de ${commit} saudável`);
+  // A reconstrução com o código atual tira o nome destas imagens; a limpeza as remove.
+  await context.trackImages();
+}
+
+const integration = (context, sql) =>
+  query(context, sql, { service: 'postgres', user: 'evolution', database: 'evolution' });
+
+/** Instância `operator` sintética, sem conectar, e uma marca no volume da integração. */
+export async function syntheticInstance(context) {
+  const created = await context.compose([
+    ...['exec', '-T', 'backend', 'node', '--input-type=module', '-e', CREATE_INSTANCE],
+  ]);
+  if (created.code !== 0) {
+    // Sem rede, a Evolution pode não criar a instância: a linha sintética entra por SQL.
+    await integration(
+      context,
+      `INSERT INTO "Instance" (id, name, "connectionStatus", "updatedAt")
+       VALUES ('instancia-sintetica', 'operator', 'close', now())`,
+    );
+    context.log('instância sintética inserida por SQL');
+  } else {
+    context.log('instância sintética criada pela Evolution, sem conectar');
+  }
+  await compose(context, 'exec', '-T', 'evolution', 'sh', '-c', `echo sintetico > ${MARKER}`);
+}
+
+/** O que pertence à integração e não pode mudar. */
+export async function integrationState(context) {
+  const state = {
+    instance: await integration(context, 'SELECT id, name FROM "Instance" ORDER BY name'),
+    superuser: await integration(context, "SELECT rolsuper FROM pg_roles WHERE rolname = 'evolution'"),
+    marker: await compose(context, 'exec', '-T', 'evolution', 'cat', MARKER),
+  };
+  expect(state.instance.includes('operator'), 'sem instância sintética');
+  expectEqual(state.superuser, 't', 'superusuário da integração');
+  return state;
+}
+
+export async function expectSessionReadable(context, cookie) {
+  const session = await api(context, 'GET', '/api/whatsapp/session', { cookie });
+  expect(
+    session.status === 200 && session.body.state !== 'integration_unavailable',
+    `a sessão da integração não é consultável: ${session.status}`,
+  );
+}
+
+/** O segredo de operador que sobra no `.env` não abre nada, nem chega a alguma parte. */
+export async function expectOperatorGone(context, oldCookie) {
+  const secret = context.secrets.OPERATOR_SECRET;
+  const entry = await api(context, 'POST', '/api/operator/session', { body: { secret } });
+  expect(entry.status === 404, `a entrada de operador responde ${entry.status}`);
+  const asPassword = await signIn(context, { name: context.administrator.name, password: secret });
+  expect(asPassword.status === 401, `o segredo antigo vale como senha: ${asPassword.status}`);
+  const kept = await api(context, 'GET', '/api/whatsapp/notices', { cookie: oldCookie });
+  expect(kept.status === 401, `o acesso de operador antigo continua valendo: ${kept.status}`);
+  for (const service of SERVICES) {
+    const environment = await compose(context, 'exec', '-T', service, 'env');
+    expect(!environment.includes(secret), `${service} ainda recebe o segredo antigo`);
   }
 }

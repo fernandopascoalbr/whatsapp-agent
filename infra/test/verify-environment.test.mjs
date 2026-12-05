@@ -54,7 +54,14 @@ function harness({ run = async () => {}, free = MIN_FREE_BYTES * 2, answers } = 
 
 describe('seleção de cenários', () => {
   it('os cenários do contrato', () => {
-    assert.deepEqual(SCENARIOS, ['atualizacao', 'novo', 'indisponibilidade', 'prazo', 'credencial']);
+    assert.deepEqual(SCENARIOS, [
+      'atualizacao',
+      'atualizacao-002',
+      'novo',
+      'indisponibilidade',
+      'prazo',
+      'credencial',
+    ]);
   });
 
   it('sem argumentos roda todos; com argumentos, só os pedidos', () => {

@@ -5,6 +5,8 @@ PostgreSQL, em um ambiente local com docker-compose.
 
 - [Desenho macro](docs/architecture.md): partes, comunicações permitidas e proibidas, portas, saúde,
   modos e retenção.
+- [Organização da aplicação](docs/organization.md): onde fica cada coisa, o que pode depender de quê
+  e como acrescentar tela, operação, mensagem, cor e dado.
 - [Glossário](docs/glossary.md): termos em inglês e espanhol usados na interface.
 - [Pareamento e desconexão](docs/whatsapp-pairing.md): **leia antes de parear um número.** Mensagens
   reais passam por este ambiente.

@@ -23,7 +23,7 @@ export function NoticesPanel({ alerts }: { alerts: Alerts }) {
 
   return (
     <>
-      <h3>{t('notices.heading')}</h3>
+      <h3 className="text-base font-semibold">{t('notices.heading')}</h3>
       {notices && <NoticesTable notices={notices} />}
     </>
   );

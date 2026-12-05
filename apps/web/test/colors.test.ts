@@ -104,7 +104,8 @@ export function findColors(file: string, source: string): string[] {
     }
   }
   if (file === EXCEPTION.file && hexes.length === 1 && hexes[0] === EXCEPTION.color) {
-    if (/(\/\/|\/\*).*exceção/i.test(source)) {
+    // A ocorrência precisa vir comentada como exceção, em comentário de linha ou de bloco.
+    if (/\/\/.*exceção|\/\*(?:(?!\*\/)[\s\S])*exceção/i.test(source)) {
       return [...found].filter((item) => !item.endsWith(`cor ${EXCEPTION.color}`));
     }
   }

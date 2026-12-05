@@ -3,7 +3,9 @@ import type { Alerts } from '../../shared/alerts';
 import { RequestError } from '../../shared/api';
 import { type MessageKey, useI18n } from '../../shared/i18n';
 import { usePolling } from '../../shared/polling';
+import { Alert, Badge, type BadgeVariant, Button } from '../../shared/ui';
 import { disconnectSession, fetchSession, requestPairing, type SessionState } from './api';
+import { QrCode } from './QrCode';
 
 const STATES: Record<SessionState, MessageKey> = {
   connected: 'session.state.connected',
@@ -11,6 +13,14 @@ const STATES: Record<SessionState, MessageKey> = {
   disconnected: 'session.state.disconnected',
   integration_unavailable: 'session.state.integrationUnavailable',
   unknown: 'state.unknown',
+};
+
+const TONES: Record<SessionState, BadgeVariant> = {
+  connected: 'success',
+  connecting: 'warning',
+  disconnected: 'muted',
+  integration_unavailable: 'destructive',
+  unknown: 'muted',
 };
 
 interface Props {
@@ -111,20 +121,28 @@ export function SessionPanel({ alerts, onLogout }: Props) {
   return (
     <>
       <p data-testid="session-state">
-        {t('session.status', { state: t(state ? STATES[state] : 'state.checking') })}
+        <Badge variant={state ? TONES[state] : 'muted'}>
+          {t('session.status', { state: t(state ? STATES[state] : 'state.checking') })}
+        </Badge>
       </p>
-      <button type="button" onClick={pair} disabled={busy || state === 'connected'}>
-        {t('session.pair')}
-      </button>
-      <button type="button" onClick={disconnect} disabled={busy}>
-        {t('session.disconnect')}
-      </button>
-      <button type="button" onClick={leave} disabled={busy}>
-        {t('operator.signOut')}
-      </button>
-      {alerts.current && <p role="alert">{t(alerts.current)}</p>}
-      {hint && <p role="status">{t('session.noQr')}</p>}
-      {qrCode && <img src={qrCode} alt={t('session.qrAlt')} width={264} height={264} />}
+      <div className="flex flex-wrap gap-2">
+        <Button onClick={pair} disabled={busy || state === 'connected'}>
+          {t('session.pair')}
+        </Button>
+        <Button variant="secondary" onClick={disconnect} disabled={busy}>
+          {t('session.disconnect')}
+        </Button>
+        <Button variant="secondary" onClick={leave} disabled={busy}>
+          {t('operator.signOut')}
+        </Button>
+      </div>
+      {alerts.current && (
+        <Alert role="alert" variant="destructive">
+          {t(alerts.current)}
+        </Alert>
+      )}
+      {hint && <Alert role="status">{t('session.noQr')}</Alert>}
+      {qrCode && <QrCode src={qrCode} alt={t('session.qrAlt')} />}
     </>
   );
 }

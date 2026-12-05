@@ -3,6 +3,7 @@ import { Login, logout, useAccess } from '../features/operator';
 import { SessionPanel } from '../features/session';
 import { useAlerts } from '../shared/alerts';
 import { useI18n } from '../shared/i18n';
+import { Card, CardTitle } from '../shared/ui';
 
 /** O que o operador vê com acesso: as áreas são ligadas aqui, por propriedades. */
 function Dashboard({ onLeave }: { onLeave: () => void }) {
@@ -20,10 +21,10 @@ export function OperatorPanel() {
   const { access, enter, leave } = useAccess();
 
   return (
-    <section aria-label={t('operator.region')}>
-      <h2>{t('operator.heading')}</h2>
+    <Card aria-label={t('operator.region')}>
+      <CardTitle>{t('operator.heading')}</CardTitle>
       {access === 'anonymous' && <Login onEnter={enter} />}
       {access === 'authenticated' && <Dashboard onLeave={leave} />}
-    </section>
+    </Card>
   );
 }

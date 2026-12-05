@@ -1,5 +1,6 @@
 import { type FormEvent, useState } from 'react';
 import { type MessageKey, useI18n } from '../../shared/i18n';
+import { Alert, Button, Input, Label } from '../../shared/ui';
 import { login } from './api';
 
 export function Login({ onEnter }: { onEnter: () => void }) {
@@ -18,18 +19,22 @@ export function Login({ onEnter }: { onEnter: () => void }) {
 
   return (
     // Campo sem `name`: o segredo nunca vai para a URL, nem se o envio escapar do script.
-    <form method="post" onSubmit={submit}>
-      <label>
+    <form method="post" onSubmit={submit} className="flex flex-col items-start gap-3">
+      <Label className="w-full">
         {t('operator.secret')}
-        <input
+        <Input
           type="password"
           autoComplete="off"
           value={secret}
           onChange={(event) => setSecret(event.target.value)}
         />
-      </label>
-      <button type="submit">{t('operator.signIn')}</button>
-      {error && <p role="alert">{t(error)}</p>}
+      </Label>
+      <Button type="submit">{t('operator.signIn')}</Button>
+      {error && (
+        <Alert role="alert" variant="destructive" className="w-full">
+          {t(error)}
+        </Alert>
+      )}
     </form>
   );
 }

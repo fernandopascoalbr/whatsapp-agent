@@ -1,0 +1,30 @@
+/*
+ * Todas as cores da interface, por papel (FR-012). Este é o único lugar onde uma cor é escrita:
+ * mudar um valor aqui e reconstruir basta. Texto sobre fundo precisa de contraste 4,5 para 1
+ * (test/contrast.test.ts). A paleta padrão do Tailwind fica desligada.
+ */
+@theme {
+  --color-*: initial;
+
+  --color-background: #f1f5f9;
+  --color-foreground: #0f172a;
+  --color-card: #ffffff;
+  --color-card-foreground: #0f172a;
+  --color-muted: #e2e8f0;
+  --color-muted-foreground: #475569;
+  --color-primary: #0f766e;
+  --color-primary-foreground: #ffffff;
+  --color-secondary: #e2e8f0;
+  --color-secondary-foreground: #0f172a;
+  --color-destructive: #b91c1c;
+  --color-destructive-foreground: #ffffff;
+  --color-success: #166534;
+  --color-success-foreground: #ffffff;
+  --color-warning: #fef3c7;
+  --color-warning-foreground: #78350f;
+
+  /* Não carregam texto. */
+  --color-border: #cbd5e1;
+  --color-input: #64748b;
+  --color-ring: #0f766e;
+}

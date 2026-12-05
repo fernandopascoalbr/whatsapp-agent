@@ -26,11 +26,44 @@ const INVENTORY = [
   'column|public.notice.last_received_at|timestamp(3) with time zone',
   'column|public.schema_migration.version|integer',
   'column|public.schema_migration.name|text',
+  'relation|public.account|r',
+  'relation|public.account_pkey|i',
+  'relation|public.account_name_key|i',
+  'relation|public.account_single_administrator|i',
+  'relation|public.access|r',
+  'relation|public.access_pkey|i',
+  'relation|public.access_account_id_idx|i',
+  'relation|public.login_attempt|r',
+  'relation|public.login_attempt_pkey|i',
+  'column|public.account.id|uuid',
+  'column|public.account.name|text',
+  'column|public.account.password_hash|text',
+  'column|public.account.role|text',
+  'column|public.account.active|boolean',
+  'column|public.account.must_change_password|boolean',
+  'column|public.account.created_at|timestamp(3) with time zone',
+  'column|public.access.token_hash|bytea',
+  'column|public.access.account_id|uuid',
+  'column|public.access.created_at|timestamp(3) with time zone',
+  'column|public.access.expires_at|timestamp(3) with time zone',
+  'column|public.login_attempt.name_key|bytea',
+  'column|public.login_attempt.failed_at|timestamp(3) with time zone[]',
+  'column|public.login_attempt.pending_at|timestamp(3) with time zone[]',
+  'column|public.login_attempt.locked_until|timestamp(3) with time zone',
+  'column|public.login_attempt.expires_at|timestamp(3) with time zone',
   'largeobjects|0',
 ];
 const ROWS = {
   'public.notice': 2,
-  'public.schema_migration': 2,
+  'public.schema_migration': 3,
+  'public.account': 4,
+  'public.access': 5,
+  'public.login_attempt': 6,
+  'invalid|public.account.name': 0,
+  'invalid|public.account.password_hash': 0,
+  'invalid|public.account.role': 0,
+  'invalid|public.access.expires_at': 0,
+  'invalid|public.login_attempt.expires_at': 0,
   'invalid|public.notice.type': 0,
   'invalid|public.notice.count': 0,
   'invalid|public.schema_migration': 0,
@@ -143,7 +176,10 @@ describe('check:retention no armazenamento da aplicação', () => {
     const { code, text } = await run();
     assert.equal(code, 0, text);
     assert.match(text, /appdb: app\.public\.notice: 2 linha/);
-    assert.match(text, /appdb: app\.public\.schema_migration: 2 linha/);
+    assert.match(text, /appdb: app\.public\.schema_migration: 3 linha/);
+    assert.match(text, /appdb: app\.public\.account: 4 linha/);
+    assert.match(text, /appdb: app\.public\.access: 5 linha/);
+    assert.match(text, /appdb: app\.public\.login_attempt: 6 linha/);
   });
 
   const extra = (line) => ({ inventory: [...INVENTORY, line] });
@@ -171,6 +207,14 @@ describe('check:retention no armazenamento da aplicação', () => {
     ['tipo de aviso fora do conjunto', rows({ 'invalid|public.notice.type': 1 }), /app\.public\.notice\.type: 1/],
     ['contagem negativa', rows({ 'invalid|public.notice.count': 2 }), /app\.public\.notice\.count: 2/],
     ['versão não declarada', rows({ 'invalid|public.schema_migration': 1 }), /app\.public\.schema_migration: 1/],
+    ['nome de conta fora da regra', rows({ 'invalid|public.account.name': 1 }), /app\.public\.account\.name: 1/],
+    ['senha fora do formato de hash', rows({ 'invalid|public.account.password_hash': 2 }), /app\.public\.account\.password_hash: 2/],
+    ['papel não declarado', rows({ 'invalid|public.account.role': 1 }), /app\.public\.account\.role: 1/],
+    ['acesso vencido há mais de 24 h', rows({ 'invalid|public.access.expires_at': 3 }), /app\.public\.access\.expires_at: 3 .*24 h/],
+    ['controle de tentativas vencido há mais de 24 h', rows({ 'invalid|public.login_attempt.expires_at': 1 }), /app\.public\.login_attempt\.expires_at: 1 .*24 h/],
+    ['tabela de contas ausente', without('relation|public.account|r'), /app\.public\.account/],
+    ['índice do administrador único ausente', without('relation|public.account_single_administrator|i'), /app\.public\.account_single_administrator/],
+    ['coluna a mais na conta', extra('column|public.account.email|text'), /app\.public\.account\.email/],
     ['contagem ausente', { rows: { 'public.notice': 0 } }, /sem contagem/],
     ['linha de inventário irreconhecível', extra('outra coisa'), /inventário/],
   ]) {
@@ -194,6 +238,28 @@ describe('check:retention no armazenamento da aplicação', () => {
     const values = queries.find((query) => query.includes('FROM public.notice'));
     for (const select of values.split(/UNION ALL/i)) assert.match(select, /count\(\*\)/i);
     assert.doesNotMatch(values, /SELECT\s+\*/i);
+  });
+
+  it('consulta o formato das contas e o vencimento há mais de 24 h', async () => {
+    const queries = [];
+    const base = environment();
+    await runCheckRetention({
+      exec: async (args) => {
+        if (args.includes('appdb')) queries.push(args.at(-1));
+        return base(args);
+      },
+      log: () => {},
+    });
+    const values = queries.find((query) => query.includes('FROM public.account'));
+    assert.ok(values.includes("name !~ '^[A-Za-z0-9._-]{3,32}$'"));
+    assert.match(values, /password_hash !~ '\^scrypt/);
+    assert.match(values, /role NOT IN \('administrator', 'common'\)/);
+    for (const table of ['access', 'login_attempt']) {
+      assert.ok(
+        values.includes(`FROM public.${table}\n    WHERE expires_at < now() - interval '24 hours'`),
+        table,
+      );
+    }
   });
 
   it('declara as mesmas etapas que o backend aplica', () => {

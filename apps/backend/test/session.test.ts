@@ -141,8 +141,8 @@ describe('sessão de WhatsApp pela API', () => {
   });
 
   async function call(method: 'get' | 'post' | 'delete', path = '') {
-    const response = await request(app.getHttpServer())
-      [method](`/api/whatsapp/session${path}`)
+    const agent = request(app.getHttpServer());
+    const response = await agent[method](`/api/whatsapp/session${path}`)
       .set('cookie', cookie)
       .set('x-requested-with', 'whatsapp-agent');
     expect(response.headers['cache-control']).toBe('no-store');

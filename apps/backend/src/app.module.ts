@@ -8,13 +8,20 @@ import { OperatorController } from './operator.controller.js';
 import { OperatorGuard } from './operator.guard.js';
 import { Operator } from './operator.js';
 import { WebhookController } from './webhook.controller.js';
+import { WhatsappController } from './whatsapp.controller.js';
 
 @Module({})
 export class AppModule {
   static forRoot(config: Config): DynamicModule {
     return {
       module: AppModule,
-      controllers: [HealthController, OperatorController, NoticesController, WebhookController],
+      controllers: [
+        HealthController,
+        OperatorController,
+        WhatsappController,
+        NoticesController,
+        WebhookController,
+      ],
       providers: [
         { provide: CONFIG, useValue: config },
         { provide: NoticesStore, useValue: new NoticesStore(config.dataDir) },

@@ -65,8 +65,8 @@ configuração têm "Verificar:" com resultado esperado.
 
 - [X] T027 [US2] Escrever `apps/backend/test/fake-evolution.ts` (servidor HTTP falso reutilizável, rotas de `contracts/evolution.md`) e `apps/backend/test/api-health.test.ts`: `GET /api/health` sem autenticação retorna exatamente `backend` e `whatsappIntegration`; 2xx → `available`; 401/403 → `unauthenticated`; recusa, timeout de 3 s ou 500 → `unavailable`; recupera sem reiniciar; chave e URL interna ausentes de resposta e saída
 - [X] T028 [US2] Implementar `apps/backend/src/evolution-client.ts` (verificação de disponibilidade com `fetch` e `AbortSignal.timeout`, corpo descartado) e a rota `GET /api/health` em `apps/backend/src/health.controller.ts`, com `Cache-Control: no-store`
-- [ ] T029 [US2] Escrever `apps/web/test/status.test.tsx`: mostra os dois estados; integração indisponível e não autenticada; fetch falho, timeout de 5 s, status não 200 ou corpo inválido → "backend indisponível" e integração "desconhecida"; atualiza a cada 10 s; todas as chamadas usam caminhos relativos `/api/`
-- [ ] T030 [US2] Implementar `apps/web/src/api.ts` e `apps/web/src/StatusPanel.tsx`, usados em `apps/web/src/App.tsx`, até T029 passar
+- [X] T029 [US2] Escrever `apps/web/test/status.test.tsx`: mostra os dois estados; integração indisponível e não autenticada; fetch falho, timeout de 5 s, status não 200 ou corpo inválido → "backend indisponível" e integração "desconhecida"; atualiza a cada 10 s; todas as chamadas usam caminhos relativos `/api/`
+- [X] T030 [US2] Implementar `apps/web/src/api.ts` e `apps/web/src/StatusPanel.tsx`, usados em `apps/web/src/App.tsx`, até T029 passar
 - [ ] T031 [US2] Executar quickstart seção 2 (parar e voltar `evolution` e `backend`; credencial errada só no `backend`) e confirmar que chave não aparece em página, resposta ou logs
 
 ## Phase 5: US3 - Parear um número real e comprovar avisos (P2)

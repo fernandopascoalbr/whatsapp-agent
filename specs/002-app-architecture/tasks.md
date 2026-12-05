@@ -25,8 +25,8 @@ description: "Tarefas da feature 002-app-architecture"
 
 ## Phase 1: Setup
 
-- [ ] T001 Preparar o worktree: conferir `df -h /`, `pnpm install --frozen-lockfile` e `pnpm verify` como linha de base; criar `.env` local (não versionado) a partir de `.env.example` com valores sintéticos. Verificar: `pnpm verify` e `git status --short` sem `.env`
-- [ ] T002 Adicionar as dependências exatas do plan em `apps/web/package.json` (`tailwindcss` 4.3.5, `@tailwindcss/vite` 4.3.5, `class-variance-authority` 0.7.1, `clsx` 2.1.1, `tailwind-merge` 3.7.1; dev `@playwright/test` 1.63.0) e `apps/backend/package.json` (`pg` 8.23.1; dev `@types/pg` 8.23.1), atualizando `pnpm-lock.yaml` (e `pnpm-workspace.yaml` somente se o pnpm exigir `allowBuilds`). Verificar: `pnpm install --frozen-lockfile && pnpm verify`
+- [X] T001 Preparar o worktree: conferir `df -h /`, `pnpm install --frozen-lockfile` e `pnpm verify` como linha de base; criar `.env` local (não versionado) a partir de `.env.example` com valores sintéticos. Verificar: `pnpm verify` e `git status --short` sem `.env`
+- [X] T002 Adicionar as dependências exatas do plan em `apps/web/package.json` (`tailwindcss` 4.3.5, `@tailwindcss/vite` 4.3.5, `class-variance-authority` 0.7.1, `clsx` 2.1.1, `tailwind-merge` 3.7.1; dev `@playwright/test` 1.63.0) e `apps/backend/package.json` (`pg` 8.23.1; dev `@types/pg` 8.23.1), atualizando `pnpm-lock.yaml` (e `pnpm-workspace.yaml` somente se o pnpm exigir `allowBuilds`). Verificar: `pnpm install --frozen-lockfile && pnpm verify`
 
 ## Phase 2: Foundational (organização do código existente, sem mudar comportamento)
 

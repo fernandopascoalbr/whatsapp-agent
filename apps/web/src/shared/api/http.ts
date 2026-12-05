@@ -6,8 +6,12 @@ const TIMEOUT_MS = 5000;
 /** Parear e desconectar dependem da integração e podem demorar. */
 export const SLOW_TIMEOUT_MS = 30_000;
 
-/** O acesso de operador acabou ou nunca existiu: a interface volta ao login. */
-export class UnauthorizedError extends Error {}
+/** O acesso da conta acabou ou nunca existiu (`401`): a interface volta ao login. */
+export class UnauthorizedError extends Error {
+  constructor(readonly code?: string) {
+    super('sem acesso');
+  }
+}
 
 /** Recusa do backend: o status e o código estável do corpo, quando houver (contracts/http-api.md). */
 export class RequestError extends Error {
@@ -54,16 +58,19 @@ export async function send(path: string, method = 'GET', body?: object, timeoutM
   }
 }
 
-/** Chamada protegida: `401` vira `UnauthorizedError`. */
-export async function authorized(
-  path: string,
-  method = 'GET',
-  timeoutMs = TIMEOUT_MS,
-): Promise<unknown> {
-  const response = await send(path, method, undefined, timeoutMs);
-  if (response.status === 401) throw new UnauthorizedError();
-  if (response.status !== 200 && response.status !== 204) {
-    throw new RequestError(response.status, response.code);
-  }
+interface Options {
+  method?: string;
+  body?: object;
+  timeoutMs?: number;
+}
+
+/**
+ * Chamada protegida: `401` vira `UnauthorizedError`; as demais recusas, inclusive o `503` sem
+ * armazenamento, viram `RequestError` e não encerram o acesso.
+ */
+export async function authorized(path: string, options: Options = {}): Promise<unknown> {
+  const response = await send(path, options.method, options.body, options.timeoutMs);
+  if (response.status === 401) throw new UnauthorizedError(response.code);
+  if (response.status >= 300) throw new RequestError(response.status, response.code);
   return response.body;
 }

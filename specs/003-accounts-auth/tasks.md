@@ -88,10 +88,10 @@ e redefinida, tudo pela API.
 
 **Teste independente**: com `/api/` simulado, cada estado do plan "Interface web".
 
-- [ ] T033 [US1] Reescrever `apps/web/test/fake-backend.ts` conforme o contrato e criar `apps/web/test/access.test.tsx` (substitui `operator.test.tsx`, preservando os casos de sessão, pareamento, QR e alertas): login, `INVALID_CREDENTIALS`, `TRY_LATER`, `503`, aviso de administrador ausente e desconhecido, expiração/`401`, senha provisória, conta comum sem WhatsApp nem gestão e sem pedidos a essas rotas, duas contas em sequência (US2.8), nada em `localStorage`/`console`
-- [ ] T034 [US1] Ajustar `apps/web/src/shared/api/` (corpo em chamadas protegidas; `503` distinto de `401`) e `shared/alerts/` (mensagens dos códigos novos). Teste: T033
-- [ ] T035 [US1] `apps/web/src/features/accounts/{api.ts,useAccess.ts,SignIn.tsx,index.ts}`: login, consulta a cada 10 s, repetição quando indisponível. Teste: T033
-- [ ] T036 [US5] `features/accounts/ChangePassword.tsx` (atual, nova, confirmação conferida na tela; motivos do contrato; `ACCESS_ENDED` volta ao login com a mensagem). Teste: T033
+- [X] T033 [US1] Reescrever `apps/web/test/fake-backend.ts` conforme o contrato e criar `apps/web/test/access.test.tsx` (substitui `operator.test.tsx`, preservando os casos de sessão, pareamento, QR e alertas): login, `INVALID_CREDENTIALS`, `TRY_LATER`, `503`, aviso de administrador ausente e desconhecido, expiração/`401`, senha provisória, conta comum sem WhatsApp nem gestão e sem pedidos a essas rotas, duas contas em sequência (US2.8), nada em `localStorage`/`console`
+- [X] T034 [US1] Ajustar `apps/web/src/shared/api/` (corpo em chamadas protegidas; `503` distinto de `401`) e `shared/alerts/` (mensagens dos códigos novos). Teste: T033
+- [X] T035 [US1] `apps/web/src/features/accounts/{api.ts,useAccess.ts,SignIn.tsx,index.ts}`: login, consulta a cada 10 s, repetição quando indisponível. Teste: T033
+- [X] T036 [US5] `features/accounts/ChangePassword.tsx` (atual, nova, confirmação conferida na tela; motivos do contrato; `ACCESS_ENDED` volta ao login com a mensagem). Teste: T033
 - [ ] T037 [US2] `apps/web/src/app/{App.tsx,Workspace.tsx}` (substitui `OperatorPanel.tsx`): composição por estado e papel, `key` pelo nome, nome de acesso e sair; `features/session/SessionPanel.tsx` perde o sair; apagar `features/operator/`. Teste: T033
 - [ ] T038 [US1] `features/status/StatusPanel.tsx` repassa `administrator` à moldura, que mostra o aviso com `pnpm admin:create` só em `missing`; ajustar `features/status/api.ts` e `test/status.test.tsx` (US1.1)
 - [ ] T039 [US1] Catálogos `shared/i18n/messages/{en,es}.ts` (remover chaves do operador, inclusive em `page.title`) e `docs/glossary.md`; ajustar `test/{language,locale,pseudo-locale,literals,catalog,app}.test.ts*` (FR-023)

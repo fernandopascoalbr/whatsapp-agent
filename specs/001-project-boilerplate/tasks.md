@@ -129,3 +129,11 @@ configuração têm "Verificar:" com resultado esperado.
 
 MVP: Phases 1 a 3 (ambiente saudável com filtro de log e uma porta). Depois US2, US3, US4, US5, cada
 uma verificada pelo seu teste independente antes de seguir.
+
+## Phase 9: Convergence
+
+Revisão do Tech Lead, ciclo 1 (2026-12-05). Escrever o teste antes e vê-lo falhar. Depois das duas
+tarefas, repetir `pnpm run pipeline`, `pnpm check:env`, `pnpm check:secrets` e `git status` limpo.
+
+- [ ] T058 [US3] Corrigir em `apps/web/src/OperatorPanel.tsx` o alerta que fica preso na tela, per US3/AC5 e contracts/http-api "Interface" (partial, MEDIUM). Reproduzido: (a) o número conecta entre duas consultas de estado, a renovação automática do QR recebe `409` e o painel mostra "Sessão: conectado" junto de "Já há um número conectado." por tempo indefinido (afeta os passos 4 e 7 de `docs/whatsapp-pairing.md`); (b) uma falha passageira na consulta de avisos deixa "Não foi possível concluir a operação." mesmo depois de as consultas voltarem a funcionar. Esperado: `409` na renovação automática não gera alerta (o estado seguinte prevalece); alerta originado de consulta periódica some quando a mesma consulta volta a ter sucesso; ao passar a "conectado" não resta alerta de pareamento; o erro de uma ação do operador (Parear, Desconectar, Sair) não é apagado por uma consulta periódica bem-sucedida no ciclo seguinte. Teste em `apps/web/test/operator.test.tsx` cobrindo os quatro comportamentos. Verificar: `pnpm --filter @whatsapp-agent/web test`, `lint` e `build` saem 0
+- [ ] T059 [P] Criar `infra/test/protections.test.mjs`, per Constitution IV, FR-008, FR-013 e FR-015 (partial, LOW): hoje nenhum comando de `pnpm test` ou `check:env` reprova a perda das proteções de `apps/web/nginx.conf.template` e do PostgreSQL. Exigir: `access_log off`; um único `proxy_pass`, dentro de `location /api/`, com a recusa de `$request_uri` que não comece por `/api/`; `proxy_max_temp_file_size 0`; e no `compose.yaml` os cinco parâmetros de research R4 no `command` do `postgres`. Cobrir as funções com entradas sintéticas inválidas (como em `infra/test/versions.test.mjs`). Verificar: `pnpm --filter @whatsapp-agent/infra test` sai 0 e reprova ao remover temporariamente cada proteção (reverter)

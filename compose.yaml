@@ -136,7 +136,8 @@ services:
     networks: [data]
     healthcheck:
       <<: *healthcheck
-      test: ["CMD", "pg_isready", "-h", "127.0.0.1"]
+      # Usuário e banco explícitos: sem eles cada verificação registra um erro de conexão no log.
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "evolution", "-d", "evolution"]
     restart: unless-stopped
 
 networks:

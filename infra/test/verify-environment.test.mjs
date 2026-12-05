@@ -1,13 +1,22 @@
 // A base de test:environment, sem Docker: o que ela nunca pode fazer com a máquina e com os segredos.
 import assert from 'node:assert/strict';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { once } from 'node:events';
+import { createServer } from 'node:http';
 import { dirname } from 'node:path';
 import { describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { parseEnv } from 'node:util';
 
 import { runEnvironment, SCENARIOS, select } from '../verify/environment.mjs';
-import { assertVerifyProject, createContext, MIN_FREE_BYTES } from '../verify/lib.mjs';
+import { assertVerifyProject, createContext, MIN_FREE_BYTES, run } from '../verify/lib.mjs';
+import {
+  createAdministrator,
+  expectCleanLogs,
+  login,
+  operatorLogin,
+  recoverAdministrator,
+} from '../verify/scenarios/common.mjs';
 import { SECRETS } from '../scripts/preflight.mjs';
 
 const root = fileURLToPath(new URL('../../', import.meta.url));
@@ -221,6 +230,140 @@ describe('proteções da máquina', () => {
     assert.doesNotMatch(text, new RegExp(secrets[0]));
     assert.doesNotMatch(text, /SENTINELA-nova-senha/);
     assert.match(text, /falhou com \*\*\*/);
+  });
+});
+
+describe('contas nos cenários', () => {
+  /** Contexto com comandos falsos; `calls` guarda cada comando com a entrada padrão. */
+  function fake({ port = 1234, answers = () => ({}) } = {}) {
+    const calls = [];
+    const exec = async (command, args, options = {}) => {
+      const line = `${command} ${args.join(' ')}`;
+      calls.push({ line, input: options.input, env: options.env });
+      return { code: 0, stdout: '', stderr: '', ...answers(line) };
+    };
+    return { calls, context: createContext('novo', { base: { PATH: '/bin' }, port, exec }) };
+  }
+
+  it('a entrada padrão chega ao comando', async () => {
+    const echo = 'process.stdin.pipe(process.stdout)';
+    const result = await run(process.execPath, ['-e', echo], { capture: true, input: 'a\nb\n' });
+    assert.deepEqual([result.code, result.stdout], [0, 'a\nb\n']);
+  });
+
+  it('um comando que não lê a entrada não derruba a verificação', async () => {
+    const result = await run(process.execPath, ['-e', ''], { capture: true, input: 'x'.repeat(1e6) });
+    assert.equal(result.code, 0);
+  });
+
+  it('nomes e senhas sintéticos: aceitos pelas regras, únicos e ocultados na saída', () => {
+    const { context } = fake();
+    try {
+      const other = context.account('comum');
+      assert.match(context.administrator.name, /^[a-z0-9-]{3,32}$/);
+      assert.match(other.name, /^[a-z0-9-]{3,32}$/);
+      assert.notEqual(other.name, context.administrator.name);
+      assert.notEqual(other.password, context.administrator.password);
+      assert.ok(other.password.length >= 12);
+      for (const value of [other.name, other.password, context.administrator.password]) {
+        assert.equal(context.redact(`x ${value}`), 'x ***');
+      }
+    } finally {
+      context.dispose();
+    }
+  });
+
+  it('o segredo de operador só existe quando um cenário antigo o pede', () => {
+    const { context } = fake();
+    try {
+      assert.equal(context.env.OPERATOR_SECRET, undefined);
+      const value = context.legacySecret('OPERATOR_SECRET');
+      assert.equal(context.env.OPERATOR_SECRET, value);
+      assert.equal(context.secrets.OPERATOR_SECRET, value);
+      assert.equal(context.redact(value), '***');
+      context.writeEnvFile(['OPERATOR_SECRET']);
+      assert.equal(parseEnv(readFileSync(context.envFile, 'utf8')).OPERATOR_SECRET, value);
+    } finally {
+      context.dispose();
+    }
+  });
+
+  it('cria e recupera o administrador pelo script, com uma linha por pedido', async () => {
+    const { calls, context } = fake();
+    try {
+      const { name, password } = context.administrator;
+      await createAdministrator(context);
+      assert.match(calls[0].line, /infra\/scripts\/admin\.mjs create$/);
+      assert.equal(calls[0].input, `${name}\n${password}\n${password}\n`);
+      const next = context.account('novasenha').password;
+      await recoverAdministrator(context, next);
+      assert.match(calls[1].line, /infra\/scripts\/admin\.mjs recover$/);
+      assert.equal(calls[1].input, `${next}\n${next}\n`);
+      assert.equal(context.administrator.password, next);
+      for (const { line } of calls) assert.ok(!line.includes(password) && !line.includes(next));
+    } finally {
+      context.dispose();
+    }
+  });
+
+  it('comando recusado ou que ecoa a senha reprova, sem exibir valores', async () => {
+    for (const answers of [() => ({ code: 1, stdout: 'recusado' }), undefined]) {
+      let password;
+      const { context } = fake({ answers: answers ?? (() => ({ stdout: password })) });
+      try {
+        password = context.administrator.password;
+        await assert.rejects(createAdministrator(context), (error) => {
+          assert.ok(!error.message.includes(password));
+          return true;
+        });
+      } finally {
+        context.dispose();
+      }
+    }
+  });
+
+  it('acesso de conta e acesso de operador das versões antigas', async () => {
+    const received = [];
+    const server = createServer((request, response) => {
+      let body = '';
+      request.on('data', (chunk) => (body += chunk));
+      request.on('end', () => {
+        received.push([request.method, request.url, JSON.parse(body)]);
+        response.writeHead(request.url === '/api/session' ? 200 : 204, {
+          'set-cookie': 'acesso=abc; Path=/api',
+        });
+        response.end();
+      });
+    }).listen(0, '127.0.0.1');
+    await once(server, 'listening');
+    const { context } = fake({ port: server.address().port });
+    try {
+      assert.equal(await login(context), 'acesso=abc');
+      const secret = context.legacySecret('OPERATOR_SECRET');
+      assert.equal(await operatorLogin(context), 'acesso=abc');
+      const { name, password } = context.administrator;
+      assert.deepEqual(received, [
+        ['POST', '/api/session', { name, password }],
+        ['POST', '/api/operator/session', { secret }],
+      ]);
+    } finally {
+      context.dispose();
+      server.close();
+    }
+  });
+
+  it('nome ou senha sintéticos em um log reprovam', async () => {
+    for (const pick of [(a) => a.name, (a) => a.password]) {
+      let leaked = '';
+      const { context } = fake({ answers: () => ({ stdout: `linha ${leaked}` }) });
+      try {
+        await expectCleanLogs(context);
+        leaked = pick(context.account('outra'));
+        await assert.rejects(expectCleanLogs(context), /não pode aparecer/);
+      } finally {
+        context.dispose();
+      }
+    }
   });
 });
 

@@ -112,12 +112,50 @@ export async function api(context, method, path, { cookie, body, timeoutMs = 40_
 
 export const health = async (context) => (await api(context, 'GET', '/api/health')).body;
 
-export async function login(context) {
+const cookieOf = (response) => response.headers.get('set-cookie').split(';')[0];
+
+/** `pnpm admin:<ação>` pelo próprio script, sem terminal: uma linha por pedido. */
+export async function admin(context, action, lines) {
+  const result = await context.exec(process.execPath, ['infra/scripts/admin.mjs', action], {
+    input: lines.map((line) => `${line}\n`).join(''),
+  });
+  return { code: result.code, output: result.stdout + result.stderr };
+}
+
+/** Comando do administrador que precisa funcionar, sem repetir a senha na saída. */
+async function adminSucceeds(context, action, lines, password) {
+  const { code, output } = await admin(context, action, lines);
+  expect(code === 0, `admin:${action} falhou (${code}):\n${tail(context, output)}`);
+  expect(!output.includes(password), `admin:${action} repetiu a senha na saída`);
+}
+
+export async function createAdministrator(context) {
+  const { name, password } = context.administrator;
+  await adminSucceeds(context, 'create', [name, password, password], password);
+}
+
+export async function recoverAdministrator(context, password) {
+  await adminSucceeds(context, 'recover', [password, password], password);
+  context.administrator.password = password;
+}
+
+export const signIn = (context, { name, password }) =>
+  api(context, 'POST', '/api/session', { body: { name, password } });
+
+/** Entra com uma conta (o administrador, se não informada) e devolve o cookie. */
+export async function login(context, account = context.administrator) {
+  const response = await signIn(context, account);
+  expect(response.status === 200, `entrada na conta: ${response.status}`);
+  return cookieOf(response);
+}
+
+/** Acesso de operador, somente em ambientes construídos com o código da 001 ou da 002. */
+export async function operatorLogin(context) {
   const response = await api(context, 'POST', '/api/operator/session', {
     body: { secret: context.secrets.OPERATOR_SECRET },
   });
   expect(response.status === 204, `acesso de operador: ${response.status}`);
-  return response.headers.get('set-cookie').split(';')[0];
+  return cookieOf(response);
 }
 
 export async function notices(context, cookie) {
@@ -188,9 +226,13 @@ export async function query(context, sql, { service = 'appdb', user = 'app_backe
   return result.stdout.trim();
 }
 
-/** O que uma subida reprovada não pode alterar: linhas, versões e o hash da senha do backend. */
+/** O que uma subida reprovada não pode alterar: linhas, contas, versões e a senha do backend. */
 export async function snapshot(context) {
   return {
+    accounts: await query(
+      context,
+      "SELECT count(*), md5(string_agg(name || password_hash, ',' ORDER BY name)) FROM account",
+    ),
     notices: await query(context, 'SELECT type, count, last_received_at FROM notice ORDER BY type'),
     versions: await query(context, 'SELECT version, name FROM schema_migration ORDER BY version'),
     password: await query(context, "SELECT rolpassword FROM pg_authid WHERE rolname = 'app_backend'", {
@@ -204,9 +246,9 @@ export async function logs(context, service) {
   return compose(context, 'logs', '--no-color', '--no-log-prefix', service);
 }
 
-/** Nenhum log, de nenhuma parte, contém segredo nem o conteúdo sintético dos avisos. */
+/** Nenhum log, de nenhuma parte, contém segredo, nome de acesso, senha ou conteúdo dos avisos. */
 export async function expectCleanLogs(context, ...extra) {
-  const forbidden = [...Object.values(context.secrets), 'SENTINELA', ...extra];
+  const forbidden = [...Object.values(context.secrets), ...context.sensitive, 'SENTINELA', ...extra];
   for (const service of SERVICES) {
     const output = await logs(context, service);
     expect(

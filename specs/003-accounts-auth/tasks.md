@@ -115,7 +115,7 @@ e redefinida, tudo pela API.
 
 **Teste independente**: atualização real da 002 e ambiente novo, com dados sintéticos.
 
-- [ ] T046 [US3] `infra/verify/lib.mjs` aceita entrada padrão nos comandos; em `scenarios/common.mjs`: criar administrador pelo `infra/scripts/admin.mjs`, `login` de conta (e `operatorLogin` com `OPERATOR_SECRET` sintético para versões antigas), nomes e senhas sintéticos em `expectCleanLogs`; testes em `infra/test/verify-environment.test.mjs`
+- [X] T046 [US3] `infra/verify/lib.mjs` aceita entrada padrão nos comandos; em `scenarios/common.mjs`: criar administrador pelo `infra/scripts/admin.mjs`, `login` de conta (e `operatorLogin` com `OPERATOR_SECRET` sintético para versões antigas), nomes e senhas sintéticos em `expectCleanLogs`; testes em `infra/test/verify-environment.test.mjs`
 - [ ] T047 [US1] `infra/verify/scenarios/novo.mjs`: saudável sem administrador, `administrator: missing`, avisos contados antes dele (US3.3), criar, repetir falha, conta comum recusada em cada rota protegida pela web, bloquear e recuperar com o backend no ar (mesmo `startedAt`), nome ausente dos logs, `check:retention` ok com contas e reprovando linha de `access` vencida plantada (SC-004)
 - [ ] T048 [US2] `scenarios/indisponibilidade.mjs`: sem armazenamento login, sessão, pareamento e avisos `503`, `administrator: unknown`, comando falha sem efeito; volta em até 30 s sem reinício; revisar `credencial.mjs` e `prazo.mjs`
 - [ ] T049 [US3] `scenarios/atualizacao.mjs` (origem 001) com `operatorLogin` no ambiente antigo e administrador depois da atualização

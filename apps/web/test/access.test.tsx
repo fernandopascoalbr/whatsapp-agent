@@ -452,7 +452,7 @@ describe('acesso por conta', () => {
     expect(qrImage()).not.toBeNull();
   });
 
-  it('sem QR na resposta, orienta o operador', async () => {
+  it('sem QR na resposta, orienta a pessoa', async () => {
     await authenticated();
     backend.qrAvailable = false;
     await click('Pair');
@@ -610,7 +610,7 @@ describe('acesso por conta', () => {
       });
     }
 
-    it('uma nova ação do operador limpa o erro da anterior', async () => {
+    it('uma nova ação limpa o erro da anterior', async () => {
       await authenticated();
       backend.failures.set(PAIRING, unavailable());
       await click('Pair');

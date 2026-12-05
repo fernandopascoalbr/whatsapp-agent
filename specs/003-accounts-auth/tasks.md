@@ -95,7 +95,7 @@ e redefinida, tudo pela API.
 - [X] T037 [US2] `apps/web/src/app/{App.tsx,Workspace.tsx}` (substitui `OperatorPanel.tsx`): composição por estado e papel, `key` pelo nome, nome de acesso e sair; `features/session/SessionPanel.tsx` perde o sair; apagar `features/operator/`. Teste: T033
 - [X] T038 [US1] `features/status/StatusPanel.tsx` repassa `administrator` à moldura, que mostra o aviso com `pnpm admin:create` só em `missing`; ajustar `features/status/api.ts` e `test/status.test.tsx` (US1.1)
 - [X] T039 [US1] Catálogos `shared/i18n/messages/{en,es}.ts` (remover chaves do operador, inclusive em `page.title`) e `docs/glossary.md`; ajustar `test/{language,locale,pseudo-locale,literals,catalog,app}.test.ts*` (FR-023)
-- [ ] T040 [US2] Adaptar `apps/web/browser/{fixtures,layout.spec,interaction.spec}.ts` ao contrato: estados anônimo, sem administrador, senha provisória, comum e administrador, nos dois idiomas e larguras, com teclado e contraste
+- [X] T040 [US2] Adaptar `apps/web/browser/{fixtures,layout.spec,interaction.spec}.ts` ao contrato: estados anônimo, sem administrador, senha provisória, comum e administrador, nos dois idiomas e larguras, com teclado e contraste
 
 **Verificação**: `pnpm verify && pnpm test:browser`
 

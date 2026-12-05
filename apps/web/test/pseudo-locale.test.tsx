@@ -1,0 +1,199 @@
+// Regra `pseudo` (contracts/ui.md): com um catálogo de marcadores, todo texto visível ou anunciado
+// deve ser marcador, dado ou exceção declarada (SC-001).
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { App } from '../src/app/App';
+import { type Catalogs, I18nProvider, LANGUAGE_NAMES, PRODUCT_NAME } from '../src/shared/i18n';
+import { en } from '../src/shared/i18n/messages/en';
+import { es } from '../src/shared/i18n/messages/es';
+import { failure, fakeBackend, json, SECRET } from './fake-backend';
+
+const AT = '2026-01-01T12:00:00.000Z';
+const ATTRIBUTES = [
+  'alt',
+  'title',
+  'placeholder',
+  'label',
+  'aria-label',
+  'aria-description',
+  'aria-valuetext',
+];
+
+/** Cada mensagem vira `⟦chave {parâmetro}⟧`. */
+const markers = (catalog: Record<string, string>) =>
+  Object.fromEntries(
+    Object.entries(catalog).map(([key, message]) => [
+      key,
+      `⟦${key} ${(message.match(/\{\w+\}/g) ?? []).join(' ')}⟧`,
+    ]),
+  );
+const PSEUDO = { en: markers(en), es: markers(es) } as Catalogs;
+
+/** Exceções declaradas: fora do catálogo por regra (FR-006) e dados formatados pelo idioma. */
+const exceptions = () => [
+  PRODUCT_NAME,
+  ...Object.values(LANGUAGE_NAMES),
+  new Intl.DateTimeFormat('en', { dateStyle: 'short', timeStyle: 'medium' }).format(new Date(AT)),
+];
+
+function strays(): string[] {
+  const texts = [document.title];
+  const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+  for (let node = walker.nextNode(); node; node = walker.nextNode()) texts.push(node.textContent ?? '');
+  for (const element of document.body.querySelectorAll('*')) {
+    for (const name of ATTRIBUTES) texts.push(element.getAttribute(name) ?? '');
+  }
+  return texts.filter((text) => {
+    let rest = text;
+    // Marcadores podem estar uns dentro dos outros, por causa dos parâmetros.
+    for (let previous = ''; previous !== rest; ) {
+      previous = rest;
+      rest = rest.replace(/⟦[^⟦⟧]*⟧/g, ' ');
+    }
+    for (const exception of exceptions()) rest = rest.replaceAll(exception, ' ');
+    return /\p{L}/u.test(rest);
+  });
+}
+
+describe('regra pseudo', () => {
+  let backend: ReturnType<typeof fakeBackend>;
+  let health: () => Promise<Response>;
+  const seen = new Set<string>();
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    localStorage.clear();
+    vi.spyOn(navigator, 'languages', 'get').mockReturnValue(['en']);
+    backend = fakeBackend();
+    health = () => new Promise(() => {});
+    vi.stubGlobal('fetch', async (url: string, options?: RequestInit) =>
+      url === '/api/health' ? health() : backend.fetch(url, options),
+    );
+  });
+
+  afterEach(() => {
+    cleanup();
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+    vi.useRealTimers();
+  });
+
+  const advance = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms));
+
+  function expectOnlyMarkers() {
+    for (const match of document.documentElement.innerHTML.matchAll(/⟦([\w.]+)/g)) {
+      seen.add(match[1] as string);
+    }
+    seen.add(/⟦([\w.]+)/.exec(document.title)?.[1] ?? '');
+    expect(strays()).toEqual([]);
+  }
+
+  async function show() {
+    render(
+      <I18nProvider catalogs={PSEUDO}>
+        <App />
+      </I18nProvider>,
+    );
+    await advance(0);
+  }
+
+  const button = (key: string) => screen.getByRole('button', { name: `⟦${key} ⟧` });
+
+  async function click(key: string) {
+    fireEvent.click(button(key));
+    await advance(0);
+  }
+
+  async function signIn(secret = SECRET) {
+    const field = document.querySelector('input[type="password"]') as HTMLInputElement;
+    fireEvent.change(field, { target: { value: secret } });
+    await click('operator.signIn');
+  }
+
+  it('o detector reprova um texto fora do catálogo, visível ou anunciado', () => {
+    render(
+      <p aria-label="Etiqueta">
+        ⟦a.b ⟧ solto
+        <img src="data:," alt="Imagem" />
+      </p>,
+    );
+    expect(strays()).toEqual(['⟦a.b ⟧ solto', 'Etiqueta', 'Imagem']);
+  });
+
+  it('estado verificando, entrada de operador e recusas', async () => {
+    await show();
+    expectOnlyMarkers();
+    await signIn('errado');
+    expectOnlyMarkers();
+    backend.fetch = async () => failure(500, 'INTERNAL_ERROR');
+    await signIn();
+    expectOnlyMarkers();
+  });
+
+  for (const [name, answer] of [
+    ['disponível', () => json({ backend: 'available', whatsappIntegration: 'available' })],
+    ['não autenticada', () => json({ backend: 'available', whatsappIntegration: 'unauthenticated' })],
+    ['indisponível', () => json({ backend: 'available', whatsappIntegration: 'unavailable' })],
+    ['backend sem resposta', () => failure(502, 'X')],
+  ] as const) {
+    it(`estado das ligações: ${name}`, async () => {
+      health = async () => answer();
+      await show();
+      expectOnlyMarkers();
+    });
+  }
+
+  for (const state of ['connected', 'connecting', 'disconnected', 'integration_unavailable', 'x']) {
+    it(`sessão em ${state}`, async () => {
+      backend.authenticated = true;
+      backend.state = state;
+      await show();
+      expectOnlyMarkers();
+    });
+  }
+
+  it('pareamento com QR, orientação sem QR e alertas', async () => {
+    await show();
+    await signIn();
+    await click('session.pair');
+    expect(screen.getByRole('img')).toBeTruthy();
+    expectOnlyMarkers();
+    await click('session.disconnect');
+    backend.qrAvailable = false;
+    await click('session.pair');
+    expect(screen.getByRole('status')).toBeTruthy();
+    expectOnlyMarkers();
+    for (const [status, code] of [
+      [409, 'SESSION_ALREADY_CONNECTED'],
+      [503, 'INTEGRATION_UNAVAILABLE'],
+      [503, 'STORAGE_UNAVAILABLE'],
+      [500, 'INTERNAL_ERROR'],
+    ] as const) {
+      backend.state = 'disconnected';
+      await advance(3000);
+      backend.pairingFailure = failure(status, code);
+      await click('session.pair');
+      expect(screen.getByRole('alert')).toBeTruthy();
+      expectOnlyMarkers();
+    }
+  });
+
+  it('avisos vazios e preenchidos', async () => {
+    backend.authenticated = true;
+    await show();
+    expectOnlyMarkers();
+    const entry = { count: 7, lastReceivedAt: AT };
+    backend.notices = {
+      total: 28,
+      lastReceivedAt: AT,
+      types: { 'messages.upsert': entry, 'connection.update': entry, other: entry, novo: entry },
+    };
+    await advance(5000);
+    expect(screen.getAllByRole('row').length).toBe(5);
+    expectOnlyMarkers();
+  });
+
+  it('todas as mensagens do catálogo apareceram em alguma tela', () => {
+    expect(Object.keys(en).filter((key) => !seen.has(key))).toEqual([]);
+  });
+});

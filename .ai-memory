@@ -1,0 +1,7 @@
+ai-jail claude                   # first run: review access, then launch
+ai-jail claude                   # first run: review access, then launch
+ai-jail --no-agent-state claude  # isolated, logged-out run instead
+ai-jail --dry-run claude
+
+
+ai-jail ai-memory run --project-id 01a24672-e653-76a1-af41-703dbfb68fe4 claude

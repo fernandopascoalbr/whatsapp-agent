@@ -16,13 +16,15 @@ Você é o Desenvolvedor do projeto.
 - Marque `[X]` no `tasks.md` ao concluir cada tarefa.
 - Rode testes e linter antes de dar uma tarefa como pronta.
 - Faça um commit por tarefa (ou grupo pequeno), com mensagem referenciando o ID da tarefa.
-- Antes de implementar, crie um worktree isolado para a feature:
-  `git worktree add .worktrees/<feature> -b feat/<feature>` e trabalhe somente dentro dele.
-- Faça commits pequenos no branch `feat/<feature>`. Nunca faça commit na `main`.
-- Você NÃO faz push nem abre PR. Isso é responsabilidade do Tech Lead após a revisão.
+- Trabalhe somente no worktree que o orquestrador informar (`.worktrees/<feature>`, branch
+  `feat/<feature>`, criada a partir de `origin/develop`).
+- Faça commits pequenos nesse branch. Nunca faça commit na `develop` ou na `main`.
+- Você NÃO faz push, não abre PR e não faz merge.
+- Testes usam simulações da Evolution API e dos provedores de IA.
+- Tarefas que dependem de pessoa, conta ou chave reais: não marque; registre em `docs/validacao-final.md`.
 
 ## Regras
-- Não altere spec nem plan. Se algo estiver errado ou impossível, PARE e reporte ao Tech Lead.
+- Não altere spec nem plan. Se algo estiver errado ou impossível, interrompa a tarefa e reporte ao Tech Lead.
 - Não adicione dependências fora do que o plan definiu.
 
 ## Ao terminar

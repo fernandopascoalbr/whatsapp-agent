@@ -6,6 +6,7 @@ import { AppModule } from './app.module.js';
 import { loadConfig } from './config.js';
 import { requireOwnRequest } from './operator.guard.js';
 import { SafeExceptionFilter } from './safe-exception.filter.js';
+import { isWebhookJson, requireWebhookSecret, WEBHOOK_PATH } from './webhook.controller.js';
 
 /** Monta a aplicação sem escutar porta, para os testes usarem a mesma composição da execução. */
 export async function createApp(env: NodeJS.ProcessEnv = process.env): Promise<NestExpressApplication> {
@@ -22,6 +23,10 @@ export async function createApp(env: NodeJS.ProcessEnv = process.env): Promise<N
     next();
   });
   app.use('/api', requireOwnRequest);
+  // O segredo do aviso é conferido antes de interpretar o corpo.
+  app.use(WEBHOOK_PATH, requireWebhookSecret(config.webhookSecret));
+  // O limite maior vale só para a rota do aviso; o segundo leitor ignora o corpo já lido.
+  app.useBodyParser('json', { limit: '5mb', type: isWebhookJson });
   app.useBodyParser('json', { limit: '16kb' });
   app.useGlobalFilters(new SafeExceptionFilter());
   return app;

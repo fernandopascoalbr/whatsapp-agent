@@ -6,6 +6,10 @@ export const SESSION_SECONDS = 8 * 60 * 60;
 
 const digest = (value: string) => createHash('sha256').update(value).digest();
 
+/** Comparação em tempo constante; os hashes igualam os tamanhos e não revelam o do segredo. */
+export const sameSecret = (given: string, expected: string): boolean =>
+  timingSafeEqual(digest(given), digest(expected));
+
 /**
  * Acesso de operador, somente em memória: reiniciar o backend exige novo login. Os tokens são
  * guardados pelo hash.
@@ -19,8 +23,7 @@ export class Operator {
   /** Devolve um token novo se o segredo conferir. */
   login(secret: unknown): string | undefined {
     if (typeof secret !== 'string') return undefined;
-    // Comparar os hashes iguala os tamanhos e não revela o do segredo.
-    if (!timingSafeEqual(digest(secret), digest(this.config.operatorSecret))) return undefined;
+    if (!sameSecret(secret, this.config.operatorSecret)) return undefined;
     const now = Date.now();
     for (const [key, expiresAt] of this.sessions) {
       if (expiresAt <= now) this.sessions.delete(key);

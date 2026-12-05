@@ -276,6 +276,9 @@ export const SCREENS: Screen[] = [
       await page.goto('/');
       await signIn(page, locale, 'errado');
       await expect(page.getByRole('alert')).toBeVisible();
+      await expect(page.getByTestId('administrator-status')).toHaveText(
+        text(locale, 'status.administrator', { state: text(locale, 'state.unknown') }),
+      );
     },
   },
   {

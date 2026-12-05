@@ -7,6 +7,7 @@ export const en = {
   'status.backend': 'Backend: {state}',
   'status.integration': 'WhatsApp integration: {state}',
   'status.storage': 'Storage: {state}',
+  'status.administrator': 'Administrator: {state}',
   'state.checking': 'checking',
   'state.available': 'available',
   'state.unavailable': 'unavailable',

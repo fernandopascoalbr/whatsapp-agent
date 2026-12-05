@@ -9,6 +9,7 @@ export const es: Record<keyof typeof en, string> = {
   'status.backend': 'Backend: {state}',
   'status.integration': 'Integración de WhatsApp: {state}',
   'status.storage': 'Almacenamiento: {state}',
+  'status.administrator': 'Administrador: {state}',
   'state.checking': 'comprobando',
   'state.available': 'disponible',
   'state.unavailable': 'no disponible',

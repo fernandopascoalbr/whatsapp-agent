@@ -236,6 +236,16 @@ describe('regra pseudo', () => {
     });
   }
 
+  it('administrador desconhecido: linha própria no cartão de estado', async () => {
+    health = async () =>
+      json({ backend: 'available', whatsappIntegration: 'available', administrator: 'unknown' });
+    await show();
+    expect(screen.getByTestId('administrator-status').textContent).toContain(
+      '⟦status.administrator ⟦state.unknown ⟧⟧',
+    );
+    expectOnlyMarkers();
+  });
+
   for (const state of ['connected', 'connecting', 'disconnected', 'integration_unavailable', 'x']) {
     it(`sessão em ${state}`, async () => {
       backend.current = ADMIN;

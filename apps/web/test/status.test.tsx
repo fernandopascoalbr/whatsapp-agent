@@ -160,6 +160,52 @@ describe('estado das ligações', () => {
     }
   });
 
+  describe('linha do administrador', () => {
+    const line = () => screen.queryByTestId('administrator-status')?.textContent ?? null;
+    const withAdministrator = (administrator?: unknown) =>
+      json({ backend: 'available', whatsappIntegration: 'available', administrator });
+
+    for (const [locale, label] of [
+      ['en', 'Administrator: unknown'],
+      ['es', 'Administrador: desconocido'],
+    ] as const) {
+      for (const [name, answer] of [
+        ['desconhecido', () => Promise.resolve(withAdministrator('unknown'))],
+        ['não informado', () => Promise.resolve(withAdministrator())],
+        ['não reconhecido', () => Promise.resolve(withAdministrator('SENTINELA'))],
+        ['backend sem resposta', () => Promise.reject(new TypeError('rede'))],
+      ] as const) {
+        it(`${name} (${locale}) → desconhecido`, async () => {
+          fetchMock.mockImplementation(answer);
+          renderIn(locale, <StatusPanel />);
+          await advance(0);
+          expect(line()).toBe(label);
+        });
+      }
+    }
+
+    for (const value of ['present', 'missing']) {
+      it(`${value}: nenhuma linha nova`, async () => {
+        fetchMock.mockResolvedValue(withAdministrator(value));
+        await show();
+        expect(line()).toBeNull();
+      });
+    }
+
+    it('antes da primeira resposta não há linha; ela sai quando o valor volta a ser conhecido', async () => {
+      fetchMock.mockReturnValueOnce(new Promise(() => {}));
+      await show();
+      expect(line()).toBeNull();
+      cleanup();
+      fetchMock.mockResolvedValueOnce(withAdministrator('unknown'));
+      fetchMock.mockResolvedValueOnce(withAdministrator('present'));
+      await show();
+      expect(line()).toBe('Administrator: unknown');
+      await advance(10_000);
+      expect(line()).toBeNull();
+    });
+  });
+
   describe('armazenamento', () => {
     const withStorage = (storage?: unknown) =>
       json({ backend: 'available', whatsappIntegration: 'available', storage });

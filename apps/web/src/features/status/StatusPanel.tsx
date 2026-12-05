@@ -43,6 +43,9 @@ export function StatusPanel({ onAdministrator }: Props) {
       {line('backend-status', 'status.backend', health?.backend)}
       {line('integration-status', 'status.integration', health?.whatsappIntegration)}
       {line('storage-status', 'status.storage', health?.storage)}
+      {/* Existir ou faltar não é estado de ligação: a linha só aparece quando não dá para saber. */}
+      {health?.administrator === 'unknown' &&
+        line('administrator-status', 'status.administrator', 'unknown')}
     </Card>
   );
 }

@@ -1,6 +1,7 @@
 // Regra pura do limite de tentativas (plan, "Limite de tentativas"; US1.7, US5.3 a US5.5, FR-008).
 import { describe, expect, it } from 'vitest';
-import { type AttemptState, conclude, reserve } from '../src/features/accounts/attempts.js';
+import { conclude, reserve } from '../src/features/accounts/attempts.js';
+import type { AttemptState } from '../src/storage/index.js';
 
 const START = Date.parse('2026-01-01T12:00:00.000Z');
 const SECOND = 1000;

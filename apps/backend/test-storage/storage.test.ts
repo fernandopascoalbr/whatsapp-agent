@@ -46,7 +46,7 @@ describe('armazenamento sobre o PostgreSQL real', () => {
   afterAll(() => admin.end());
 
   beforeEach(async () => {
-    await admin.query('DROP TABLE IF EXISTS notice, schema_migration, sentinel');
+    await admin.query('DROP TABLE IF EXISTS access, login_attempt, account, notice, schema_migration, sentinel');
     folder = await mkdtemp(join(tmpdir(), 'storage-'));
     capture = captureOutput();
   });
@@ -99,13 +99,15 @@ describe('armazenamento sobre o PostgreSQL real', () => {
   const KNOWN = [
     { version: 1, name: 'create-notice' },
     { version: 2, name: 'import-legacy-notices' },
+    { version: 3, name: 'create-accounts' },
   ];
+  const TABLES = ['access', 'account', 'login_attempt', 'notice', 'schema_migration'];
 
   it('banco vazio fica preparado, na ordem das etapas', async () => {
     const storage = await prepared();
     expect(await storage.isAvailable()).toBe(true);
     expect(await versions()).toEqual(KNOWN);
-    expect(await tables()).toEqual(['notice', 'schema_migration']);
+    expect(await tables()).toEqual(TABLES);
     expect(await storage.readNotices()).toEqual({ total: 0, lastReceivedAt: null, types: {} });
     expect(capture.text()).toContain('backend: storage prepared');
   });
@@ -132,7 +134,7 @@ describe('armazenamento sobre o PostgreSQL real', () => {
     const first = await prepared();
     await first.recordNotice('other');
     const broken: Migration = {
-      version: 3,
+      version: 4,
       name: 'broken',
       up: async ({ query }) => {
         await query('CREATE TABLE sentinel (value text)');
@@ -141,10 +143,10 @@ describe('armazenamento sobre o PostgreSQL real', () => {
       },
     };
     const second = create({ steps: [...migrations, broken] });
-    await pending('step 3 failed');
+    await pending('step 4 failed');
     expect(second.isPrepared()).toBe(false);
     await expect(second.readNotices()).rejects.toBeInstanceOf(StorageUnavailableError);
-    expect(await tables()).toEqual(['notice', 'schema_migration']);
+    expect(await tables()).toEqual(TABLES);
     expect(await versions()).toEqual(KNOWN);
     expect(await count()).toBe(1);
   });

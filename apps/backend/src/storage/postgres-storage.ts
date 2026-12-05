@@ -1,6 +1,7 @@
 import pg from 'pg';
 import type { Config } from '../shared/config.js';
 import { log, logStorageStepFailure } from '../shared/log.js';
+import { accountStore } from './accounts-repository.js';
 import { type PoolLike, withConnection } from './deadline.js';
 import { type Migration, migrations as known, type Query } from './migrations/index.js';
 import { migrate, PreparationError, readVersions } from './migrator.js';
@@ -47,6 +48,7 @@ export class PostgresStorage implements Storage {
   private stopped = false;
   private retry: NodeJS.Timeout | undefined;
   private lastReport: string | undefined;
+  readonly accounts = accountStore((work) => this.use(work));
 
   constructor(
     private readonly config: Config,

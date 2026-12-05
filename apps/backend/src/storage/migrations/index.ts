@@ -2,8 +2,13 @@
 // evolução é sempre uma etapa nova no fim, declarada também em infra/scripts/check-retention.mjs.
 import { createNotice } from './0001-create-notice.js';
 import { importLegacyNotices } from './0002-import-legacy-notices.js';
+import { createAccounts } from './0003-create-accounts.js';
 import type { Migration } from './types.js';
 
-export const migrations: readonly Migration[] = [createNotice, importLegacyNotices];
+export const migrations: readonly Migration[] = [
+  createNotice,
+  importLegacyNotices,
+  createAccounts,
+];
 
 export type { Migration, Query } from './types.js';

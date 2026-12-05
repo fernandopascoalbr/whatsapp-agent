@@ -1,0 +1,198 @@
+import { randomUUID } from 'node:crypto';
+import type { AccountStore, AttemptState, StoredAccount } from './accounts.js';
+import type { Query } from './migrations/index.js';
+
+/** Executa um trabalho com o armazenamento preparado, dentro do prazo. */
+export type Use = <T>(work: (query: Query) => Promise<T>) => Promise<T>;
+
+const COLUMNS = `account.id, account.name, account.password_hash, account.role, account.active,
+  account.must_change_password, account.created_at`;
+
+const toAccount = (row: Record<string, unknown>): StoredAccount => ({
+  id: row.id as string,
+  name: row.name as string,
+  passwordHash: row.password_hash as string,
+  role: row.role as StoredAccount['role'],
+  active: row.active as boolean,
+  mustChangePassword: row.must_change_password as boolean,
+  createdAt: row.created_at as Date,
+});
+
+const first = (rows: Record<string, unknown>[]) => (rows[0] ? toAccount(rows[0]) : undefined);
+
+const toState = (row: Record<string, unknown>): AttemptState => ({
+  failedAt: row.failed_at as Date[],
+  pendingAt: row.pending_at as Date[],
+  lockedUntil: row.locked_until as Date | null,
+  expiresAt: row.expires_at as Date,
+});
+
+/** Falhando no meio, a conexão é destruída e o banco desfaz a transação. */
+async function transaction<T>(query: Query, work: () => Promise<T>): Promise<T> {
+  await query('BEGIN');
+  const result = await work();
+  await query('COMMIT');
+  return result;
+}
+
+/**
+ * Trava consultiva por chave, até o fim da transação: vale também para a chave que ainda não tem
+ * linha. Duas chaves que coincidam no começo apenas esperam uma pela outra.
+ */
+const lockAttempts = (query: Query, key: Buffer) =>
+  query('SELECT pg_advisory_xact_lock(20030001, $1)', [key.readInt32BE(0)]);
+
+export const accountStore = (use: Use): AccountStore => ({
+  hasAdministrator: () =>
+    use(async (query) => {
+      const { rows } = await query("SELECT 1 FROM account WHERE role = 'administrator'");
+      return rows.length > 0;
+    }),
+
+  findAdministrator: () =>
+    use(async (query) =>
+      first((await query(`SELECT ${COLUMNS} FROM account WHERE role = 'administrator'`)).rows),
+    ),
+
+  // A comparação usa a mesma conversão para minúsculas da chave de tentativas: nenhum texto alcança
+  // uma conta por outra chave. O caractere nulo, que o banco recusa, não existe em nome algum.
+  findByName: (name) =>
+    use(async (query) => {
+      const wanted = name.toLowerCase().replaceAll('\0', ' ');
+      return first(
+        (await query(`SELECT ${COLUMNS} FROM account WHERE lower(name) = $1`, [wanted])).rows,
+      );
+    }),
+
+  list: () =>
+    use(async (query) => {
+      const { rows } = await query(
+        'SELECT name, role, active, created_at FROM account ORDER BY created_at, lower(name)',
+      );
+      return rows.map((row) => ({
+        name: row.name as string,
+        role: row.role as StoredAccount['role'],
+        active: row.active as boolean,
+        createdAt: row.created_at as Date,
+      }));
+    }),
+
+  // `ON CONFLICT` decide entre criações simultâneas sem gerar erro, que citaria o nome no log.
+  create: (account) =>
+    use(async (query) => {
+      const inserted = await query(
+        `INSERT INTO account (id, name, password_hash, role, active, must_change_password, created_at)
+         VALUES ($1, $2, $3, $4, true, $5, $6) ON CONFLICT DO NOTHING RETURNING id`,
+        [
+          randomUUID(),
+          account.name,
+          account.passwordHash,
+          account.role,
+          account.mustChangePassword,
+          account.createdAt,
+        ],
+      );
+      if (inserted.rows.length > 0) return 'created';
+      if (account.role !== 'administrator') return 'name-in-use';
+      const { rows } = await query("SELECT 1 FROM account WHERE role = 'administrator'");
+      return rows.length > 0 ? 'administrator-exists' : 'name-in-use';
+    }),
+
+  setActive: (id, active) =>
+    use((query) =>
+      transaction(query, async () => {
+        await query('UPDATE account SET active = $2 WHERE id = $1', [id, active]);
+        if (!active) await query('DELETE FROM access WHERE account_id = $1', [id]);
+      }),
+    ),
+
+  replacePassword: (id, hash, mustChange, attemptKey) =>
+    use((query) =>
+      transaction(query, async () => {
+        await query(
+          'UPDATE account SET password_hash = $2, must_change_password = $3 WHERE id = $1',
+          [id, hash, mustChange],
+        );
+        await query('DELETE FROM access WHERE account_id = $1', [id]);
+        await lockAttempts(query, attemptKey);
+        await query('DELETE FROM login_attempt WHERE name_key = $1', [attemptKey]);
+      }),
+    ),
+
+  changePassword: (id, expectedHash, hash, keep) =>
+    use((query) =>
+      transaction(query, async () => {
+        const { rows } = await query(
+          `UPDATE account SET password_hash = $3, must_change_password = false
+           WHERE id = $1 AND password_hash = $2 AND active RETURNING id`,
+          [id, expectedHash, hash],
+        );
+        if (rows.length === 0) return false;
+        await query('DELETE FROM access WHERE account_id = $1 AND token_hash <> $2', [id, keep]);
+        return true;
+      }),
+    ),
+
+  // `FOR SHARE` espera uma desativação ou redefinição em curso e reavalia a condição depois dela.
+  openAccess: (id, expectedHash, token, now, expiresAt) =>
+    use(async (query) => {
+      const { rows } = await query(
+        `INSERT INTO access (token_hash, account_id, created_at, expires_at)
+         SELECT $3::bytea, id, $4::timestamptz, $5::timestamptz FROM account
+         WHERE id = $1 AND password_hash = $2 AND active FOR SHARE
+         RETURNING account_id`,
+        [id, expectedHash, token, now, expiresAt],
+      );
+      return rows.length > 0;
+    }),
+
+  findAccess: (token, now) =>
+    use(async (query) =>
+      first(
+        (
+          await query(
+            `SELECT ${COLUMNS} FROM access JOIN account ON account.id = access.account_id
+             WHERE access.token_hash = $1 AND access.expires_at > $2 AND account.active`,
+            [token, now],
+          )
+        ).rows,
+      ),
+    ),
+
+  endAccess: (token) =>
+    use(async (query) => {
+      await query('DELETE FROM access WHERE token_hash = $1', [token]);
+    }),
+
+  updateAttempts: (key, change) =>
+    use((query) =>
+      transaction(query, async () => {
+        await lockAttempts(query, key);
+        const { rows } = await query(
+          `SELECT failed_at, pending_at, locked_until, expires_at FROM login_attempt
+           WHERE name_key = $1`,
+          [key],
+        );
+        const { state, result } = change(rows[0] ? toState(rows[0]) : undefined);
+        if (!state) {
+          await query('DELETE FROM login_attempt WHERE name_key = $1', [key]);
+        } else {
+          await query(
+            `INSERT INTO login_attempt (name_key, failed_at, pending_at, locked_until, expires_at)
+             VALUES ($1, $2, $3, $4, $5)
+             ON CONFLICT (name_key) DO UPDATE SET failed_at = EXCLUDED.failed_at,
+               pending_at = EXCLUDED.pending_at, locked_until = EXCLUDED.locked_until,
+               expires_at = EXCLUDED.expires_at`,
+            [key, state.failedAt, state.pendingAt, state.lockedUntil, state.expiresAt],
+          );
+        }
+        return result;
+      }),
+    ),
+
+  purgeExpired: (now) =>
+    use(async (query) => {
+      await query('DELETE FROM access WHERE expires_at <= $1', [now]);
+      await query('DELETE FROM login_attempt WHERE expires_at <= $1', [now]);
+    }),
+});

@@ -1,4 +1,5 @@
 /** Interface do armazenamento da aplicação (contracts/storage.md). */
+import type { AccountStore } from './accounts.js';
 
 /** Conjunto fechado: nenhum texto vindo do aviso é gravado (data-model). */
 export const NOTICE_TYPES = ['messages.upsert', 'connection.update', 'other'] as const;
@@ -25,6 +26,7 @@ export interface Storage {
   isAvailable(): Promise<boolean>;
   readNotices(): Promise<Notices>;
   recordNotice(event: string): Promise<void>;
+  readonly accounts: AccountStore;
 }
 
 /** Falha sem detalhes de propósito: o erro do banco pode citar endereços e valores. */

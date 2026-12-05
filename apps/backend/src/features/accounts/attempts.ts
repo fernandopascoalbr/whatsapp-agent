@@ -1,5 +1,6 @@
 // Limite de tentativas por nome, em regra pura: o relógio vem de fora e a atomicidade é do
 // armazenamento (plan, "Limite de tentativas").
+import type { AttemptState } from '../../storage/index.js';
 
 /** Máximo de senhas conferidas antes do bloqueio, contando as ainda em conferência. */
 const LIMIT = 5;
@@ -7,14 +8,6 @@ const WINDOW_MS = 15 * 60_000;
 const LOCK_MS = 15 * 60_000;
 /** Reserva sem conclusão (queda do processo ou do armazenamento) deixa de valer. */
 const PENDING_MS = 60_000;
-
-export interface AttemptState {
-  failedAt: Date[];
-  pendingAt: Date[];
-  lockedUntil: Date | null;
-  /** Quando o controle perde todo efeito. */
-  expiresAt: Date;
-}
 
 /** `state` ausente: não há o que guardar sobre o nome. */
 interface Step<T> {

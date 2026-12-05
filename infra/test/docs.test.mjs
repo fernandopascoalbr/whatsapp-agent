@@ -153,3 +153,41 @@ describe('docs/organization.md (FR-001)', () => {
     });
   }
 });
+
+describe('docs/whatsapp-pairing.md usa os textos da interface em inglês', () => {
+  const guide = read('docs/whatsapp-pairing.md');
+  const catalog = Object.fromEntries(
+    [...read('apps/web/src/shared/i18n/messages/en.ts').matchAll(/^ {2}'([\w.]+)':\s*'([^']*)',$/gm)].map(
+      (match) => [match[1], match[2]],
+    ),
+  );
+  const messages = Object.values(catalog);
+  const states = Object.entries(catalog)
+    .filter(([key]) => /^(state|session\.state)\./.test(key))
+    .map(([, text]) => text);
+  /** Tudo o que a interface pode mostrar: mensagens e linhas de estado preenchidas. */
+  const shown = new Set(
+    [...messages, ...messages.flatMap((text) => states.map((state) => text.replace('{state}', state)))]
+      .flatMap((text) => [text, text.replace(/\.$/, '')]),
+  );
+  // O nome do idioma no seletor não é do catálogo.
+  shown.add('English');
+  const quoted = [...guide.replace(/```[\s\S]*?```/g, '').matchAll(/"([^"\n]+)"/g)].map((m) => m[1]);
+
+  it('lê o catálogo e encontra rótulos no roteiro', () => {
+    assert.ok(messages.length >= 30);
+    for (const label of ['Pair', 'Disconnect', 'Sign in', 'Operator secret']) {
+      assert.ok(quoted.includes(label), label);
+    }
+  });
+
+  it('cada texto entre aspas existe na interface', () => {
+    assert.deepEqual(quoted.filter((label) => !shown.has(label)), []);
+  });
+
+  it('cita o armazenamento e onde os avisos ficam retidos', () => {
+    assert.match(guide, /armazenamento/i);
+    assert.ok(guide.includes('`appdb_data`'));
+    assert.match(guide, /cinco\s+partes/);
+  });
+});

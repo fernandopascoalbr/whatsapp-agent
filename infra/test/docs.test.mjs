@@ -85,3 +85,31 @@ describe('docs/architecture.md', () => {
     assert.match(architecture, /^## Comunicações proibidas$/m);
   });
 });
+
+describe('docs/organization.md (FR-001)', () => {
+  const organization = read('docs/organization.md');
+  const rules = [...new Set(read('infra/test/boundaries.test.mjs').match(/\b[BW]\d-[a-z]+\b/g))];
+  /** Texto de um roteiro, do título até o próximo. */
+  const recipe = (title) =>
+    organization.split(/^(?=#{1,3} )/m).find((part) => part.startsWith(`### ${title}\n`)) ?? '';
+
+  it('descreve todas as regras verificadas', () => {
+    assert.equal(rules.length, 11);
+    for (const rule of rules) assert.ok(organization.includes(`\`${rule}\``), rule);
+  });
+
+  const SAFETY = [/proteção de acesso/i, /validação de entrada/i, /códigos? estáve/i, /log sem dados/i];
+  for (const [title, required] of [
+    ['Nova tela', []],
+    ['Nova operação do backend', SAFETY],
+    ['Nova mensagem', []],
+    ['Nova cor', []],
+    ['Novo dado persistido', [...SAFETY, /etapa de evolução/i, /conferência de retenção/i]],
+  ]) {
+    it(`traz o roteiro: ${title}`, () => {
+      const text = recipe(title);
+      assert.ok(text.length > 100, title);
+      for (const pattern of required) assert.match(text, pattern);
+    });
+  }
+});

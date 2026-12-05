@@ -1,0 +1,151 @@
+# Ambiente na execução construída. Desenho, redes e saúde: docs/architecture.md.
+name: whatsapp-agent
+
+x-healthcheck: &healthcheck
+  interval: 5s
+  timeout: 5s
+  retries: 5
+  start_period: 30s
+
+services:
+  web:
+    build:
+      context: .
+      dockerfile: apps/web/Dockerfile
+      target: runtime
+    # Única porta publicada, e somente em loopback: o navegador abre a interface e usa /api/.
+    ports:
+      - "127.0.0.1:${WEB_PORT:-8080}:8080"
+    networks: [edge]
+    depends_on:
+      backend:
+        condition: service_healthy
+    healthcheck:
+      <<: *healthcheck
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/"]
+    restart: unless-stopped
+
+  backend:
+    build:
+      context: .
+      dockerfile: apps/backend/Dockerfile
+      target: runtime
+    environment:
+      OPERATOR_SECRET: "${OPERATOR_SECRET:?defina OPERATOR_SECRET no .env}"
+      EVOLUTION_API_KEY: "${EVOLUTION_API_KEY:?defina EVOLUTION_API_KEY no .env}"
+      WEBHOOK_SECRET: "${WEBHOOK_SECRET:?defina WEBHOOK_SECRET no .env}"
+      EVOLUTION_BASE_URL: "http://evolution:8080"
+      DATA_DIR: "/data"
+    volumes:
+      - backend_data:/data
+    networks: [edge, integration]
+    healthcheck:
+      <<: *healthcheck
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:3000/health/live"]
+    restart: unless-stopped
+
+  evolution:
+    # Imagem derivada: toda a saída passa pelo filtro de falha fechada.
+    build:
+      context: .
+      dockerfile: infra/evolution/Dockerfile
+    # A imagem embute um .env de exemplo permissivo: toda chave relevante é definida aqui.
+    environment:
+      SERVER_PORT: "8080"
+      SERVER_DISABLE_MANAGER: "true"
+      SERVER_DISABLE_DOCS: "true"
+      AUTHENTICATION_API_KEY: "${EVOLUTION_API_KEY:?defina EVOLUTION_API_KEY no .env}"
+      AUTHENTICATION_EXPOSE_IN_FETCH_INSTANCES: "false"
+      DATABASE_PROVIDER: "postgresql"
+      DATABASE_CONNECTION_URI: "postgresql://evolution:${POSTGRES_PASSWORD:?defina POSTGRES_PASSWORD no .env}@postgres:5432/evolution"
+      # Retenção mínima (research R3).
+      DATABASE_SAVE_DATA_INSTANCE: "true"
+      DATABASE_SAVE_DATA_NEW_MESSAGE: "false"
+      DATABASE_SAVE_MESSAGE_UPDATE: "false"
+      DATABASE_SAVE_DATA_CONTACTS: "false"
+      DATABASE_SAVE_DATA_CHATS: "false"
+      DATABASE_SAVE_DATA_LABELS: "false"
+      DATABASE_SAVE_DATA_HISTORIC: "false"
+      DATABASE_SAVE_IS_ON_WHATSAPP: "false"
+      CACHE_REDIS_ENABLED: "false"
+      CACHE_LOCAL_ENABLED: "true"
+      # Sem telemetria, relatório de erros ou integrações externas (research R8).
+      # TELEMETRY_ENABLED ausente equivale a ligado.
+      TELEMETRY_ENABLED: "false"
+      SENTRY_DSN: ""
+      PROMETHEUS_METRICS: "false"
+      WEBHOOK_GLOBAL_ENABLED: "false"
+      WEBHOOK_EVENTS_ERRORS: "false"
+      WEBHOOK_RETRY_MAX_ATTEMPTS: "3"
+      RABBITMQ_ENABLED: "false"
+      SQS_ENABLED: "false"
+      KAFKA_ENABLED: "false"
+      NATS_ENABLED: "false"
+      PUSHER_ENABLED: "false"
+      WEBSOCKET_ENABLED: "false"
+      S3_ENABLED: "false"
+      CHATWOOT_ENABLED: "false"
+      TYPEBOT_ENABLED: "false"
+      OPENAI_ENABLED: "false"
+      DIFY_ENABLED: "false"
+      N8N_ENABLED: "false"
+      EVOAI_ENABLED: "false"
+      FLOWISE_ENABLED: "false"
+      DEL_INSTANCE: "false"
+      # Segunda camada: o filtro de saída é a proteção principal.
+      LOG_LEVEL: "ERROR,WARN"
+      LOG_COLOR: "false"
+      LOG_BAILEYS: "fatal"
+      CHECKPOINT_DISABLE: "1"
+      PRISMA_HIDE_UPDATE_MESSAGE: "1"
+      NPM_CONFIG_UPDATE_NOTIFIER: "false"
+    volumes:
+      - evolution_instances:/evolution/instances
+    networks: [integration, data]
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      <<: *healthcheck
+      # GET / consultaria web.whatsapp.com; a consulta autenticada exige a API e o banco.
+      test: ["CMD", "node", "/guard/healthcheck.mjs"]
+      start_period: 120s
+    restart: unless-stopped
+
+  postgres:
+    image: postgres:17.12-alpine3.24
+    # Nenhuma instrução, parâmetro ou mensagem de erro com valores vai para o log (research R4).
+    command:
+      - postgres
+      - -c
+      - log_statement=none
+      - -c
+      - log_min_messages=log
+      - -c
+      - log_min_error_statement=panic
+      - -c
+      - log_error_verbosity=terse
+      - -c
+      - log_parameter_max_length_on_error=0
+    environment:
+      POSTGRES_USER: "evolution"
+      POSTGRES_DB: "evolution"
+      POSTGRES_PASSWORD: "${POSTGRES_PASSWORD:?defina POSTGRES_PASSWORD no .env}"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    networks: [data]
+    healthcheck:
+      <<: *healthcheck
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1"]
+    restart: unless-stopped
+
+networks:
+  edge:
+  integration:
+  data:
+    internal: true
+
+volumes:
+  postgres_data:
+  evolution_instances:
+  backend_data:

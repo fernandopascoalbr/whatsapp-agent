@@ -80,7 +80,7 @@ e redefinida, tudo pela API.
 - [X] T029 [US1] `features/accounts/admin-command.ts`, entrada `apps/backend/src/admin.ts`, e em `storage/` a conexão que só confere a versão sem aplicar etapas (teste em `test/postgres-storage.test.ts`); admitir `admin.ts` como arquivo solto em `infra/test/boundaries.test.mjs` e `docs/organization.md`. Teste: T028
 - [X] T030 [US1] Testes em `infra/test/admin.test.mjs`: argumentos extras recusados sem eco, ambiente parado, `-T` sem terminal, código repassado
 - [X] T031 [US1] `infra/scripts/admin.mjs` e scripts `admin:create`/`admin:recover` no `package.json` da raiz; conferir que `apps/backend/Dockerfile` (runtime e dev) leva `dist/admin.js`. Teste: T030
-- [ ] T032 [US1] Caso em `apps/backend/test-storage/admin.test.ts`: aplicação no ar com administrador bloqueado e com acesso aberto; o comando, com outro `PostgresStorage`, redefine; sem reiniciar, o acesso antigo é recusado, o bloqueio sumiu, a senha nova entra, contas comuns e avisos não mudam; com banco sem etapas o comando falha e nada cria (US1.9)
+- [X] T032 [US1] Caso em `apps/backend/test-storage/admin.test.ts`: aplicação no ar com administrador bloqueado e com acesso aberto; o comando, com outro `PostgresStorage`, redefine; sem reiniciar, o acesso antigo é recusado, o bloqueio sumiu, a senha nova entra, contas comuns e avisos não mudam; com banco sem etapas o comando falha e nada cria (US1.9)
 
 **Verificação**: `pnpm verify && pnpm test:storage`
 

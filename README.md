@@ -7,6 +7,9 @@ PostgreSQL, em um ambiente local com docker-compose.
   modos e retenção.
 - [Pareamento e desconexão](docs/whatsapp-pairing.md): **leia antes de parear um número.** Mensagens
   reais passam por este ambiente.
+- Desenvolvimento pelos agentes (`/coordenar`): [produto](docs/produto.md),
+  [roadmap](docs/roadmap.md), [decisões](docs/decisoes.md),
+  [validação final](docs/validacao-final.md) e [relatórios](reports/README.md).
 
 ## Pré-requisitos
 

@@ -95,6 +95,7 @@ Rationale: decidir sem requisito concreto cria estrutura que depois precisa ser 
 | Backend                 | NestJS                   |
 | Integração com WhatsApp | Evolution API            |
 | Ambiente (inicial)      | docker-compose           |
+| Banco da aplicação      | PostgreSQL               |
 
 Trocar qualquer item desta tabela exige emenda a esta constitution. Escolhas não listadas
 pertencem ao plan da feature que precisar delas.
@@ -104,17 +105,28 @@ pertencem ao plan da feature que precisar delas.
 - Toda feature MUST seguir o Spec Kit: spec, plan, tasks, analyze, implement e converge.
 - O spec descreve o quê e o porquê; decisões técnicas pertencem ao plan.
 - Tarefas MUST indicar o caminho dos arquivos e o teste ou comando de verificação associado.
-- O desenvolvimento MUST ocorrer em branch `feat/<feature>`, em worktree isolado, sem commits
-  diretos na `main`.
+- O desenvolvimento MUST ocorrer em branch `feat/<feature>`, criada a partir da `develop`, em
+  worktree isolado, sem commits nem push diretos na `develop` ou na `main`.
 - Antes de abrir um PR, build, testes e lint MUST passar, e o resultado MUST constar no PR.
   Quando a feature alterar o ambiente, a subida via docker-compose MUST ser verificada.
-- A revisão e o merge de PRs MUST ser feitos por um humano.
+- PRs de feature MUST ter a `develop` como destino. O merge na `develop` MAY ser automático
+  somente quando o Tech Lead e o Auditor aprovarem, os gates acima passarem no último commit e o
+  PR não alterar esta constitution nem `.claude/`.
+- A promoção da `develop` para a `main` MUST ser feita por um humano.
+- Specs e plans dispensam aprovação humana. O Auditor MUST procurar lacunas antes do plan e
+  antes do merge.
+- Dúvidas MUST ser decididas pelo agente e registradas em `docs/decisoes.md`. O agente MUST parar
+  e avisar o humano somente quando a decisão envolver gasto de dinheiro, segredos reais, perda de
+  dados, risco jurídico ou exigir violar esta constitution.
+- Verificações que dependem de pessoa, conta ou chave reais MUST ser registradas em
+  `docs/validacao-final.md` e não bloqueiam o merge na `develop`. Agentes MUST NOT marcá-las como
+  concluídas.
 
 ## Governance
 
 - Esta constitution prevalece sobre templates, specs, plans e demais práticas do projeto.
 - Emendas MUST ser propostas em PR, com motivo e impacto descritos, e aprovadas por um humano.
-  Quando afetarem código existente, MUST incluir o plano de adequação.
+  Agentes MUST NOT fazer o merge de emendas. Quando afetarem código existente, MUST incluir o plano de adequação.
 - Versionamento semântico: MAJOR para remoção ou redefinição incompatível de princípio; MINOR
   para princípio ou seção nova ou ampliação relevante; PATCH para esclarecimentos e redação.
 - Todo plan MUST registrar o Constitution Check, e toda revisão do Tech Lead MUST verificar a
@@ -122,4 +134,4 @@ pertencem ao plan da feature que precisar delas.
 - Exceções a regras MUST ser justificadas em Complexity Tracking no plan e aprovadas por um
   humano. Princípios marcados como NÃO NEGOCIÁVEL não admitem exceção.
 
-**Version**: 1.0.0 | **Ratified**: 2026-12-05 | **Last Amended**: 2026-12-05
+**Version**: 2.0.0 | **Ratified**: 2026-12-05 | **Last Amended**: 2026-12-05

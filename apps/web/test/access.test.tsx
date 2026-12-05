@@ -57,7 +57,8 @@ describe('acesso por conta', () => {
   const fill = (label: string, value: string) =>
     fireEvent.change(field(label), { target: { value } });
   const alertText = () => screen.queryByRole('alert')?.textContent ?? null;
-  const loginForm = () => screen.queryByLabelText('Access name');
+  // Pelo botão: o rótulo "Access name" também existe no formulário de conta nova.
+  const loginForm = () => screen.queryByRole('button', { name: 'Sign in' });
   const accountName = () => screen.queryByTestId('account-name')?.textContent ?? null;
 
   async function signIn(name = ADMIN, password = PASSWORD) {

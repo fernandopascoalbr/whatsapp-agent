@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { ChangePassword, type Identity, logout } from '../features/accounts';
+import { AccountsPanel, ChangePassword, type Identity, logout } from '../features/accounts';
 import { NoticesPanel } from '../features/notices';
 import { SessionPanel } from '../features/session';
 import { type Alerts, useAlerts } from '../shared/alerts';
@@ -72,6 +72,7 @@ export function Workspace({ identity, failure, onLeave, onPasswordChanged }: Pro
         )}
       </Card>
       {administrator && <WhatsApp alerts={alerts} />}
+      {administrator && <AccountsPanel alerts={alerts} />}
       <Card aria-label={t('password.region')}>
         <CardTitle>{t('password.heading')}</CardTitle>
         <ChangePassword onChanged={onPasswordChanged} onEnded={onLeave} />

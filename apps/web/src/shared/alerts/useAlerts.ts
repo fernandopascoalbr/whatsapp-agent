@@ -7,7 +7,7 @@ import type { MessageKey } from '../i18n';
  * próxima ação; o de uma consulta periódica (`access`, `session`, `renewal`, `notices`) sai quando
  * ela volta a ter sucesso.
  */
-const SOURCES = ['pair', 'action', 'access', 'session', 'renewal', 'notices'] as const;
+const SOURCES = ['pair', 'action', 'access', 'session', 'renewal', 'notices', 'accounts'] as const;
 export type Source = (typeof SOURCES)[number];
 
 /** Códigos do backend que têm mensagem própria; os demais são falha genérica. */

@@ -6,7 +6,16 @@ import { App } from '../src/app/App';
 import { type Catalogs, I18nProvider, LANGUAGE_NAMES, PRODUCT_NAME } from '../src/shared/i18n';
 import { en } from '../src/shared/i18n/messages/en';
 import { es } from '../src/shared/i18n/messages/es';
-import { ADMIN, COMMON, failure, fakeBackend, json, NEW_PASSWORD, PASSWORD, PROVISIONAL } from './fake-backend';
+import {
+  ADMIN,
+  COMMON,
+  failure,
+  fakeBackend,
+  json,
+  NEW_PASSWORD,
+  PASSWORD,
+  PROVISIONAL,
+} from './fake-backend';
 
 const AT = '2026-01-01T12:00:00.000Z';
 const ATTRIBUTES = [
@@ -33,20 +42,29 @@ const PSEUDO = { en: markers(en), es: markers(es) } as Catalogs;
 const exceptions = () => [
   PRODUCT_NAME,
   ...Object.values(LANGUAGE_NAMES),
-  new Intl.DateTimeFormat('en', { dateStyle: 'short', timeStyle: 'medium' }).format(new Date(AT)),
+  // Nomes de acesso listados na gestão de contas.
+  ADMIN,
+  COMMON,
+  PROVISIONAL,
+  'criada.teste',
+  new Intl.DateTimeFormat('en', {
+    dateStyle: 'short',
+    timeStyle: 'medium',
+  }).format(new Date(AT)),
 ];
 
 function strays(): string[] {
   const texts = [document.title];
   const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
-  for (let node = walker.nextNode(); node; node = walker.nextNode()) texts.push(node.textContent ?? '');
+  for (let node = walker.nextNode(); node; node = walker.nextNode())
+    texts.push(node.textContent ?? '');
   for (const element of document.body.querySelectorAll('*')) {
     for (const name of ATTRIBUTES) texts.push(element.getAttribute(name) ?? '');
   }
   return texts.filter((text) => {
     let rest = text;
     // Marcadores podem estar uns dentro dos outros, por causa dos parâmetros.
-    for (let previous = ''; previous !== rest; ) {
+    for (let previous = ''; previous !== rest;) {
       previous = rest;
       rest = rest.replace(/⟦[^⟦⟧]*⟧/g, ' ');
     }
@@ -107,7 +125,9 @@ describe('regra pseudo', () => {
   const inputs = () => [...document.querySelectorAll('input')];
   const type = (values: string[]) =>
     values.forEach((value, index) =>
-      fireEvent.change(inputs()[index] as HTMLInputElement, { target: { value } }),
+      fireEvent.change(inputs()[index] as HTMLInputElement, {
+        target: { value },
+      }),
     );
 
   async function signIn(name = ADMIN, password = PASSWORD) {
@@ -152,7 +172,12 @@ describe('regra pseudo', () => {
   });
 
   it('acesso não conferido e administrador ausente', async () => {
-    health = async () => json({ backend: 'available', administrator: 'missing', whatsappIntegration: 'available' });
+    health = async () =>
+      json({
+        backend: 'available',
+        administrator: 'missing',
+        whatsappIntegration: 'available',
+      });
     await show();
     expectOnlyMarkers();
     cleanup();
@@ -197,7 +222,10 @@ describe('regra pseudo', () => {
 
   for (const [name, answer] of [
     ['disponível', () => json({ backend: 'available', whatsappIntegration: 'available' })],
-    ['não autenticada', () => json({ backend: 'available', whatsappIntegration: 'unauthenticated' })],
+    [
+      'não autenticada',
+      () => json({ backend: 'available', whatsappIntegration: 'unauthenticated' }),
+    ],
     ['indisponível', () => json({ backend: 'available', whatsappIntegration: 'unavailable' })],
     ['backend sem resposta', () => failure(502, 'X')],
   ] as const) {
@@ -251,10 +279,44 @@ describe('regra pseudo', () => {
     backend.notices = {
       total: 28,
       lastReceivedAt: AT,
-      types: { 'messages.upsert': entry, 'connection.update': entry, other: entry, novo: entry },
+      types: {
+        'messages.upsert': entry,
+        'connection.update': entry,
+        other: entry,
+        novo: entry,
+      },
     };
     await advance(5000);
     expect(screen.getAllByRole('row').length).toBe(5);
+    expectOnlyMarkers();
+  });
+
+  it('gestão de contas: lista, criação, estado e nova senha provisória', async () => {
+    await show();
+    await signIn();
+    expectOnlyMarkers();
+    const submit = async (name: string) => {
+      // Os dois primeiros campos da área do administrador são os da conta nova.
+      type([name, PASSWORD]);
+      await click('accounts.create');
+    };
+    await submit('criada.teste');
+    expectOnlyMarkers();
+    await submit('criada.teste');
+    expect(screen.getByRole('alert')).toBeTruthy();
+    expectOnlyMarkers();
+    const first = (key: string) =>
+      screen.getAllByRole('button', { name: `⟦${key} ⟧` })[0] as HTMLElement;
+    fireEvent.click(first('accounts.deactivate'));
+    await advance(0);
+    expect(first('accounts.reactivate')).toBeTruthy();
+    expectOnlyMarkers();
+    fireEvent.click(first('accounts.newPassword'));
+    expectOnlyMarkers();
+    fireEvent.change(screen.getByLabelText('⟦accounts.newPassword ⟧'), {
+      target: { value: NEW_PASSWORD },
+    });
+    await click('accounts.savePassword');
     expectOnlyMarkers();
   });
 

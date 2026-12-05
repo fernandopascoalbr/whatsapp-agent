@@ -26,6 +26,8 @@ export default defineConfig({
       },
     },
   },
+  // A prévia serve só à suíte de navegador, que simula /api/: nada é repassado.
+  preview: { proxy: {} },
   test: {
     environment: 'happy-dom',
     include: ['test/**/*.test.ts', 'test/**/*.test.tsx'],

@@ -9,15 +9,32 @@ const ROOT = fileURLToPath(new URL('../../', import.meta.url));
 
 const SERVICES = {
   web: { networks: ['edge'], volumes: [] },
-  backend: { networks: ['edge', 'integration'], volumes: ['backend_data:/data'] },
+  backend: { networks: ['edge', 'integration', 'storage'], volumes: ['backend_data:/data:ro'] },
+  appdb: { networks: ['storage'], volumes: ['appdb_data:/var/lib/postgresql/data'] },
   evolution: {
     networks: ['data', 'integration'],
     volumes: ['evolution_instances:/evolution/instances'],
   },
   postgres: { networks: ['data'], volumes: ['postgres_data:/var/lib/postgresql/data'] },
 };
-const NETWORKS = ['data', 'edge', 'integration'];
-const VOLUMES = ['backend_data', 'evolution_instances', 'postgres_data'];
+const NETWORKS = ['data', 'edge', 'integration', 'storage'];
+const INTERNAL = ['data', 'storage'];
+const VOLUMES = ['appdb_data', 'backend_data', 'evolution_instances', 'postgres_data'];
+
+/** Comunicações proibidas: o par não pode ter rede em comum. */
+const FORBIDDEN_PAIRS = [
+  ['web', 'evolution'],
+  ['web', 'postgres'],
+  ['web', 'appdb'],
+  ['backend', 'postgres'],
+  ['evolution', 'appdb'],
+];
+
+/** Cada senha de banco só chega às partes da própria instância (FR-019). */
+const DATABASE_PASSWORDS = [
+  { name: 'POSTGRES_PASSWORD', owner: 'postgres', allowed: ['postgres', 'evolution'] },
+  { name: 'APP_DB_PASSWORD', owner: 'appdb', allowed: ['appdb', 'backend'] },
+];
 
 const disabled = [
   'DATABASE_SAVE_DATA_NEW_MESSAGE',
@@ -78,7 +95,11 @@ export function findViolations(config) {
   if (!same(Object.keys(config.networks ?? {}), NETWORKS)) {
     found.push(`redes diferentes do plan: ${Object.keys(config.networks ?? {}).join(', ')}`);
   }
-  if (config.networks?.data?.internal !== true) found.push('a rede data deve ser interna');
+  for (const network of INTERNAL) {
+    if (config.networks?.[network]?.internal !== true) {
+      found.push(`a rede ${network} deve ser interna`);
+    }
+  }
   if (!same(Object.keys(config.volumes ?? {}), VOLUMES)) {
     found.push(`volumes diferentes do plan: ${Object.keys(config.volumes ?? {}).join(', ')}`);
   }
@@ -103,16 +124,32 @@ export function findViolations(config) {
     if (!same(Object.keys(service.networks ?? {}), expected.networks)) {
       found.push(`${name}: redes diferentes do plan`);
     }
-    const mounts = (service.volumes ?? []).map((volume) =>
-      volume.type === 'volume' ? `${volume.source}:${volume.target}` : `${volume.type}:${volume.target}`,
-    );
+    const mounts = (service.volumes ?? []).map((volume) => {
+      if (volume.type !== 'volume') return `${volume.type}:${volume.target}`;
+      return `${volume.source}:${volume.target}${volume.read_only ? ':ro' : ''}`;
+    });
     if (!same(mounts, expected.volumes)) found.push(`${name}: volumes diferentes do plan`);
   }
 
-  const webNetworks = Object.keys(services.web?.networks ?? {});
-  for (const other of ['evolution', 'postgres']) {
-    if (webNetworks.some((network) => network in (services[other]?.networks ?? {}))) {
-      found.push(`web: não pode compartilhar rede com ${other}`);
+  for (const [one, other] of FORBIDDEN_PAIRS) {
+    const networks = Object.keys(services[one]?.networks ?? {});
+    if (networks.some((network) => network in (services[other]?.networks ?? {}))) {
+      found.push(`${one}: não pode compartilhar rede com ${other}`);
+    }
+  }
+
+  // O valor é identificado na própria instância e procurado em toda a definição das demais.
+  for (const { name, owner, allowed } of DATABASE_PASSWORDS) {
+    const value = services[owner]?.environment?.[name];
+    if (!value) {
+      found.push(`${owner}: sem ${name}`);
+      continue;
+    }
+    const written = JSON.stringify(value).slice(1, -1);
+    for (const [service, definition] of Object.entries(services)) {
+      if (!allowed.includes(service) && JSON.stringify(definition).includes(written)) {
+        found.push(`${service}: não pode receber ${name}`);
+      }
     }
   }
 

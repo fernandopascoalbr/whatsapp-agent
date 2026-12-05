@@ -41,8 +41,8 @@ Todos os comandos rodam na raiz do repositório.
    cp .env.example .env
    ```
 
-4. Edite o `.env` e troque os **quatro segredos** (`OPERATOR_SECRET`, `EVOLUTION_API_KEY`,
-   `WEBHOOK_SECRET` e `POSTGRES_PASSWORD`). Gere um valor diferente para cada um:
+4. Edite o `.env` e troque os **cinco segredos** (`OPERATOR_SECRET`, `EVOLUTION_API_KEY`,
+   `WEBHOOK_SECRET`, `POSTGRES_PASSWORD` e `APP_DB_PASSWORD`). Gere um valor diferente para cada um:
 
    ```bash
    openssl rand -hex 32
@@ -76,6 +76,7 @@ O `.env` é ignorado pelo git. Nunca o versione.
 | `EVOLUTION_API_KEY` | sim (segredo) | chave da Evolution API, usada pelo backend |
 | `WEBHOOK_SECRET` | sim (segredo) | autentica os avisos que a Evolution envia ao backend |
 | `POSTGRES_PASSWORD` | sim (segredo) | senha do banco da Evolution; somente `A-Z a-z 0-9 _ -` |
+| `APP_DB_PASSWORD` | sim (segredo) | senha do armazenamento da aplicação, usada pelo backend e pelo `appdb` |
 | `WEB_PORT` | não (padrão `8080`) | porta da máquina, somente em `127.0.0.1`, de 1024 a 65535 |
 
 - Valores que começam com `CHANGE_ME` são recusados, e nenhum valor pode conter o caractere cifrão.

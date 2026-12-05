@@ -28,6 +28,7 @@ Configuração e comandos estão no [README](../README.md). O pareamento de um n
 | `backend` | construída: `node:24.23.0-alpine3.24` | estado, acesso de operador, sessão de WhatsApp, avisos | 3000 | `edge`, `integration` | `backend_data` em `/data` |
 | `evolution` | derivada de `evoapicloud/evolution-api:v2.3.8`, fixada por digest | integração de WhatsApp | 8080 | `integration`, `data` | `evolution_instances` em `/evolution/instances` |
 | `postgres` | `postgres:17.12-alpine3.24` | persistência da Evolution | 5432 | `data` (interna, sem saída externa) | `postgres_data` |
+| `appdb` | derivada de `postgres:17.12-alpine3.24` | armazenamento da aplicação | 5432 | `storage` (interna, sem saída externa) | `appdb_data` |
 
 O nome do projeto compose é `whatsapp-agent`. Todas as partes usam `restart: unless-stopped`.
 

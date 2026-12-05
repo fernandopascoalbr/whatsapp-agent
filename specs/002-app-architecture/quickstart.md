@@ -92,6 +92,26 @@ construídas.
 | desenvolvimento: texto do catálogo | `pnpm env:dev`; alterado `status.heading` em `en.ts`, até o Vite servir o texto novo | 0,6 s (desfeito em 0,6 s) | 10 s |
 | desenvolvimento: resposta do backend | campo temporário em `/api/health`, até a resposta mudar | 1,8 s (desfeito em 1,5 s) | 10 s |
 
+### 2026-12-05: gate final (T048), código em `c3b8008`
+
+Mesma máquina, `COMPOSE_PROJECT_NAME=whatsapp-agent-002`, 15 GB livres.
+
+| Comando | Resultado |
+|---|---|
+| `pnpm run pipeline` | código 0 em 27 s (com cache): web 185, backend 164, infra 346 testes, 0 falhas; cinco partes `healthy` |
+| `pnpm check:env` | código 0: execução construída e desenvolvimento |
+| `pnpm check:secrets` | código 0: 0 ocorrências |
+| `pnpm check:retention` | código 0: tabelas da Evolution com 0 linhas, `app.public.notice` 0, `notices.json` ausente |
+| `pnpm verify:real` | código 0 em 1358 s: armazenamento 14 testes; navegador 114 testes; ambiente `atualizacao` (80 s), `novo` (211 s), `indisponibilidade` (283 s), `prazo` (360 s) e `credencial` (392 s) |
+| `git diff --name-only develop...HEAD` | sem `.claude/`, constitution ou `CLAUDE.md` |
+| `git ls-files` | de arquivos de ambiente, só `.env.example` |
+
+Limpeza: `pnpm env:down` feito e nenhum recurso `whatsapp-agent-verify*` ou
+`whatsapp-agent-storage-test*` sobrou. `pnpm env:clean` e a remoção das imagens
+`whatsapp-agent-002-*` **não foram feitos**: a execução foi negada pela permissão da sessão. Restam os
+volumes `whatsapp-agent-002_*` e as imagens `whatsapp-agent-002-*`. Os recursos `whatsapp-agent_*`
+(001) não foram tocados.
+
 ## Pendências humanas
 
 Registradas em `docs/validacao-final.md` (FR-031).

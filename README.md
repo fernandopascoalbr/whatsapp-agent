@@ -102,6 +102,7 @@ segredos da sua configuração.
 |---|---|
 | `pnpm env:up` | constrói e sobe a aplicação (execução construída); termina com o ambiente saudável ou falha citando a parte |
 | `pnpm env:dev` | sobe no modo de desenvolvimento e fica anexado ao terminal |
+| `pnpm env:rotate` | aplica a senha nova de `APP_DB_PASSWORD` no armazenamento e sobe o ambiente |
 | `pnpm env:ps` | estado e saúde de cada parte |
 | `pnpm env:logs` | logs; para uma parte só: `pnpm env:logs backend` |
 | `pnpm env:down` | para e remove os contêineres; **preserva** os dados |

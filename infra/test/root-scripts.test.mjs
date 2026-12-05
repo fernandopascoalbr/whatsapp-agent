@@ -21,9 +21,11 @@ describe('comandos da raiz (contracts/environment.md)', () => {
       'env:logs',
       'env:down',
       'env:clean',
+      'env:rotate',
       'check:env',
       'check:secrets',
       'check:retention',
+      'test:storage',
     ]) {
       assert.ok(scripts[name], name);
     }

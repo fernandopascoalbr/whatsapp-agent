@@ -1,9 +1,11 @@
 import { type FormEvent, useState } from 'react';
+import { type MessageKey, useI18n } from '../../shared/i18n';
 import { login } from './api';
 
 export function Login({ onEnter }: { onEnter: () => void }) {
+  const { t } = useI18n();
   const [secret, setSecret] = useState('');
-  const [error, setError] = useState<string>();
+  const [error, setError] = useState<MessageKey>();
 
   async function submit(event: FormEvent) {
     event.preventDefault();
@@ -11,14 +13,14 @@ export function Login({ onEnter }: { onEnter: () => void }) {
     const result = await login(secret);
     setSecret('');
     if (result === 'ok') onEnter();
-    else setError(result === 'denied' ? 'Acesso negado.' : 'Não foi possível entrar.');
+    else setError(result === 'denied' ? 'operator.accessDenied' : 'operator.signInFailed');
   }
 
   return (
     // Campo sem `name`: o segredo nunca vai para a URL, nem se o envio escapar do script.
     <form method="post" onSubmit={submit}>
       <label>
-        Segredo de operador
+        {t('operator.secret')}
         <input
           type="password"
           autoComplete="off"
@@ -26,8 +28,8 @@ export function Login({ onEnter }: { onEnter: () => void }) {
           onChange={(event) => setSecret(event.target.value)}
         />
       </label>
-      <button type="submit">Entrar</button>
-      {error && <p role="alert">{error}</p>}
+      <button type="submit">{t('operator.signIn')}</button>
+      {error && <p role="alert">{t(error)}</p>}
     </form>
   );
 }

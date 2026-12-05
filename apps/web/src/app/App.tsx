@@ -1,12 +1,18 @@
 import { StatusPanel } from '../features/status';
+import { LanguageSelector, PRODUCT_NAME } from '../shared/i18n';
 import { OperatorPanel } from './OperatorPanel';
 
 export function App() {
   return (
-    <main>
-      <h1>WhatsApp Agent</h1>
-      <StatusPanel />
-      <OperatorPanel />
-    </main>
+    <>
+      <header>
+        <h1>{PRODUCT_NAME}</h1>
+        <LanguageSelector />
+      </header>
+      <main>
+        <StatusPanel />
+        <OperatorPanel />
+      </main>
+    </>
   );
 }

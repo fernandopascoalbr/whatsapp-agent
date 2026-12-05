@@ -1,5 +1,6 @@
 import { useCallback, useState } from 'react';
 import { RequestError, UnauthorizedError } from '../api';
+import type { MessageKey } from '../i18n';
 
 /**
  * Alertas por origem, em ordem de exibição. O de uma ação do operador (`pair`, `action`) fica até a
@@ -9,24 +10,28 @@ import { RequestError, UnauthorizedError } from '../api';
 const SOURCES = ['pair', 'action', 'session', 'renewal', 'notices'] as const;
 export type Source = (typeof SOURCES)[number];
 
-function describeFailure(error: unknown): string {
-  if (error instanceof RequestError && error.status === 409) return 'Já há um número conectado.';
-  if (error instanceof RequestError && error.status === 503) {
-    return 'Integração de WhatsApp indisponível.';
-  }
-  return 'Não foi possível concluir a operação.';
+/** Códigos do backend que têm mensagem própria; os demais são falha genérica. */
+const BY_CODE: Record<string, MessageKey> = {
+  SESSION_ALREADY_CONNECTED: 'error.sessionAlreadyConnected',
+  INTEGRATION_UNAVAILABLE: 'error.integrationUnavailable',
+  STORAGE_UNAVAILABLE: 'error.storageUnavailable',
+};
+
+function describeFailure(error: unknown): MessageKey {
+  const code = error instanceof RequestError ? (error.code ?? '') : '';
+  return (Object.hasOwn(BY_CODE, code) && BY_CODE[code]) || 'error.generic';
 }
 
 export interface Alerts {
-  /** O único alerta visível. */
-  current: string | undefined;
+  /** A mensagem do único alerta visível: guarda-se a chave, nunca o texto traduzido. */
+  current: MessageKey | undefined;
   /** Registra a falha de uma origem; sem acesso de operador, avisa quem chamou. */
   handle(source: Source, failure: unknown): void;
   clear(...sources: Source[]): void;
 }
 
 export function useAlerts(onUnauthorized: () => void): Alerts {
-  const [alerts, setAlerts] = useState<Partial<Record<Source, string>>>({});
+  const [alerts, setAlerts] = useState<Partial<Record<Source, MessageKey>>>({});
 
   const handle = useCallback(
     (source: Source, failure: unknown) => {

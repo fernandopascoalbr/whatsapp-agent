@@ -1,9 +1,14 @@
 import { authorized, SLOW_TIMEOUT_MS } from '../../shared/api';
 
-export type SessionState = 'connected' | 'connecting' | 'disconnected' | 'integration_unavailable';
+const STATES = ['connected', 'connecting', 'disconnected', 'integration_unavailable'] as const;
 
-export const fetchSession = async () =>
-  ((await authorized('/api/whatsapp/session')) as { state: SessionState }).state;
+export type SessionState = (typeof STATES)[number] | 'unknown';
+
+/** Um estado que a interface não conhece vira "desconhecido". */
+export async function fetchSession(): Promise<SessionState> {
+  const body = (await authorized('/api/whatsapp/session')) as { state?: unknown } | null;
+  return STATES.find((state) => state === body?.state) ?? 'unknown';
+}
 
 export const requestPairing = async () =>
   (

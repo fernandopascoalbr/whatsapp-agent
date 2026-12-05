@@ -3,9 +3,9 @@ import { authorized, send } from '../../shared/api';
 /** O segredo segue somente no corpo deste pedido; não é guardado em lugar nenhum. */
 export async function login(secret: string): Promise<'ok' | 'denied' | 'failed'> {
   try {
-    const { status } = await send('/api/operator/session', 'POST', { secret });
+    const { status, code } = await send('/api/operator/session', 'POST', { secret });
     if (status === 204) return 'ok';
-    return status === 401 ? 'denied' : 'failed';
+    return code === 'INVALID_CREDENTIALS' ? 'denied' : 'failed';
   } catch {
     return 'failed';
   }

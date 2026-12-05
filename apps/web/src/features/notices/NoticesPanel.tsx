@@ -1,11 +1,13 @@
 import { useState } from 'react';
 import type { Alerts } from '../../shared/alerts';
+import { useI18n } from '../../shared/i18n';
 import { usePolling } from '../../shared/polling';
 import { fetchNotices, type Notices } from './api';
 import { NoticesTable } from './NoticesTable';
 
 /** Avisos recebidos. A falha da consulta vira alerta, exibido pela composição. */
 export function NoticesPanel({ alerts }: { alerts: Alerts }) {
+  const { t } = useI18n();
   const [notices, setNotices] = useState<Notices>();
 
   usePolling(async (isCurrent) => {
@@ -21,7 +23,7 @@ export function NoticesPanel({ alerts }: { alerts: Alerts }) {
 
   return (
     <>
-      <h3>Avisos recebidos</h3>
+      <h3>{t('notices.heading')}</h3>
       {notices && <NoticesTable notices={notices} />}
     </>
   );

@@ -1,14 +1,16 @@
 import { useState } from 'react';
 import type { Alerts } from '../../shared/alerts';
 import { RequestError } from '../../shared/api';
+import { type MessageKey, useI18n } from '../../shared/i18n';
 import { usePolling } from '../../shared/polling';
 import { disconnectSession, fetchSession, requestPairing, type SessionState } from './api';
 
-const STATES: Record<SessionState, string> = {
-  connected: 'conectado',
-  connecting: 'conectando',
-  disconnected: 'não conectado',
-  integration_unavailable: 'integração indisponível',
+const STATES: Record<SessionState, MessageKey> = {
+  connected: 'session.state.connected',
+  connecting: 'session.state.connecting',
+  disconnected: 'session.state.disconnected',
+  integration_unavailable: 'session.state.integrationUnavailable',
+  unknown: 'state.unknown',
 };
 
 interface Props {
@@ -18,6 +20,7 @@ interface Props {
 
 /** Sessão de WhatsApp e pareamento, com as ações do operador e o alerta visível. */
 export function SessionPanel({ alerts, onLogout }: Props) {
+  const { t } = useI18n();
   const { handle, clear } = alerts;
   const [state, setState] = useState<SessionState>();
   const [qrCode, setQrCode] = useState<string | null>(null);
@@ -64,7 +67,9 @@ export function SessionPanel({ alerts, onLogout }: Props) {
     } catch (failure) {
       if (!isCurrent()) return;
       // `409`: o número conectou entre duas consultas de estado; a próxima mostra isso.
-      if (failure instanceof RequestError && failure.status === 409) clear('renewal');
+      if (failure instanceof RequestError && failure.code === 'SESSION_ALREADY_CONNECTED') {
+        clear('renewal');
+      }
       else handle('renewal', failure);
     }
   }
@@ -105,23 +110,21 @@ export function SessionPanel({ alerts, onLogout }: Props) {
 
   return (
     <>
-      <p data-testid="session-state">Sessão: {state ? STATES[state] : 'verificando'}</p>
+      <p data-testid="session-state">
+        {t('session.status', { state: t(state ? STATES[state] : 'state.checking') })}
+      </p>
       <button type="button" onClick={pair} disabled={busy || state === 'connected'}>
-        Parear
+        {t('session.pair')}
       </button>
       <button type="button" onClick={disconnect} disabled={busy}>
-        Desconectar
+        {t('session.disconnect')}
       </button>
       <button type="button" onClick={leave} disabled={busy}>
-        Sair
+        {t('operator.signOut')}
       </button>
-      {alerts.current && <p role="alert">{alerts.current}</p>}
-      {hint && (
-        <p role="status">
-          QR code ainda não disponível. Se continuar assim, desconecte e pareie novamente.
-        </p>
-      )}
-      {qrCode && <img src={qrCode} alt="QR code de pareamento" width={264} height={264} />}
+      {alerts.current && <p role="alert">{t(alerts.current)}</p>}
+      {hint && <p role="status">{t('session.noQr')}</p>}
+      {qrCode && <img src={qrCode} alt={t('session.qrAlt')} width={264} height={264} />}
     </>
   );
 }

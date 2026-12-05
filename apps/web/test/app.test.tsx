@@ -1,6 +1,6 @@
 import { cleanup, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { App } from '../src/App';
+import { App } from '../src/app/App';
 
 describe('página inicial', () => {
   // Nenhum teste sai da máquina: as chamadas ficam pendentes.

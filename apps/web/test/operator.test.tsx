@@ -1,6 +1,6 @@
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { OperatorPanel } from '../src/OperatorPanel';
+import { OperatorPanel } from '../src/app/OperatorPanel';
 
 const SECRET = 'SENTINELA-segredo-operador';
 const QR = (n: number) => `data:image/png;base64,SENTINELAQR${n}`;

@@ -1,6 +1,6 @@
 import { useState } from 'react';
+import { usePolling } from '../../shared/polling';
 import { fetchHealth, type Health } from './api';
-import { usePolling } from './usePolling';
 
 const LABELS = {
   available: 'disponível',

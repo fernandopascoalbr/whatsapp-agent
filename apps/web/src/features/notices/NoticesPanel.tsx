@@ -1,0 +1,28 @@
+import { useState } from 'react';
+import type { Alerts } from '../../shared/alerts';
+import { usePolling } from '../../shared/polling';
+import { fetchNotices, type Notices } from './api';
+import { NoticesTable } from './NoticesTable';
+
+/** Avisos recebidos. A falha da consulta vira alerta, exibido pela composição. */
+export function NoticesPanel({ alerts }: { alerts: Alerts }) {
+  const [notices, setNotices] = useState<Notices>();
+
+  usePolling(async (isCurrent) => {
+    try {
+      const next = await fetchNotices();
+      if (!isCurrent()) return;
+      setNotices(next);
+      alerts.clear('notices');
+    } catch (failure) {
+      if (isCurrent()) alerts.handle('notices', failure);
+    }
+  }, 5000);
+
+  return (
+    <>
+      <h3>Avisos recebidos</h3>
+      {notices && <NoticesTable notices={notices} />}
+    </>
+  );
+}

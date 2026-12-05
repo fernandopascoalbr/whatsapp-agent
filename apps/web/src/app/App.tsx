@@ -1,5 +1,5 @@
+import { StatusPanel } from '../features/status';
 import { OperatorPanel } from './OperatorPanel';
-import { StatusPanel } from './StatusPanel';
 
 export function App() {
   return (

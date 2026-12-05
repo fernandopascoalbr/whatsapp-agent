@@ -1,15 +1,18 @@
-import { Module } from '@nestjs/common';
-import { type Config, CONFIG } from '../shared/config.js';
-import { NoticesStore } from './notices-store.js';
+import { type DynamicModule, Global, Module } from '@nestjs/common';
+import type { Config } from '../shared/config.js';
+import { PostgresStorage } from './postgres-storage.js';
+import { STORAGE, type Storage } from './storage.js';
 
-@Module({
-  providers: [
-    {
-      provide: NoticesStore,
-      inject: [CONFIG],
-      useFactory: (config: Config) => new NoticesStore(config.dataDir),
-    },
-  ],
-  exports: [NoticesStore],
-})
-export class StorageModule {}
+/** O armazenamento fica disponível a todas as áreas pelo token `STORAGE`. */
+@Global()
+@Module({})
+export class StorageModule {
+  /** `storage` substitui o PostgreSQL nos testes sem Docker. */
+  static forRoot(config: Config, storage?: Storage): DynamicModule {
+    return {
+      module: StorageModule,
+      providers: [{ provide: STORAGE, useValue: storage ?? new PostgresStorage(config) }],
+      exports: [STORAGE],
+    };
+  }
+}

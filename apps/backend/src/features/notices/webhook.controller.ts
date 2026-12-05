@@ -3,7 +3,8 @@ import { Body, Controller, HttpCode, Inject, Post } from '@nestjs/common';
 import type { NextFunction, Request, Response } from 'express';
 import { ApiException } from '../../shared/safe-exception.filter.js';
 import { sameSecret } from '../../shared/secrets.js';
-import { NoticesStore } from '../../storage/index.js';
+import { STORAGE, type Storage } from '../../storage/index.js';
+import { stored } from './stored.js';
 
 export const WEBHOOK_PATH = '/webhooks/evolution';
 
@@ -48,11 +49,13 @@ function eventOf(body: unknown): string {
 
 @Controller(WEBHOOK_PATH)
 export class WebhookController {
-  constructor(@Inject(NoticesStore) private readonly notices: NoticesStore) {}
+  constructor(@Inject(STORAGE) private readonly storage: Storage) {}
 
+  /** Só confirma depois de registrado (FR-024). Nada é guardado para gravar mais tarde. */
   @Post()
   @HttpCode(200)
   async receive(@Body() body: unknown): Promise<void> {
-    await this.notices.record(eventOf(body));
+    const event = eventOf(body);
+    await stored(() => this.storage.recordNotice(event));
   }
 }

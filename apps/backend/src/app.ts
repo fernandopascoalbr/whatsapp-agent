@@ -7,11 +7,15 @@ import { isWebhookJson, requireWebhookSecret, WEBHOOK_PATH } from './features/no
 import { requireOwnRequest } from './features/operator/index.js';
 import { loadConfig } from './shared/config.js';
 import { SafeExceptionFilter } from './shared/safe-exception.filter.js';
+import type { Storage } from './storage/index.js';
 
 /** Monta a aplicação sem escutar porta, para os testes usarem a mesma composição da execução. */
-export async function createApp(env: NodeJS.ProcessEnv = process.env): Promise<NestExpressApplication> {
+export async function createApp(
+  env: NodeJS.ProcessEnv = process.env,
+  storage?: Storage,
+): Promise<NestExpressApplication> {
   const config = loadConfig(env);
-  const app = await NestFactory.create<NestExpressApplication>(AppModule.forRoot(config), {
+  const app = await NestFactory.create<NestExpressApplication>(AppModule.forRoot(config, storage), {
     // Os logs do NestJS ficam desligados: o backend registra somente mensagens constantes.
     logger: false,
     abortOnError: false,

@@ -1,0 +1,173 @@
+import pg from 'pg';
+import type { Config } from '../shared/config.js';
+import { log, logStorageStepFailure } from '../shared/log.js';
+import { type PoolLike, withConnection } from './deadline.js';
+import { type Migration, migrations as known, type Query } from './migrations/index.js';
+import { migrate, PreparationError, readVersions } from './migrator.js';
+import * as repository from './notices-repository.js';
+import {
+  NOTICE_TYPES,
+  type Notices,
+  type Storage,
+  StorageUnavailableError,
+} from './storage.js';
+
+export type { ClientLike, PoolLike } from './deadline.js';
+
+/** Prazo único de cada operação de uso: sobra margem para responder em 4 s (FR-024). */
+const OPERATION_MS = 3500;
+const PREPARATION_MS = 10_000;
+const RETRY_MS = 2000;
+const CLOSE_MS = 1000;
+
+/** Banco e usuário do backend, criados pelo próprio armazenamento (infra/appdb). */
+const DATABASE = 'app';
+const USER = 'app_backend';
+
+const CREDENTIAL_CODES = ['28P01', '28000'];
+
+export type PoolOptions = pg.PoolConfig;
+
+export interface Dependencies {
+  createPool?: (options: PoolOptions) => PoolLike;
+  migrations?: readonly Migration[];
+}
+
+const ignore = () => {};
+
+/** Única parte que fala com o PostgreSQL. Nenhum erro do `pg` é repassado nem registrado. */
+export class PostgresStorage implements Storage {
+  private readonly pool: PoolLike;
+  private readonly steps: readonly Migration[];
+  private readonly open = new Set<() => void>();
+  /** Preparado agora: libera leitura e gravação. */
+  private ready = false;
+  private preparedOnce = false;
+  private preparing = false;
+  private stopped = false;
+  private retry: NodeJS.Timeout | undefined;
+  private lastReport: string | undefined;
+
+  constructor(
+    private readonly config: Config,
+    dependencies: Dependencies = {},
+  ) {
+    const createPool =
+      dependencies.createPool ?? ((options) => new pg.Pool(options) as unknown as PoolLike);
+    this.steps = dependencies.migrations ?? known;
+    this.pool = createPool({
+      host: config.appDbHost,
+      port: config.appDbPort,
+      database: DATABASE,
+      user: USER,
+      password: config.appDbPassword,
+      max: 10,
+      connectionTimeoutMillis: 5000,
+      keepAlive: true,
+    });
+    // Uma conexão derrubada emite `error`; sem tratador, isso encerraria o processo.
+    this.pool.on('error', ignore);
+    this.pool.on('connect', (client) => void client.on('error', ignore));
+  }
+
+  start(): void {
+    if (this.stopped || this.preparing || this.ready) return;
+    this.preparing = true;
+    void this.prepare();
+  }
+
+  async stop(): Promise<void> {
+    if (this.stopped) return;
+    this.stopped = true;
+    this.ready = false;
+    clearTimeout(this.retry);
+    for (const abort of [...this.open]) abort();
+    let timer: NodeJS.Timeout | undefined;
+    await Promise.race([
+      this.pool.end().catch(ignore),
+      new Promise<void>((resolve) => (timer = setTimeout(resolve, CLOSE_MS))),
+    ]);
+    clearTimeout(timer);
+  }
+
+  isPrepared(): boolean {
+    return this.preparedOnce;
+  }
+
+  async isAvailable(): Promise<boolean> {
+    if (!this.ready) return false;
+    try {
+      const applied = await this.within(OPERATION_MS, readVersions);
+      if (applied.join() === this.steps.map((step) => step.version).join()) return true;
+      // A estrutura mudou por fora: nada é lido nem gravado até uma nova preparação.
+      this.ready = false;
+      this.start();
+      return false;
+    } catch {
+      return false;
+    }
+  }
+
+  readNotices(): Promise<Notices> {
+    return this.use(repository.readNotices);
+  }
+
+  recordNotice(event: string): Promise<void> {
+    const type = NOTICE_TYPES.find((name) => name === event) ?? 'other';
+    const at = new Date().toISOString();
+    return this.use((query) => repository.recordNotice(query, type, at));
+  }
+
+  private within<T>(deadlineMs: number, work: (query: Query) => Promise<T>): Promise<T> {
+    return withConnection(this.pool, deadlineMs, this.open, work);
+  }
+
+  private async use<T>(work: (query: Query) => Promise<T>): Promise<T> {
+    if (!this.ready) throw new StorageUnavailableError();
+    try {
+      return await this.within(OPERATION_MS, work);
+    } catch {
+      throw new StorageUnavailableError();
+    }
+  }
+
+  /** Uma tentativa; falhando, outra em 2 s, sem limite: a causa pode ser corrigida por fora. */
+  private async prepare(): Promise<void> {
+    try {
+      await this.within(PREPARATION_MS, (query) =>
+        migrate(query, this.steps, this.config.dataDir),
+      );
+      this.ready = true;
+      this.preparedOnce = true;
+      this.preparing = false;
+      this.report('storagePrepared', () => log('storagePrepared'));
+    } catch (error) {
+      if (this.stopped) return;
+      this.reportFailure(error);
+      this.retry = setTimeout(() => void this.prepare(), RETRY_MS);
+    }
+  }
+
+  private reportFailure(error: unknown): void {
+    if (error instanceof PreparationError) {
+      const { reason, step } = error;
+      if (reason === 'step') {
+        return this.report(`step ${step}`, () => logStorageStepFailure(step as number));
+      }
+      const message = reason === 'newer-version' ? 'storageNewerVersion' : 'storageLegacy';
+      return this.report(message, () => log(message));
+    }
+    const code = (error as { code?: unknown } | null)?.code;
+    const message = CREDENTIAL_CODES.includes(code as string)
+      ? 'storageCredentials'
+      : 'storageUnreachable';
+    this.report(message, () => log(message));
+  }
+
+  /** Cada causa é registrada quando muda, não a cada tentativa. */
+  private report(cause: string, write: () => void): void {
+    if (cause === this.lastReport) return;
+    this.lastReport = cause;
+    write();
+  }
+}

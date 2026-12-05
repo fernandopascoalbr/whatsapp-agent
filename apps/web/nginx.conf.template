@@ -1,0 +1,33 @@
+server {
+    listen 8080;
+    server_name _;
+    server_tokens off;
+    # Nenhum registro de acesso (research R4).
+    access_log off;
+
+    root /usr/share/nginx/html;
+
+    # Somente /api/ chega ao backend: a rota de webhook não é alcançável pelo navegador nem pelo host.
+    location /api/ {
+        # O caminho é repassado como o cliente o enviou; exige que já chegue começando por /api/.
+        if ($request_uri !~ "^/api/") {
+            return 404;
+        }
+
+        # Resolvedor do Docker com destino em variável: sobrevive à parada e à recriação do backend.
+        resolver 127.0.0.11 valid=5s ipv6=off;
+        set $backend backend:3000;
+        proxy_pass http://$backend;
+        proxy_set_header Host $host;
+        proxy_connect_timeout 3s;
+        proxy_read_timeout 30s;
+        # Respostas ficam só em memória: o QR code nunca vai para arquivo temporário.
+        proxy_buffer_size 16k;
+        proxy_buffers 8 32k;
+        proxy_max_temp_file_size 0;
+    }
+
+    location / {
+        try_files $uri $uri/ =404;
+    }
+}

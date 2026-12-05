@@ -23,7 +23,9 @@
     "check:secrets": "node infra/scripts/check-secrets.mjs",
     "check:retention": "node infra/scripts/check-retention.mjs",
     "test:storage": "node infra/verify/storage.mjs",
-    "test:environment": "node infra/verify/environment.mjs"
+    "test:browser": "pnpm --filter @whatsapp-agent/web run test:browser",
+    "test:environment": "node infra/verify/environment.mjs",
+    "verify:real": "pnpm test:storage && pnpm test:browser && pnpm test:environment"
   },
   "devDependencies": {
     "@eslint/js": "10.0.1",

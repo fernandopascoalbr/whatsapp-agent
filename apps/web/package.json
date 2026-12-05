@@ -6,7 +6,8 @@
     "build": "tsc -p tsconfig.json --noEmit && vite build",
     "test": "vitest run",
     "lint": "eslint .",
-    "dev": "vite"
+    "dev": "vite",
+    "test:browser": "playwright test"
   },
   "dependencies": {
     "@tailwindcss/vite": "4.3.5",

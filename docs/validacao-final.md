@@ -18,3 +18,13 @@ Itens que dependem de pessoa, conta ou chave reais. Agentes acrescentam itens e 
   `whatsapp-agent-002-*`. Em um clone com `.env` preenchido, rodar
   `COMPOSE_PROJECT_NAME=whatsapp-agent-002 pnpm env:clean` (sem a variável, o comando apagaria os dados
   de `whatsapp-agent_*`) e remover somente as imagens `whatsapp-agent-002-*`.
+- [ ] 003 / SC-001: em ambiente já saudável, uma pessoa segue só o README, cria o administrador
+  (`pnpm admin:create`, conferindo que a senha não aparece no terminal) e faz o primeiro login em até
+  3 minutos.
+- [ ] 003 / SC-005: com pessoas, o administrador cria uma conta e a outra pessoa entra e troca a senha
+  provisória em até 3 minutos no total.
+- [ ] 003 / número real: executar o roteiro de `docs/whatsapp-pairing.md` com login do administrador
+  (parear, ver a sessão e os avisos, desconectar) e conferir que uma conta comum não vê nada disso.
+- [ ] 003 / número real: atualizar um ambiente da 002 com número pareado, criar o administrador e
+  confirmar que a sessão continua, sem novo pareamento, e que os avisos permanecem (US3.1).
+- [ ] 003: revisão humana dos textos novos em inglês e em espanhol e do glossário.

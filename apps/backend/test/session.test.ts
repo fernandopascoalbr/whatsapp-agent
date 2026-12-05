@@ -4,6 +4,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import { createApp } from '../src/app.js';
 import { loadConfig } from '../src/shared/config.js';
 import { EvolutionClient, IntegrationError } from '../src/integrations/evolution/index.js';
+import { signedIn } from './accounts.js';
 import { captureOutput, type Capture } from './capture-output.js';
 import { FakeEvolution } from './fake-evolution.js';
 import { FakeStorage } from './fake-storage.js';
@@ -117,20 +118,15 @@ describe('cliente da Evolution: sessão', () => {
 });
 
 describe('sessão de WhatsApp pela API', () => {
+  const storage = new FakeStorage();
   let app: NestExpressApplication;
   let cookie: string;
   let capture: Capture;
 
   beforeAll(async () => {
-    // Sessão e pareamento não dependem do armazenamento: tudo aqui roda com ele fora.
-    const storage = new FakeStorage({ prepared: false, available: false });
     app = await createApp(testEnv({ EVOLUTION_BASE_URL: evolution.url }), storage);
     await app.init();
-    const login = await request(app.getHttpServer())
-      .post('/api/operator/session')
-      .set('x-requested-with', 'whatsapp-agent')
-      .send({ secret: TEST_SECRETS.OPERATOR_SECRET });
-    cookie = String(login.headers['set-cookie']).split(';')[0] as string;
+    cookie = await signedIn(app, storage);
   });
   afterAll(() => app.close());
 
@@ -247,6 +243,16 @@ describe('sessão de WhatsApp pela API', () => {
     expect((await pair()).status).toBe(503);
     evolution.routeStatus.clear();
     expect((await pair()).status).toBe(200);
+  });
+
+  it('sem armazenamento não há como autorizar: sessão e pareamento → 503, sem efeito', async () => {
+    storage.available = false;
+    for (const response of [await state(), await pair(), await disconnect()]) {
+      expect(response.status).toBe(503);
+      expect(response.body).toEqual({ error: { code: 'STORAGE_UNAVAILABLE' } });
+    }
+    expect(evolution.calls).toEqual([]);
+    storage.available = true;
   });
 
   it('desconectar faz logout e delete', async () => {

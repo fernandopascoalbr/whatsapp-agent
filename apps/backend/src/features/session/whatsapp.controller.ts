@@ -1,11 +1,10 @@
-import { Controller, Delete, Get, HttpCode, Inject, Post, UseGuards } from '@nestjs/common';
+import { Controller, Delete, Get, HttpCode, Inject, Post } from '@nestjs/common';
 import {
   EvolutionClient,
   type InstanceState,
   IntegrationError,
 } from '../../integrations/evolution/index.js';
 import { ApiException } from '../../shared/safe-exception.filter.js';
-import { OperatorGuard } from '../operator/index.js';
 
 const STATES = {
   open: 'connected',
@@ -25,7 +24,6 @@ async function reachable<T>(operation: () => Promise<T>): Promise<T> {
 
 /** Sessão do único número. O estado não é guardado: cada consulta é feita na hora. */
 @Controller('api/whatsapp/session')
-@UseGuards(OperatorGuard)
 export class WhatsappController {
   private queue: Promise<unknown> = Promise.resolve();
 
@@ -46,10 +44,10 @@ export class WhatsappController {
   pair() {
     return this.serialized(async () => {
       const current = await this.evolution.instanceState();
-      // Uma sessão conectada nunca é substituída sem que o operador a desconecte antes.
+      // Uma sessão conectada nunca é substituída sem que o administrador a desconecte antes.
       if (current === 'open') throw new ApiException(409, 'SESSION_ALREADY_CONNECTED');
       // Sem QR a resposta leva `null`. A instância nunca é apagada daqui: a falha pode ser
-      // passageira, e quem recomeça é o operador, desconectando.
+      // passageira, e quem recomeça é o administrador, desconectando.
       const qrCode =
         current === 'missing'
           ? await this.evolution.createInstance()

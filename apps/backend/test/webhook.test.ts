@@ -3,6 +3,7 @@ import type { NestExpressApplication } from '@nestjs/platform-express';
 import request from 'supertest';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createApp } from '../src/app.js';
+import { ADMIN, signedIn } from './accounts.js';
 import { captureOutput, type Capture } from './capture-output.js';
 import { FakeStorage } from './fake-storage.js';
 import { TEST_SECRETS, testEnv } from './test-env.js';
@@ -37,11 +38,7 @@ describe('avisos da Evolution', () => {
     app = await createApp(testEnv(), storage);
     await app.init();
     capture = captureOutput();
-    const login = await request(app.getHttpServer())
-      .post('/api/operator/session')
-      .set('x-requested-with', 'whatsapp-agent')
-      .send({ secret: TEST_SECRETS.OPERATOR_SECRET });
-    cookie = String(login.headers['set-cookie']).split(';')[0] as string;
+    cookie = await signedIn(app, storage);
   });
 
   afterEach(async () => {
@@ -100,6 +97,15 @@ describe('avisos da Evolution', () => {
       'record messages.upsert',
       'record connection.update',
     ]);
+  });
+
+  it('o aviso é contado sem administrador, e quem for criado depois o vê (US3.3)', async () => {
+    storage.accounts.accounts = [];
+    storage.accounts.accesses.clear();
+    expect((await send(notice())).status).toBe(200);
+    expect(storage.accounts.calls).toEqual([]);
+    cookie = await signedIn(app, storage);
+    expect((await notices()).total).toBe(1);
   });
 
   it('tipo desconhecido, mas válido, conta em other', async () => {
@@ -165,9 +171,9 @@ describe('avisos da Evolution', () => {
 
   it('o limite de 5 MB vale só para o webhook', async () => {
     const response = await request(app.getHttpServer())
-      .post('/api/operator/session')
+      .post('/api/session')
       .set('x-requested-with', 'whatsapp-agent')
-      .send({ secret: 'x'.repeat(100 * 1024) });
+      .send({ name: ADMIN, password: 'x'.repeat(100 * 1024) });
     expect(response.status).toBe(413);
   });
 

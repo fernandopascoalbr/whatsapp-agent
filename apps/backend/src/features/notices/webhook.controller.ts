@@ -4,7 +4,7 @@ import type { NextFunction, Request, Response } from 'express';
 import { ApiException } from '../../shared/safe-exception.filter.js';
 import { sameSecret } from '../../shared/secrets.js';
 import { STORAGE, type Storage } from '../../storage/index.js';
-import { stored } from './stored.js';
+import { Public, stored } from '../accounts/index.js';
 
 export const WEBHOOK_PATH = '/webhooks/evolution';
 
@@ -47,6 +47,8 @@ function eventOf(body: unknown): string {
   throw new ApiException(400, 'BAD_REQUEST');
 }
 
+/** Sem conta: a origem é autenticada pelo segredo do aviso, antes de ler o corpo. */
+@Public()
 @Controller(WEBHOOK_PATH)
 export class WebhookController {
   constructor(@Inject(STORAGE) private readonly storage: Storage) {}

@@ -56,6 +56,7 @@ dos tokens (`colors`) e os pares de texto e fundo têm contraste de ao menos 4,5
 | Caminho em `src/` | Conteúdo |
 |---|---|
 | `main.ts`, `app.ts`, `app.module.ts` | inicialização e composição: leitura da configuração, proteções gerais e módulos |
+| `admin.ts` | entrada dos comandos do administrador, executados na máquina (`pnpm admin:create` e `pnpm admin:recover`); composição, como `main.ts` |
 | `features/<área>/` | módulo, controladores, guardas e regras da área; `index.ts` |
 | `integrations/evolution/` | **intermediário do serviço externo**: único ponto que chama a integração de WhatsApp e que usa a chave dela; `index.ts` |
 | `storage/` | armazenamento da aplicação: única parte que usa `pg` e SQL; interface, prazos, etapas em `migrations/`; `index.ts` |
@@ -79,7 +80,7 @@ ganha a própria pasta em `integrations/`.
 | `B3-storage` | somente `storage/` importa `pg`; de fora, importa-se somente `storage/index` |
 | `B4-integration` | somente `integrations/` chama `fetch`; de fora, importa-se somente o `index` da integração |
 | `B5-direction` | `storage/` e `integrations/` não importam `features/` |
-| `B6-layout` | arquivos soltos em `src/` somente `main.ts`, `app.ts`, `app.module.ts`; nenhuma pasta vazia |
+| `B6-layout` | arquivos soltos em `src/` somente `main.ts`, `admin.ts`, `app.ts`, `app.module.ts`; nenhuma pasta vazia |
 
 As regras estão em `infra/test/boundaries.test.mjs`; a falha nomeia o arquivo e a regra.
 

@@ -110,7 +110,7 @@ const APPS = {
     importRules: backendImportRules,
     networkRule: ['B4-integration', (file) => topOf(file) === 'integrations'],
     layoutRule: 'B6-layout',
-    looseFiles: (name) => ['main.ts', 'app.ts', 'app.module.ts'].includes(name),
+    looseFiles: (name) => ['main.ts', 'admin.ts', 'app.ts', 'app.module.ts'].includes(name),
   },
   web: {
     importRules: webImportRules,
@@ -210,6 +210,8 @@ const WEB_CASES = [
 const ALLOWED = {
   backend: {
     'main.ts': "import { createApp } from './app.js';",
+    'admin.ts':
+      "import { x } from './features/accounts/index.js';\nimport { y } from './storage/index.js';",
     'app.module.ts': "import { S } from './features/status/index.js';\nimport 'express';",
     'features/status/a.ts':
       "import { x } from '../operator/index.js';\nimport { y } from './b.js';\nimport { z } from '../../storage/index.js';\nimport { i } from '../../integrations/evolution/index.js';\nimport { s } from '../../shared/log.js';\n// fetch em comentário\nconst path = '/instance/fetchInstances';\nrepo.fetch();",

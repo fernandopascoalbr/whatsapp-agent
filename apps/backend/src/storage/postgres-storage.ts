@@ -78,6 +78,13 @@ export class PostgresStorage implements Storage {
     void this.prepare();
   }
 
+  async openPrepared(): Promise<boolean> {
+    if (this.stopped) return false;
+    this.ready = await this.matches().catch(() => false);
+    this.preparedOnce ||= this.ready;
+    return this.ready;
+  }
+
   async stop(): Promise<void> {
     if (this.stopped) return;
     this.stopped = true;
@@ -99,8 +106,7 @@ export class PostgresStorage implements Storage {
   async isAvailable(): Promise<boolean> {
     if (!this.ready) return false;
     try {
-      const applied = await this.within(OPERATION_MS, readVersions);
-      if (applied.join() === this.steps.map((step) => step.version).join()) return true;
+      if (await this.matches()) return true;
       // A estrutura mudou por fora: nada é lido nem gravado até uma nova preparação.
       this.ready = false;
       this.start();
@@ -118,6 +124,12 @@ export class PostgresStorage implements Storage {
     const type = NOTICE_TYPES.find((name) => name === event) ?? 'other';
     const at = new Date().toISOString();
     return this.use((query) => repository.recordNotice(query, type, at));
+  }
+
+  /** As etapas aplicadas são exatamente as do código. */
+  private async matches(): Promise<boolean> {
+    const applied = await this.within(OPERATION_MS, readVersions);
+    return applied.join() === this.steps.map((step) => step.version).join();
   }
 
   private within<T>(deadlineMs: number, work: (query: Query) => Promise<T>): Promise<T> {

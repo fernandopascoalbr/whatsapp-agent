@@ -32,6 +32,10 @@ export class FakeStorage implements Storage {
 
   async stop(): Promise<void> {}
 
+  async openPrepared(): Promise<boolean> {
+    return this.prepared && this.available;
+  }
+
   isPrepared(): boolean {
     return this.prepared;
   }

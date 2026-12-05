@@ -18,6 +18,11 @@ export const STORAGE = Symbol('storage');
 export interface Storage {
   /** Inicia a preparação em segundo plano. */
   start(): void;
+  /**
+   * Para os comandos do administrador: libera o uso somente se o armazenamento responde e está na
+   * versão do código. Não aplica etapas nem repete.
+   */
+  openPrepared(): Promise<boolean>;
   /** Encerra a repetição e as conexões. */
   stop(): Promise<void>;
   /** Já foi preparado desde o início do processo. */

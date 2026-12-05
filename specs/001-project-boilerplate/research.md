@@ -171,10 +171,12 @@ A permanência da sessão após reinício e a chegada de avisos reais só se com
 | pnpm | `12.8.1` (`packageManager` e Dockerfiles) | igual ao local |
 | Docker / Compose | Engine `>=28`, Compose `>=2.38` | local: 28.3.2 / 2.38.2 |
 | TypeScript | `6.0.3` | 7.x não é aceito por `typescript-eslint` 8.74.0 |
-| NestJS | `12.6.3` (ESM) | |
+| NestJS | `12.6.3` (ESM); `reflect-metadata` `0.2.2`; `rxjs` `7.8.2` | |
 | React | `19.3.1`; Vite `8.4.1`; `@vitejs/plugin-react` `6.3.1` | |
 | Testes | Vitest `5.1.2`; `unplugin-swc` `2.0.0` + `@swc/core` `1.16.22` no backend; `node --test` em `infra` | |
 | DOM de teste | `happy-dom` `21.0.4`, `@testing-library/react` `16.3.3` | `jsdom` 31 exige Node `^24.15` |
+| Testes HTTP e de componentes | `supertest` `7.3.2`; `@testing-library/dom` `10.4.2`; `vite` `8.4.1` também no backend | |
+| Tipos | `@types/node` `24.19.4`; `@types/express` `5.0.6`; `@types/supertest` `7.2.1`; `@types/react` `19.3.3`; `@types/react-dom` `19.3.0` | somente desenvolvimento |
 | Lint | ESLint `10.16.0`, `@eslint/js` `10.0.1`, `typescript-eslint` `8.74.0`, `globals` `17.15.0` | |
 | Web servidor | `nginx:1.30.8-alpine` | |
 | Banco | `postgres:17.12-alpine3.24` | |
@@ -192,6 +194,22 @@ A permanência da sessão após reinício e a chegada de avisos reais só se com
   manifestos ou lockfile mudam). Vite com HMR; backend com `tsc --watch` e `node --watch`.
 - **Alternativas**: montar o repositório no contêiner (conflito de `node_modules` entre macOS e
   Linux); rodar web e backend no host (quebra o "1 comando").
+
+## R14. Nomes dos scripts da raiz e comandos nativos do pnpm
+
+- **Problema**: `pnpm pipeline` aciona um comando nativo do pnpm 12.8.1, não o script
+  (`ERR_PNPM_NO_PIPELINES` no repositório; o nativo tenta instalar dependências antes).
+- **Verificação** (2026-12-05, projeto descartável, `pnpm <nome>` para cada script): `lint`, `test`,
+  `build`, `verify`, `dev`, `env:up`, `env:dev`, `env:ps`, `env:logs`, `env:down`, `env:clean`,
+  `check:env`, `check:secrets` e `check:retention` executam o script. Só `pipeline` colide;
+  `pnpm run pipeline` executa o script.
+- **Decisão**: manter o nome do script e documentar sempre `pnpm run pipeline`; o teste de
+  documentação (T052) reprova a forma sem `run` em `README.md` e `docs/`.
+- **Motivo**: o nome acompanha o termo do spec (FR-019), sem mudar código já testado.
+- **Alternativas**: renomear o script (evita o esquecimento do `run`, mas troca o termo e exige
+  alterar código e testes); `pipelines:` no `pnpm-workspace.yaml` (recurso nativo de outra semântica,
+  acoplado à versão do pnpm).
+- Atualizar o pnpm exige repetir esta verificação.
 
 ## Riscos externos
 

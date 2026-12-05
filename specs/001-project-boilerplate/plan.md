@@ -136,8 +136,10 @@ instalado nos estágios; `pnpm install --frozen-lockfile`. Nenhum `ARG`/`ENV` co
 ## Pipeline (somente local)
 
 `pnpm install --frozen-lockfile` → `pnpm lint` → `pnpm test` → `pnpm build` → `pnpm env:up`.
-Atalho: `pnpm pipeline`. Cada etapa interrompe a sequência em caso de falha; `pnpm -r` identifica o
-pacote. Antes do PR: `pnpm pipeline` mais `check:env` e `check:secrets`.
+Atalho: `pnpm run pipeline`. O `run` é obrigatório: `pipeline` é também um comando nativo do pnpm
+12.8.1 ([research R14](./research.md)). Os demais scripts da raiz não colidem. Cada etapa interrompe a
+sequência em caso de falha; `pnpm -r` identifica o pacote. Antes do PR: `pnpm run pipeline` mais
+`check:env` e `check:secrets`.
 
 ## Dependências novas e justificativa
 
@@ -147,7 +149,8 @@ pacote. Antes do PR: `pnpm pipeline` mais `check:env` e `check:secrets`.
 | `@nestjs/common`, `core`, `platform-express`, `reflect-metadata`, `rxjs` | constitution (NestJS); FR-010, FR-024, FR-025 |
 | `react`, `react-dom`, `vite`, `@vitejs/plugin-react` | constitution (React); FR-011, FR-020 |
 | nginx | FR-008, FR-013 (entregar a interface e repassar `/api`) |
-| `typescript`, tipos | build (FR-016) |
+| `typescript`; `@types/node` (backend e web), `@types/express` (somente `import type`), `@types/supertest`, `@types/react`, `@types/react-dom` | build (FR-016) |
+| `vite` nas devDependencies do `backend` | par exigido por `vitest` e usado pelo `unplugin-swc` nos testes (FR-018) |
 | `vitest`, `unplugin-swc`, `@swc/core`, `@nestjs/testing`, `supertest`, `happy-dom`, `@testing-library/react`, `@testing-library/dom` | FR-018 |
 | `eslint`, `@eslint/js`, `typescript-eslint`, `globals` | FR-016 (estilo) |
 

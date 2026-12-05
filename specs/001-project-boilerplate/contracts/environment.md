@@ -38,7 +38,7 @@ e parear novamente.
 | `pnpm env:logs [serviço]` | logs |
 | `pnpm env:down` | para e remove contêineres; preserva volumes |
 | `pnpm env:clean` | `down --volumes --remove-orphans`: apaga todos os dados locais |
-| `pnpm pipeline` | `pnpm install --frozen-lockfile && pnpm verify && pnpm env:up` |
+| `pnpm run pipeline` | `pnpm install --frozen-lockfile && pnpm verify && pnpm env:up`. O `run` é obrigatório: `pipeline` é também comando nativo do pnpm ([research R14](../research.md)) |
 | `pnpm check:env` | confere compose: portas, redes, imagens, volumes (exige Docker) |
 | `pnpm check:secrets` | procura os valores dos segredos do `.env` nos logs e no conteúdo servido por `web`, e arquivos `.env*` nas imagens próprias; informa só nome e local |
 | `pnpm check:retention` | conta linhas das tabelas proibidas e valida o formato de `notices.json` |

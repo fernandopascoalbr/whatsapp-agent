@@ -34,7 +34,7 @@ No navegador, todas as chamadas vão para a origem da interface (`/` e `/api/`).
 4. Alterar um `package.json` sem atualizar o lockfile → `pnpm install --frozen-lockfile` falha.
 5. `pnpm env:dev`: alterar texto na web e resposta no backend → valem em até 10 s.
 6. `pnpm env:up`, alterar código → nada muda até novo `env:up`.
-7. `pnpm pipeline` completa sem serviço remoto de verificação ou publicação.
+7. `pnpm run pipeline` completa sem serviço remoto de verificação ou publicação.
 
 ## 4. Fronteiras e documentação (US5; SC-007, SC-008)
 

@@ -54,8 +54,8 @@ Marque passa ou falha em cada passo.
 | # | Passo | Resultado esperado |
 |---|---|---|
 | 1 | Sem entrar, abrir `http://localhost:8080/api/whatsapp/session` | resposta `401`, sem informação sobre a sessão |
-| 2 | Na página, informar um segredo errado em "Operator secret" e clicar em "Sign in" | "Access denied.", sem detalhes |
-| 3 | Informar o valor de `OPERATOR_SECRET` | painel do operador, com "Session: not connected" |
+| 2 | Criar o administrador (`pnpm admin:create`, se ainda não existir). Na página, informar o nome dele em "Access name" e uma senha errada em "Password" e clicar em "Sign in" | "Access denied.", sem detalhes |
+| 3 | Informar a senha certa e clicar em "Sign in" | área da conta do administrador, com "Session: not connected" |
 | 4 | Clicar em "Pair" e ler o QR code com o celular (WhatsApp, em Aparelhos conectados) | "Session: connected" em até 3 minutos contados do passo 3 |
 | 5 | Do outro aparelho, enviar ao número o texto sintético `TESTE-SINTETICO-001` | a linha "New messages" dos avisos sobe em até 30 segundos; a tela não mostra conteúdo, nome nem número |
 | 6 | Tentar parear de novo | o botão "Pair" fica desabilitado; a sessão não é substituída |

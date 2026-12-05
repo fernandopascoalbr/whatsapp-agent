@@ -176,7 +176,7 @@ describe('docs/whatsapp-pairing.md usa os textos da interface em inglês', () =>
 
   it('lê o catálogo e encontra rótulos no roteiro', () => {
     assert.ok(messages.length >= 30);
-    for (const label of ['Pair', 'Disconnect', 'Sign in', 'Operator secret']) {
+    for (const label of ['Pair', 'Disconnect', 'Sign in', 'Access name']) {
       assert.ok(quoted.includes(label), label);
     }
   });

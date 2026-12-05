@@ -26,6 +26,10 @@ const ROUTES: readonly (readonly [Method, string, Level])[] = [
   ['post', '/api/whatsapp/session/pairing', 'administrator'],
   ['delete', '/api/whatsapp/session', 'administrator'],
   ['get', '/api/whatsapp/notices', 'administrator'],
+  ['get', '/api/accounts', 'administrator'],
+  ['post', '/api/accounts', 'administrator'],
+  ['put', '/api/accounts/status', 'administrator'],
+  ['put', '/api/accounts/password', 'administrator'],
 ];
 
 const PROTECTED = ROUTES.filter(([, , level]) => level === 'signed-in' || level === 'administrator');
@@ -35,9 +39,15 @@ const EIGHT_HOURS = 8 * 60 * 60 * 1000;
 
 const title = (method: Method, path: string) => `${method.toUpperCase()} ${path}`;
 
+/** Conta comum sobre a qual a gestão age. */
+const TARGET = 'sentinela.alvo';
+
 /** Corpo válido das rotas que exigem um, para os casos em que o pedido é aceito. */
 const BODIES: Partial<Record<string, object>> = {
   'PUT /api/session/password': { currentPassword: PASSWORD, newPassword: 'SENTINELA-senha-nova' },
+  'POST /api/accounts': { name: 'sentinela.nova', password: PASSWORD },
+  'PUT /api/accounts/status': { name: TARGET, status: 'disabled' },
+  'PUT /api/accounts/password': { name: TARGET, password: 'SENTINELA-senha-nova' },
 };
 
 /** Rotas registradas no roteador: o inventário real, que a tabela acima precisa cobrir. */
@@ -86,6 +96,7 @@ describe('autorização', () => {
   const enter = (seed: Seed = {}) => signedIn(app, storage, seed);
 
   async function expectAccepted(method: Method, path: string, cookie: string) {
+    await seedAccount(storage, { name: TARGET, role: 'common' });
     const response = await call(method, path, cookie).send(BODIES[title(method, path)]);
     expect([200, 201, 204]).toContain(response.status);
   }

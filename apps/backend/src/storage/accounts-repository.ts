@@ -131,6 +131,16 @@ export const accountStore = (use: Use, hooks: () => Hooks | undefined = () => un
         await query('DELETE FROM access WHERE account_id = $1', [id]);
         await lockAttempts(query, attemptKey);
         await query('DELETE FROM login_attempt WHERE name_key = $1', [attemptKey]);
+        if (requester?.sealAt) {
+          // Ordem: conta, acesso e só então a conexão; senha e selo saem juntos ou nenhum sai.
+          await query('SELECT 1 FROM connection WHERE account_id = $1 FOR UPDATE', [id]);
+          await hooks()?.at('seal:locked');
+          await query(
+            'UPDATE connection SET seal = seal + 1, sealed_at = $2 WHERE account_id = $1',
+            [id, requester.sealAt],
+          );
+          await hooks()?.at('seal:before-commit');
+        }
         return rows.length > 0;
       }),
     ),

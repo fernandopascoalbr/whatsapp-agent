@@ -36,6 +36,74 @@ export async function fitsQuota(query: Query, connectionId: string, bytes: numbe
   return Number(rows[0]?.used ?? 0) + bytes <= IMAGE_QUOTA_BYTES;
 }
 
+/** Colunas lidas de `message` para montar um `MessageItem`. */
+const ITEM_COLUMNS = `m.id, m.origin, m.kind, m.text, m.text_truncated, m.at, m.author_name,
+  m.author_number, m.media_bytes, m.media_state, m.media_reason, m.image_width, m.image_height,
+  m.send_state, m.send_error`;
+
+export function messageItem(row: Record<string, unknown>): MessageItem {
+  const state = row.media_state as 'stored' | 'not_stored' | null;
+  return {
+    id: row.id as string,
+    origin: row.origin as string,
+    kind: row.kind as MessageKind,
+    text: row.text as string | null,
+    truncated: row.text_truncated as boolean,
+    at: row.at as Date,
+    authorName: row.author_name as string | null,
+    authorNumber: row.author_number as string | null,
+    bytes: row.media_bytes === null ? null : Number(row.media_bytes),
+    image:
+      state === null
+        ? null
+        : {
+            state,
+            ...(row.media_reason ? { reason: row.media_reason as string } : {}),
+            ...(row.image_width ? { width: row.image_width as number, height: row.image_height as number } : {}),
+          },
+    send: row.send_state
+      ? { state: row.send_state as string, ...(row.send_error ? { error: row.send_error as string } : {}) }
+      : null,
+  };
+}
+
+/** A linha de envio dessa chave no selo vigente, com o que decide repetição e conflito. */
+export async function sendByKey(query: Query, connectionId: string, seal: number, key: string) {
+  const { rows } = await query(
+    `SELECT ${ITEM_COLUMNS}, m.conversation_id FROM message m
+     WHERE m.connection_id = $1 AND m.seal = $2 AND m.send_key = $3`,
+    [connectionId, seal, key],
+  );
+  const row = rows[0];
+  return row ? { item: messageItem(row), conversationId: row.conversation_id as string } : undefined;
+}
+
+/** A mensagem pelo identificador, no formato da leitura. */
+export async function itemById(query: Query, id: string): Promise<MessageItem | undefined> {
+  const { rows } = await query(`SELECT ${ITEM_COLUMNS} FROM message m WHERE m.id = $1`, [id]);
+  return rows[0] ? messageItem(rows[0]) : undefined;
+}
+
+/** O envio `unconfirmed` mais antigo da conversa, de texto igual e com até `maxAgeMs`. */
+export async function adoptable(
+  query: Query,
+  connectionId: string,
+  seal: number,
+  conversationId: string,
+  text: string,
+  now: Date,
+  maxAgeMs: number,
+): Promise<string | undefined> {
+  const { rows } = await query(
+    `SELECT m.id FROM message m
+     WHERE m.connection_id = $1 AND m.seal = $2 AND m.conversation_id = $3 AND m.origin = 'platform'
+       AND m.send_state = 'unconfirmed' AND m.external_id IS NULL AND m.text = $4 AND m.at >= $5
+     ORDER BY m.at, m.id LIMIT 1 FOR UPDATE`,
+    [connectionId, seal, conversationId, text, new Date(now.getTime() - maxAgeMs)],
+  );
+  return rows[0]?.id as string | undefined;
+}
+
 // ---- Leituras. Toda leitura parte da conexão da conta e exige o selo vigente e o prazo (data-model).
 
 /** Vencimento das mensagens: ilegíveis ao passar do prazo, antes do apagamento físico. */
@@ -108,40 +176,14 @@ export async function readMessages(
   const thread = args.add(conversationId);
   const cursor = after(page, args, 'm.at', 'm.id');
   const { rows } = await query(
-    `SELECT m.id, m.origin, m.kind, m.text, m.text_truncated, m.at, m.author_name, m.author_number,
-            m.media_bytes, m.media_state, m.media_reason, m.image_width, m.image_height,
-            m.send_state, m.send_error
+    `SELECT ${ITEM_COLUMNS}
      FROM connection c
      JOIN message m ON m.connection_id = c.id AND m.seal = c.seal
      WHERE c.account_id = $1 AND m.conversation_id = ${thread} AND m.at > ${CUTOFF} ${cursor}
      ORDER BY m.at DESC, m.id DESC LIMIT ${limitOf(page)}`,
     args.values,
   );
-  const items: MessageItem[] = rows.map((row) => {
-    const state = row.media_state as 'stored' | 'not_stored' | null;
-    return {
-      id: row.id as string,
-      origin: row.origin as string,
-      kind: row.kind as MessageKind,
-      text: row.text as string | null,
-      truncated: row.text_truncated as boolean,
-      at: row.at as Date,
-      authorName: row.author_name as string | null,
-      authorNumber: row.author_number as string | null,
-      bytes: row.media_bytes === null ? null : Number(row.media_bytes),
-      image:
-        state === null
-          ? null
-          : {
-              state,
-              ...(row.media_reason ? { reason: row.media_reason as string } : {}),
-              ...(row.image_width ? { width: row.image_width as number, height: row.image_height as number } : {}),
-            },
-      send: row.send_state
-        ? { state: row.send_state as string, ...(row.send_error ? { error: row.send_error as string } : {}) }
-        : null,
-    };
-  });
+  const items: MessageItem[] = rows.map(messageItem);
   return paged(items, page, (item) => ({ at: item.at, id: item.id }));
 }
 

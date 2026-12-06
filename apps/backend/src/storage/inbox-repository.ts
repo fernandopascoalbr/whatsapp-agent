@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { type InboxSettings, type InboxStore, CURRENT_ACCEPT_VERSION } from './inbox.js';
+import { sendStore } from './inbox-send-repository.js';
 import { purgeBatch, purgeExpired } from './inbox-purge.js';
 import { readContacts, readConversations, readImage, readMedia, readMessages } from './inbox-sql.js';
 import { lockAccess, transaction, type Use } from './transaction.js';
@@ -82,6 +83,8 @@ export const inboxStore = (use: Use): InboxStore => ({
   contacts: (accountId, page, now) => use((query) => readContacts(query, accountId, page, now)),
   media: (accountId, kind, page, now) => use((query) => readMedia(query, accountId, kind, page, now)),
   image: (accountId, messageId, now) => use((query) => readImage(query, accountId, messageId, now)),
+
+  ...sendStore(use),
 
   purge: async (now) => {
     const ids = await use(async (query) => (await query('SELECT id FROM connection')).rows);

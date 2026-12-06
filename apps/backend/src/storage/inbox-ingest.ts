@@ -1,10 +1,12 @@
 import { randomUUID } from 'node:crypto';
-import { fitsQuota, messageExists } from './inbox-sql.js';
+import { adoptable, fitsQuota, messageExists } from './inbox-sql.js';
 import { CURRENT_ACCEPT_VERSION, type Hooks, type InboundMessage, type RecordResult } from './inbox.js';
 import type { Query } from './migrations/index.js';
 import { transaction } from './transaction.js';
 
 const HOUR = 3_600_000;
+/** Um envio sem confirmação é adotado por um aviso `fromMe` de texto igual até esse prazo (R8). */
+const ADOPT_MS = 10 * 60_000;
 const NONE: RecordResult = { counted: false, stored: false };
 const REPEATED: RecordResult = { counted: false, stored: false, repeated: true };
 
@@ -133,6 +135,17 @@ async function store(
     const named = row.group_name_at as Date | null;
     if (row.group_name === null || named === null || now.getTime() - named.getTime() > HOUR) {
       needsGroupName = chat.jid;
+    }
+  }
+
+  if (message.fromMe && chat.kind === 'direct' && message.kind === 'text' && message.text !== null) {
+    const adopted = await adoptable(query, locked.id, locked.seal, conversationId, message.text, now, ADOPT_MS);
+    if (adopted) {
+      await query(
+        `UPDATE message SET external_id = $2, send_state = 'sent', send_error = NULL WHERE id = $1`,
+        [adopted, message.externalId],
+      );
+      return needsGroupName;
     }
   }
 

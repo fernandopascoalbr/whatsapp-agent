@@ -116,6 +116,41 @@ export interface MediaItem {
   imageState: 'stored' | 'not_stored' | null;
 }
 
+/** Causa estável de uma falha de envio (nunca o que a integração respondeu). */
+export type SendError = 'INTEGRATION_UNAVAILABLE' | 'REJECTED';
+
+/** Início de um envio manual (research R8). */
+export interface BeginSend {
+  accountId: string;
+  conversationId: string;
+  /** Vínculo vigente em que o envio será feito; outro vínculo na hora de gravar recusa. */
+  linkName: string;
+  /** Chave da tela (UUID): decide quem aciona a integração. */
+  key: string;
+  text: string;
+  now: Date;
+  /**
+   * Chamada só quando uma linha nova seria criada (repetição de chave, conversa ausente e grupo não
+   * chegam aqui); `false` recusa por limite.
+   */
+  allow: () => boolean;
+}
+
+export type SendStart =
+  /** Linha `sending` nova, ou `failed` reaberta: quem recebe isto aciona a integração. */
+  | { outcome: 'started'; id: string; item: MessageItem }
+  /** Mesma chave e mesmo texto: a linha existente, sem acionar a integração. */
+  | { outcome: 'existing'; item: MessageItem }
+  | { outcome: 'key_reused' | 'absent' | 'read_only' | 'not_connected' | 'limited' };
+
+export interface FinishSend {
+  id: string;
+  /** Vínculo em que o envio foi feito. */
+  linkName: string;
+  /** Identificador devolvido pela integração na confirmação. */
+  externalId: string;
+}
+
 /** Operações da caixa de entrada. Todas têm o prazo do armazenamento e falham com `StorageUnavailableError`. */
 export interface InboxStore {
   /** Configuração da conexão da conta; sem conexão, `undefined`. */
@@ -142,6 +177,15 @@ export interface InboxStore {
   media(accountId: string, kind: MessageKind | undefined, page: Page, now: Date): Promise<Paged<MediaItem>>;
   /** Arquivo da imagem guardada; ausente, vencida ou alheia: `undefined`. */
   image(accountId: string, messageId: string, now: Date): Promise<{ mime: string; data: Buffer } | undefined>;
+  /** Grava a linha `sending` de um envio manual, ou devolve a existente da mesma chave. */
+  beginSend(input: BeginSend): Promise<SendStart>;
+  /**
+   * Confirma o envio: `sent` com o identificador, fundindo o aviso `fromMe` já guardado. Selo ou
+   * vínculo mudados desde o início: apaga a linha (`dropped`).
+   */
+  finishSend(input: FinishSend): Promise<'sent' | 'dropped'>;
+  /** `sending` passa a `failed` ou `unconfirmed`; nenhuma outra transição. */
+  failSend(messageId: string, state: 'failed' | 'unconfirmed', error: SendError | null): Promise<void>;
   /**
    * Um passo do descarte (uma transação por conexão e lote de até 1.000 linhas). Devolve quanto
    * trabalho fez; o serviço repete até 0.

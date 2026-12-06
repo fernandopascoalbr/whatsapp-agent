@@ -8,10 +8,12 @@ export type {
 } from './accounts.js';
 export type { ConnectionStore, Link, LinkState } from './connections.js';
 export {
+  type BeginSend,
   CURRENT_ACCEPT_VERSION,
   type ContactItem,
   type ConversationItem,
   type Cursor,
+  type FinishSend,
   type Hooks,
   IMAGE_QUOTA_BYTES,
   type ImageRefusal,
@@ -24,6 +26,8 @@ export {
   type Page,
   type Paged,
   type RecordResult,
+  type SendError,
+  type SendStart,
 } from './inbox.js';
 export { type Notices, type NoticeType, STORAGE, type Storage, StorageUnavailableError } from './storage.js';
 export { OPERATION_MS, PostgresStorage } from './postgres-storage.js';

@@ -154,6 +154,36 @@ Os dois comandos exigem o ambiente no ar e o armazenamento disponível. A senha 
 argumento, variável de ambiente ou arquivo. Sem terminal (automação), leem uma linha por pedido da
 entrada padrão.
 
+## Caixa de entrada e retenção
+
+A caixa de entrada guarda o que a conexão de cada conta recebe: texto, nome e número do contato,
+conversas, mídias (imagens) e nomes de grupos. Nada é guardado antes do **aceite**, que a conta dá
+no pareamento ou no cartão "Caixa de entrada". Sem aceite, a conta vê só a informação e o botão.
+
+- **Retenção**: 30 dias por padrão, ajustável até 180 nos ajustes da conta. O que passou do prazo
+  deixa de ser lido na hora e é apagado em até 1 hora.
+- **Apagar tudo**: remove o histórico da conta, com confirmação.
+- **Redefinir a senha**: o histórico anterior à redefinição fica **selado**: a conta não o lê mais,
+  mesmo dentro do prazo. A data da redefinição aparece nos ajustes.
+- **Resposta manual**: só em conversa individual. Se a integração não responder ao envio, a mensagem
+  fica como não confirmada até o aviso de envio correspondente chegar.
+- **Limite do apagamento**: `pnpm check:retention` prova que não há linhas vencidas nas tabelas,
+  não que os dados sumiram do disco. Restos físicos, identificadores de contatos guardados na
+  instância da integração e cópias no celular ou no WhatsApp não são apagados por ele. A promessa
+  mostrada na tela declara esse limite.
+
+## Atualizar um ambiente da feature 004
+
+Os dados, os avisos e o pareamento são preservados: não rode `pnpm env:clean`.
+
+1. Atualize o código e rode `pnpm install --frozen-lockfile`.
+2. Rode `pnpm env:up`. Não é preciso editar o `.env`.
+
+As instâncias da 004 continuam pareadas, mas sem imagem e sem grupo até desconectar e parear de novo
+(novo pareamento). Nada do que chegou antes da atualização é recuperado:
+a coleta só começa depois que a conta aceita a caixa de entrada. Voltar ao código da 004 não é
+suportado.
+
 ## Atualizar um ambiente da feature 003
 
 Os dados, os avisos e o pareamento são preservados: não rode `pnpm env:clean`.

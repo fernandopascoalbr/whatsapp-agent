@@ -16,12 +16,20 @@ import { type Access, AccessService } from './access.service.js';
 export const COOKIE = 'account_session';
 
 const LEVEL = 'access-level';
-type Level = 'public' | 'signed-in';
+type Level = 'public' | 'signed-in' | 'own';
 
 /** Sem login. */
 export const Public = () => SetMetadata(LEVEL, 'public' satisfies Level);
 /** Qualquer conta autenticada, inclusive com senha provisória. */
 export const SignedIn = () => SetMetadata(LEVEL, 'signed-in' satisfies Level);
+/** Toda conta ativa com senha definitiva, somente sobre o que é dela: a rota usa o acesso. */
+export const OwnAccount = () => SetMetadata(LEVEL, 'own' satisfies Level);
+
+const SCREEN_FREE = 'screen-free';
+/** Dispensa `x-account-name`: a rota que diz à tela qual é a conta. */
+export const WithoutScreenAccount = () => SetMetadata(SCREEN_FREE, true);
+
+export const ACCOUNT_HEADER = 'x-account-name';
 
 type Authenticated = Request & { access?: Access };
 
@@ -57,10 +65,19 @@ export class AccessGuard implements CanActivate {
     const access = token ? await this.accesses.find(token) : undefined;
     if (!access) throw new ApiException(401, 'UNAUTHORIZED');
     request.access = access;
+    // A tela mostra uma conta: se o acesso é de outra, nada é lido nem alterado (FR-005, FR-006).
+    const free = this.reflector.getAllAndOverride<boolean | undefined>(SCREEN_FREE, [
+      context.getHandler(),
+      context.getClass(),
+    ]);
+    if (!free && request.headers[ACCOUNT_HEADER] !== access.account.name) {
+      throw new ApiException(409, 'ACCOUNT_CHANGED');
+    }
     if (level === 'signed-in') return true;
     if (access.account.mustChangePassword) {
       throw new ApiException(403, 'PASSWORD_CHANGE_REQUIRED');
     }
+    if (level === 'own') return true;
     // A recusa por papel vem antes de qualquer busca: não revela o que existe.
     if (access.account.role !== 'administrator') throw new ApiException(403, 'FORBIDDEN');
     return true;

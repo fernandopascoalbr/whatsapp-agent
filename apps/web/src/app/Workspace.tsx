@@ -3,10 +3,11 @@ import { AccountsPanel, ChangePassword, type Identity, logout } from '../feature
 import { NoticesPanel } from '../features/notices';
 import { SessionPanel } from '../features/session';
 import { type Alerts, useAlerts } from '../shared/alerts';
+import { AccountProvider } from '../shared/api';
 import { type MessageKey, useI18n } from '../shared/i18n';
 import { Alert, Button, Card, CardTitle } from '../shared/ui';
 
-/** Sessão de WhatsApp e avisos do administrador: as áreas são ligadas aqui, por propriedades. */
+/** Sessão de WhatsApp e avisos da própria conta: as áreas são ligadas aqui, por propriedades. */
 function WhatsApp({ alerts }: { alerts: Alerts }) {
   const { t } = useI18n();
   return (
@@ -24,12 +25,20 @@ interface Props {
   failure: unknown;
   onLeave: (notice?: MessageKey) => void;
   onPasswordChanged: () => void;
+  /** O acesso é de outra conta que a da tela: a tela é descartada e o acesso, conferido. */
+  onAccountChanged: () => void;
 }
 
 /** O que uma conta vê, conforme o papel e a situação da senha. Montado com `key` no nome dela. */
-export function Workspace({ identity, failure, onLeave, onPasswordChanged }: Props) {
+export function Workspace({
+  identity,
+  failure,
+  onLeave,
+  onPasswordChanged,
+  onAccountChanged,
+}: Props) {
   const { t } = useI18n();
-  const alerts = useAlerts(onLeave);
+  const alerts = useAlerts(onLeave, onAccountChanged);
   const { handle, clear } = alerts;
   const [leaving, setLeaving] = useState(false);
   const provisional = identity.passwordChangeRequired;
@@ -44,7 +53,7 @@ export function Workspace({ identity, failure, onLeave, onPasswordChanged }: Pro
     setLeaving(true);
     clear('pair', 'action', 'renewal');
     try {
-      await logout();
+      await logout(identity.name);
       onLeave();
     } catch (refusal) {
       handle('action', refusal);
@@ -53,30 +62,33 @@ export function Workspace({ identity, failure, onLeave, onPasswordChanged }: Pro
   }
 
   return (
-    <>
+    <AccountProvider name={identity.name}>
       <Card aria-label={t('access.region')}>
         <CardTitle>{t('access.heading')}</CardTitle>
         <p data-testid="account-name" className="break-words">
           {t('account.name', { name: identity.name })}
         </p>
-        {!administrator && !provisional && <p>{t('account.whatsappUnavailable')}</p>}
         {provisional && <p>{t('password.provisional')}</p>}
         <Button variant="secondary" className="self-start" onClick={signOut} disabled={leaving}>
           {t('account.signOut')}
         </Button>
-        {/* Para o administrador, o alerta aparece junto da sessão de WhatsApp. */}
-        {!administrator && alerts.current && (
+        {/* Com a área de WhatsApp, o alerta aparece junto dela. */}
+        {provisional && alerts.current && (
           <Alert role="alert" variant="destructive">
             {t(alerts.current)}
           </Alert>
         )}
       </Card>
-      {administrator && <WhatsApp alerts={alerts} />}
+      {!provisional && <WhatsApp alerts={alerts} />}
       {administrator && <AccountsPanel alerts={alerts} />}
       <Card aria-label={t('password.region')}>
         <CardTitle>{t('password.heading')}</CardTitle>
-        <ChangePassword onChanged={onPasswordChanged} onEnded={onLeave} />
+        <ChangePassword
+          onChanged={onPasswordChanged}
+          onEnded={onLeave}
+          onAccountChanged={onAccountChanged}
+        />
       </Card>
-    </>
+    </AccountProvider>
   );
 }

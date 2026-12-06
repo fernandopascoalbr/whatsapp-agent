@@ -7,7 +7,16 @@ import { createServer } from 'node:net';
 import { pathToFileURL } from 'node:url';
 import { createContext, freeBytes, MIN_FREE_BYTES, run } from './lib.mjs';
 
-export const SCENARIOS = ['atualizacao', 'atualizacao-002', 'novo', 'indisponibilidade', 'prazo', 'credencial'];
+export const SCENARIOS = [
+  'atualizacao',
+  'atualizacao-002',
+  'atualizacao-003',
+  'novo',
+  'indisponibilidade',
+  'prazo',
+  'credencial',
+  'conexoes',
+];
 
 /** Cenários pedidos; sem argumentos, todos. `undefined` quando há um desconhecido. */
 export function select(argv) {

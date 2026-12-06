@@ -12,7 +12,8 @@ import { loadConfig } from '../src/shared/config.js';
 import { PostgresStorage } from '../src/storage/postgres-storage.js';
 import { captureOutput, type Capture } from '../test/capture-output.js';
 import { ADMIN, HEADER, login, PASSWORD as SECRET, signIn } from '../test/accounts.js';
-import { testEnv } from '../test/test-env.js';
+import { FakeEvolution } from '../test/fake-evolution.js';
+import { TEST_SECRETS, testEnv } from '../test/test-env.js';
 
 const PASSWORD = process.env.TEST_STORAGE_PASSWORD ?? '';
 const connection = {
@@ -28,6 +29,9 @@ const PROVISIONAL = 'SENTINELA-senha-provisoria';
 const OWN = 'SENTINELA-senha-propria';
 const RESET = 'SENTINELA-senha-redefinida';
 
+// Redefinir senha depende da integração (FR-010): uma Evolution falsa responde.
+const evolution = new FakeEvolution(TEST_SECRETS.EVOLUTION_API_KEY);
+
 describe('contas pela API sobre o PostgreSQL real', () => {
   let admin: pg.Client;
   let folder: string;
@@ -39,11 +43,15 @@ describe('contas pela API sobre o PostgreSQL real', () => {
     admin = new pg.Client(connection);
     admin.on('error', () => {});
     await admin.connect();
+    await evolution.start();
   });
-  afterAll(() => admin.end());
+  afterAll(async () => {
+    await admin.end();
+    await evolution.stop();
+  });
 
   beforeEach(async () => {
-    await admin.query('DROP TABLE IF EXISTS access, login_attempt, account, notice, schema_migration, sentinel');
+    await admin.query('DROP TABLE IF EXISTS access, login_attempt, notice, connection, account, schema_migration, sentinel');
     folder = await mkdtemp(join(tmpdir(), 'api-'));
     capture = captureOutput();
   });
@@ -66,6 +74,7 @@ describe('contas pela API sobre o PostgreSQL real', () => {
   async function launch(password = PASSWORD) {
     const env = testEnv({
       DATA_DIR: folder,
+      EVOLUTION_BASE_URL: evolution.url,
       APP_DB_HOST: connection.host,
       APP_DB_PORT: String(connection.port),
       APP_DB_PASSWORD: password,

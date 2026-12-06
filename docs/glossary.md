@@ -28,6 +28,9 @@ Maiúsculas iniciais e a concordância de gênero e número seguem a frase.
 | pareamento / parear | Pairing / Pair | Emparejamiento / Emparejar |
 | QR code | QR code | Código QR |
 | aviso | Notification | Notificación |
+| conexão (de WhatsApp de uma conta) | Connection | Conexión |
+| vínculo (nome da instância da conexão) | Link | Vínculo |
+| resíduo (instância sem vínculo vigente) | Leftover instance | Instancia residual |
 
 ## Estados
 
@@ -56,6 +59,9 @@ Maiúsculas iniciais e a concordância de gênero e número seguem a frase.
 | criar conta | Create account | Crear cuenta |
 | desativar | Deactivate | Desactivar |
 | reativar | Reactivate | Reactivar |
+| confirmar a redefinição | Confirm and set password | Confirmar y definir contraseña |
+| cancelar | Cancel | Cancelar |
+| informação de privacidade (antes de parear) | Before you pair | Antes de emparejar |
 
 ## Tipos de aviso
 

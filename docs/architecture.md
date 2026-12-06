@@ -28,7 +28,7 @@ Configuração e comandos estão no [README](../README.md). O pareamento de um n
 | Parte | Imagem | Responsabilidade | Porta interna | Redes | Volumes |
 |---|---|---|---|---|---|
 | `web` | construída: `node:24.23.0-alpine3.24` para o build, `nginx:1.30.8-alpine` na execução | entrega a interface e repassa `/api/` | 8080 | `edge` | nenhum |
-| `backend` | construída: `node:24.23.0-alpine3.24` | estado, contas e login, sessão de WhatsApp, avisos; prepara e usa o armazenamento | 3000 | `edge`, `integration`, `storage` | `backend_data` em `/data` (somente leitura) |
+| `backend` | construída: `node:24.23.0-alpine3.24` | estado, contas e login, conexão de WhatsApp de cada conta, avisos; prepara e usa o armazenamento | 3000 | `edge`, `integration`, `storage` | `backend_data` em `/data` (somente leitura) |
 | `evolution` | derivada de `evoapicloud/evolution-api:v2.3.8`, fixada por digest | integração de WhatsApp | 8080 | `integration`, `data` | `evolution_instances` em `/evolution/instances` |
 | `postgres` | `postgres:17.12-alpine3.24` | persistência da Evolution | 5432 | `data` (interna, sem saída externa) | `postgres_data` |
 | `appdb` | derivada de `postgres:17.12-alpine3.24` | armazenamento da aplicação; cria o usuário e o banco do backend | 5432 | `storage` (interna, sem saída externa) | `appdb_data` em `/var/lib/postgresql/data` |
@@ -40,9 +40,9 @@ O nome do projeto compose é `whatsapp-agent`. Todas as partes usam `restart: un
 | Quem inicia → destino | Finalidade | Protocolo | Autenticação |
 |---|---|---|---|
 | navegador → `web` | obter a interface e chamar `/api/` | HTTP em loopback | nenhuma para a interface |
-| `web` → `backend` | repasse de `/api/`: login, conta, gestão de contas e WhatsApp | HTTP, rede `edge` | a do navegador: cookie `account_session` nas rotas protegidas; públicos: `GET /api/health` e `POST /api/session` |
-| `backend` → `evolution` | estado, pareamento e desconexão | HTTP, rede `integration` | cabeçalho `apikey` |
-| `evolution` → `backend` | avisos | HTTP POST, rede `integration` | cabeçalho `x-webhook-secret` |
+| `web` → `backend` | repasse de `/api/`: login, conta, gestão de contas e WhatsApp | HTTP, rede `edge` | a do navegador: cookie `account_session` e cabeçalho `x-account-name` (a conta que a tela mostra) nas rotas protegidas; públicos: `GET /api/health` e `POST /api/session` |
+| `backend` → `evolution` | por instância (`operator` ou `wa-` e 32 hexadecimais): estado, criação, renovação do QR code, sair e remover; listar as instâncias para a conferência de resíduo | HTTP, rede `integration`, com prazo por operação | cabeçalho `apikey` |
+| `evolution` → `backend` | avisos, com o nome da instância, contados somente se há vínculo vigente com esse nome | HTTP POST, rede `integration` | cabeçalho `x-webhook-secret` |
 | pessoa na máquina → Docker (`pnpm admin:create` e `pnpm admin:recover`: `docker compose exec backend node dist/admin.js`) | criar o administrador e redefinir a senha dele | API local do Docker; entrada e saída pelo terminal | acesso ao Docker da máquina (quem o tem já controla os dados) |
 | processo do comando (dentro do `backend`) → `appdb` | ler e gravar a conta do administrador, os acessos e as tentativas | protocolo do PostgreSQL, rede `storage` | a mesma do backend, vinda do ambiente do contêiner |
 | `evolution` → `postgres` | persistência | protocolo do PostgreSQL, rede `data` | usuário e senha |
@@ -75,10 +75,33 @@ O backend não habilita CORS: o navegador fala sempre com a mesma origem da inte
 | `GET /health/ready` | sem login, somente a verificação de saúde, dentro da rede |
 | `POST /webhooks/evolution` | somente a `evolution`, com o segredo do aviso |
 | `GET` e `DELETE /api/session`, `PUT /api/session/password` | qualquer conta autenticada, inclusive com senha provisória |
-| `/api/whatsapp/session`, `/api/whatsapp/session/pairing`, `/api/whatsapp/notices`, `/api/accounts` e o que houver abaixo dela | somente o administrador, com senha definitiva |
+| `/api/whatsapp/session`, `/api/whatsapp/session/pairing`, `/api/whatsapp/notices` | toda conta ativa com senha definitiva, somente sobre a própria conexão; nenhuma rota recebe conta ou conexão |
+| `/api/accounts` e o que houver abaixo dela | somente o administrador, com senha definitiva |
 
-O backend nega por padrão: rota sem declaração exige o administrador. A sessão de WhatsApp e os
-avisos pertencem a ele; as contas comuns ainda não têm WhatsApp.
+O backend nega por padrão: rota sem declaração exige o administrador. Toda rota protegida, exceto
+`GET /api/session`, exige `x-account-name` igual ao nome da conta do acesso; senão responde
+`409 ACCOUNT_CHANGED`, sem ler nem alterar nada (a tela de outra aba não age em nome da conta errada).
+
+## Conexões de WhatsApp por conta
+
+Cada conta tem no máximo uma **conexão**, com o **vínculo** vigente: o nome da instância na integração
+(`wa-` e 32 hexadecimais aleatórios, ou `operator`, a sessão preservada de antes da 004, que nunca é
+criada de novo). Pareamento cria um vínculo novo, em instância nova; desconectar ou redefinir a senha
+da conta o encerra e remove a instância. Os avisos são atribuídos pelo nome da instância ao vínculo
+vigente: aviso de nome sem vínculo vigente é recusado (`404`) e nada é guardado. `operator` fica com
+o administrador (criado depois, se preciso).
+
+- **Trava e prazos**: uma operação por conta de cada vez, no processo do backend; cada chamada à
+  integração tem prazo próprio (3 a 20 s) e o `nginx` espera até 130 s pela soma de uma operação.
+- **Redefinição de senha**: o vínculo da conta é encerrado antes de a senha ser gravada, a pedido de
+  um acesso do administrador ainda válido; sem a integração, a senha não muda (`503`).
+- **Resíduo**: instância `wa-` sem vínculo vigente (pedido abandonado, falha no meio, criada por
+  fora) é removida pelo backend em até 90 s, por uma conferência periódica. `operator` nunca é
+  removido por ela. Risco residual: uma instância removida da integração pode ainda existir no
+  celular como dispositivo vinculado até a pessoa removê-lo pelo aparelho.
+- **Retenção por conexão**: o armazenamento guarda o identificador da conexão, a conta, o nome da
+  instância e a situação do vínculo, mais os avisos por conexão (tipo, horário, quantidade). Nenhum
+  número, nome de perfil nem QR code.
 
 ## Isolamento dos armazenamentos
 
@@ -184,7 +207,7 @@ contexto na raiz do repositório e não recebem segredos no build.
 |---|---|
 | `postgres_data` | nome e token da instância; número, identificador, nome de perfil e URL da foto do próprio número pareado; estado e motivo de desconexão; credenciais da sessão; opções e o endereço e segredo do aviso |
 | `evolution_instances` | chaves do protocolo, cujos nomes e conteúdo **incluem identificadores (números) de contatos**; indispensáveis à sessão, não cifrados, somente nesta máquina |
-| `appdb_data` | o registro de avisos (tipo do conjunto fechado, horário e quantidade); contas (nome de acesso, senha somente como `scrypt` com sal, papel, estado, criação); acessos em vigor (somente o hash do token, até 8 horas); controle de tentativas (chave não legível derivada do nome, instantes, até 15 minutos); versões da estrutura |
+| `appdb_data` | o registro de avisos por conexão (tipo do conjunto fechado, horário e quantidade); a conexão de cada conta (identificador, conta, nome da instância e situação do vínculo); contas (nome de acesso, senha somente como `scrypt` com sal, papel, estado, criação); acessos em vigor (somente o hash do token, até 8 horas); controle de tentativas (chave não legível derivada do nome, instantes, até 15 minutos); versões da estrutura |
 | `backend_data` | o `notices.json` anterior à atualização, preservado e somente para leitura (vazio em ambiente novo) |
 
 Acesso encerrado é apagado na hora. O backend apaga a cada 60 s os acessos expirados e os controles
@@ -215,6 +238,5 @@ Estão decididas a organização por área funcional, as dependências permitida
 componentes visuais, o acesso ao armazenamento ([organização](./organization.md)) e a autenticação por
 conta.
 
-Não estão decididos: navegação entre páginas e gerência de estado na web; WhatsApp por conta (hoje há
-um número, do administrador); ORM ou outra camada de acesso a dados, caso o modelo cresça;
+Não estão decididos: navegação entre páginas e gerência de estado na web; ORM ou outra camada de acesso a dados, caso o modelo cresça;
 validação e logger no backend; integração contínua remota; produção.

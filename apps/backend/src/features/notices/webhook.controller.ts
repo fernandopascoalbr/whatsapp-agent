@@ -3,8 +3,8 @@ import { Body, Controller, HttpCode, Inject, Post } from '@nestjs/common';
 import type { NextFunction, Request, Response } from 'express';
 import { ApiException } from '../../shared/safe-exception.filter.js';
 import { sameSecret } from '../../shared/secrets.js';
-import { STORAGE, type Storage } from '../../storage/index.js';
 import { Public, stored } from '../accounts/index.js';
+import { ConnectionsService, isPlatformName, ResidueService } from '../connections/index.js';
 
 export const WEBHOOK_PATH = '/webhooks/evolution';
 
@@ -29,19 +29,20 @@ export function isWebhookJson(request: IncomingMessage): boolean {
  * Lê somente o necessário para validar. `data` tem apenas o tipo conferido; `sender`, `apikey`,
  * `server_url` e `destination` nunca são lidos. Nada do corpo é guardado ou registrado.
  */
-function eventOf(body: unknown): string {
+function noticeOf(body: unknown): { event: string; instance: string } {
   if (typeof body === 'object' && body !== null && !Array.isArray(body)) {
     const { event, instance, data, date_time: dateTime } = body as Record<string, unknown>;
     if (
       typeof event === 'string' &&
       event.length <= 64 &&
       EVENT.test(event) &&
-      instance === 'operator' &&
+      typeof instance === 'string' &&
+      instance.length <= 64 &&
       typeof data === 'object' &&
       data !== null &&
       typeof dateTime === 'string'
     ) {
-      return event;
+      return { event, instance };
     }
   }
   throw new ApiException(400, 'BAD_REQUEST');
@@ -51,13 +52,23 @@ function eventOf(body: unknown): string {
 @Public()
 @Controller(WEBHOOK_PATH)
 export class WebhookController {
-  constructor(@Inject(STORAGE) private readonly storage: Storage) {}
+  constructor(
+    @Inject(ConnectionsService) private readonly connections: ConnectionsService,
+    @Inject(ResidueService) private readonly residue: ResidueService,
+  ) {}
 
-  /** Só confirma depois de registrado (FR-024). Nada é guardado para gravar mais tarde. */
+  /**
+   * Conta somente em vínculo vigente e só confirma depois de registrado (FR-024). Nada é guardado
+   * para gravar mais tarde. A recusa `404` faz a integração não repetir.
+   */
   @Post()
   @HttpCode(200)
   async receive(@Body() body: unknown): Promise<void> {
-    const event = eventOf(body);
-    await stored(() => this.storage.recordNotice(event));
+    const { event, instance } = noticeOf(body);
+    if (!(await stored(() => this.connections.receiveNotice(instance, event)))) {
+      // Sem esperar: a recusa não depende da remoção, que a integração não repete.
+      if (isPlatformName(instance)) void this.residue.requestRemoval(instance);
+      throw new ApiException(404, 'NOT_FOUND');
+    }
   }
 }

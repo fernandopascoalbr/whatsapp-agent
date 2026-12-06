@@ -328,6 +328,13 @@ describe('regra pseudo', () => {
     });
     await click('accounts.savePassword');
     expectOnlyMarkers();
+    await click('accounts.cancel');
+    fireEvent.change(screen.getByLabelText('⟦accounts.newPassword ⟧'), {
+      target: { value: NEW_PASSWORD },
+    });
+    await click('accounts.savePassword');
+    await click('accounts.confirm');
+    expectOnlyMarkers();
   });
 
   it('todas as mensagens do catálogo apareceram em alguma tela', () => {

@@ -1,5 +1,6 @@
 import { type DynamicModule, Module } from '@nestjs/common';
 import { AccountsModule } from './features/accounts/index.js';
+import { ConnectionsModule } from './features/connections/index.js';
 import { NoticesModule } from './features/notices/index.js';
 import { SessionModule } from './features/session/index.js';
 import { StatusModule } from './features/status/index.js';
@@ -17,6 +18,7 @@ export class AppModule {
         ConfigModule.forRoot(config),
         StorageModule.forRoot(config, storage),
         AccountsModule,
+        ConnectionsModule,
         StatusModule,
         SessionModule,
         NoticesModule,

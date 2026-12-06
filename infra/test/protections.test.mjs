@@ -35,6 +35,17 @@ function apiLocation(config) {
   return '';
 }
 
+/** Prazo da interface para parear, desconectar e redefinir senha (plano): o proxy espera mais. */
+const INTERFACE_DEADLINE_SECONDS = 125;
+
+/** Segundos de um valor de tempo do nginx (`130s`, `2m`); `undefined` se não for entendido. */
+function seconds(value) {
+  const match = /^(\d+)(ms|s|m|h)?$/.exec(value);
+  if (!match) return undefined;
+  const factor = { ms: 0.001, s: 1, m: 60, h: 3600 }[match[2] ?? 's'];
+  return Number(match[1]) * factor;
+}
+
 function nginxProblems(template) {
   const config = template.replace(/#.*$/gm, '');
   const api = apiLocation(config);
@@ -50,6 +61,10 @@ function nginxProblems(template) {
   const temporary = directives(config, 'proxy_max_temp_file_size');
   if (directives(api, 'proxy_max_temp_file_size').length === 0 || temporary.some((v) => v !== '0')) {
     problems.push('proxy_max_temp_file_size');
+  }
+  const reads = directives(api, 'proxy_read_timeout').map(seconds);
+  if (reads.length !== 1 || !(reads[0] >= INTERFACE_DEADLINE_SECONDS)) {
+    problems.push('proxy_read_timeout');
   }
   return problems;
 }
@@ -100,6 +115,7 @@ server {
         }
         proxy_pass http://$backend;
         proxy_max_temp_file_size 0;
+        proxy_read_timeout 130s;
     }
     location / {
         try_files $uri =404;
@@ -146,7 +162,7 @@ describe('verificação do nginx (entradas sintéticas)', () => {
       'proxy_pass http://backend:3000;',
       ['proxy_pass'],
     ],
-    ['com proxy_pass fora de /api/', 'location /api/ {', 'location / {', ['proxy_pass', 'request_uri', 'proxy_max_temp_file_size']],
+    ['com proxy_pass fora de /api/', 'location /api/ {', 'location / {', ['proxy_pass', 'request_uri', 'proxy_max_temp_file_size', 'proxy_read_timeout']],
     ['sem a recusa de $request_uri', 'return 404;', '', ['request_uri']],
     ['com recusa de outro prefixo', '"^/api/"', '"^/"', ['request_uri']],
     ['sem proxy_max_temp_file_size', 'proxy_max_temp_file_size 0;', '', ['proxy_max_temp_file_size']],
@@ -155,6 +171,13 @@ describe('verificação do nginx (entradas sintéticas)', () => {
       'proxy_max_temp_file_size 0;',
       'proxy_max_temp_file_size 1m;',
       ['proxy_max_temp_file_size'],
+    ],
+    ['sem proxy_read_timeout', 'proxy_read_timeout 130s;', '', ['proxy_read_timeout']],
+    [
+      'com prazo menor que o da interface',
+      'proxy_read_timeout 130s;',
+      'proxy_read_timeout 30s;',
+      ['proxy_read_timeout'],
     ],
   ]) {
     it(`reprova configuração ${name}`, () => {

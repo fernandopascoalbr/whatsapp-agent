@@ -1,5 +1,5 @@
 // Confere a retenção mínima: tabelas da Evolution que devem ficar vazias, o formato do notices.json
-// preservado e, no armazenamento da aplicação, nada além do declarado nos data-models da 002 e da 003.
+// preservado e, no armazenamento da aplicação, nada além do declarado nos data-models da 002 à 004.
 // Imprime somente locais e contagens, nunca valores.
 import { execFile } from 'node:child_process';
 import { realpathSync } from 'node:fs';
@@ -16,9 +16,13 @@ export const MIGRATIONS = [
   [1, 'create-notice'],
   [2, 'import-legacy-notices'],
   [3, 'create-accounts'],
+  [4, 'create-connection'],
 ];
 
 const ROLES = ['administrator', 'common'];
+/** Nome de instância aleatório ou o preservado: nada que identifique pessoa ou número. */
+const LINK_FORMAT = '^(operator|wa-[0-9a-f]{32})$';
+const LINK_STATES = ['creating', 'linked', 'ending'];
 const NAME_FORMAT = '^[A-Za-z0-9._-]{3,32}$';
 /** `scrypt$N$r$p$sal$hash`: nada que não seja esse formato cabe na coluna da senha. */
 const HASH_FORMAT = '^scrypt([$][0-9]+){3}[$][A-Za-z0-9_-]{22}[$][A-Za-z0-9_-]{43}$';
@@ -36,7 +40,17 @@ const DATABASES = ['app', 'postgres'];
 /** Tudo o que pode existir no banco `app`, como o inventário o descreve. */
 const DECLARED = [
   'schema|public',
-  ...table('notice', ['notice_pkey'], { type: 'text', count: 'bigint', last_received_at: instant }),
+  ...table('notice', ['notice_pkey'], {
+    type: 'text',
+    count: 'bigint',
+    last_received_at: instant,
+    connection_id: 'uuid',
+  }),
+  ...table(
+    'connection',
+    ['connection_pkey', 'connection_account_key', 'connection_unowned_key', 'connection_link_name_key'],
+    { id: 'uuid', account_id: 'uuid', link_name: 'text', link_state: 'text' },
+  ),
   ...table('schema_migration', ['schema_migration_pkey'], { version: 'integer', name: 'text' }),
   ...table('account', ['account_pkey', 'account_name_key', 'account_single_administrator'], {
     id: 'uuid',
@@ -92,6 +106,15 @@ const ROWS_QUERY = `SELECT 'public.notice|' || count(*) FROM public.notice
   UNION ALL SELECT 'public.account|' || count(*) FROM public.account
   UNION ALL SELECT 'public.access|' || count(*) FROM public.access
   UNION ALL SELECT 'public.login_attempt|' || count(*) FROM public.login_attempt
+  UNION ALL SELECT 'public.connection|' || count(*) FROM public.connection
+  UNION ALL SELECT 'invalid|public.connection.link_name|' || count(*) FROM public.connection
+    WHERE link_name !~ ${quoted(LINK_FORMAT)}
+  UNION ALL SELECT 'invalid|public.connection.link_state|' || count(*) FROM public.connection
+    WHERE link_state NOT IN (${LINK_STATES.map(quoted).join(', ')})
+  UNION ALL SELECT 'invalid|public.connection.link|' || count(*) FROM public.connection
+    WHERE (link_name IS NULL) <> (link_state IS NULL)
+  UNION ALL SELECT 'invalid|public.connection.account_id|' || GREATEST(count(*) - 1, 0) FROM public.connection
+    WHERE account_id IS NULL
   UNION ALL SELECT 'invalid|public.account.name|' || count(*) FROM public.account
     WHERE name !~ ${quoted(NAME_FORMAT)}
   UNION ALL SELECT 'invalid|public.account.password_hash|' || count(*) FROM public.account
@@ -115,6 +138,7 @@ const COUNTED = [
   'public.account',
   'public.access',
   'public.login_attempt',
+  'public.connection',
 ];
 const INVALID = 'com valor não declarado';
 const OVERDUE = 'vencida(s) há mais de 24 h';
@@ -127,7 +151,17 @@ const VALIDATED = {
   'public.account.role': INVALID,
   'public.access.expires_at': OVERDUE,
   'public.login_attempt.expires_at': OVERDUE,
+  'public.connection.link_name': INVALID,
+  'public.connection.link_state': INVALID,
+  'public.connection.link': INVALID,
+  'public.connection.account_id': 'sem dono além da primeira',
 };
+
+/** Instâncias da integração; os nomes ficam em memória e nunca são impressos. */
+const INSTANCES_QUERY = 'SELECT name FROM "Instance"';
+const LINKS_QUERY = `SELECT 'link|' || link_name FROM public.connection WHERE link_name IS NOT NULL
+  UNION ALL SELECT 'connections|' || count(*) FROM public.connection`;
+const LINK_NAME = new RegExp(LINK_FORMAT);
 
 const QUERY = TABLES.map((table) => `select '${table}', count(*) from "${table}"`).join(
   ' union all ',
@@ -246,6 +280,41 @@ async function checkStorage(run, log) {
   return problems.length === 0;
 }
 
+/**
+ * Instância com nome fora do formato da plataforma reprova (nada de pessoa ou número no nome). Sem
+ * vínculo é resíduo, que a conferência periódica remove: só informa a contagem. `operator` com a
+ * tabela de conexões vazia é a sessão preservada, não resíduo.
+ */
+export function findInstanceProblems(instances, links, connections) {
+  const names = instances.map((name) => name.trim()).filter(Boolean);
+  const invalid = names.filter((name) => !LINK_NAME.test(name)).length;
+  const linked = new Set(links);
+  const residue = names.filter(
+    (name) =>
+      LINK_NAME.test(name) && !linked.has(name) && !(name === 'operator' && connections === 0),
+  ).length;
+  return { total: names.length, invalid, residue };
+}
+
+async function checkInstances(run, log) {
+  const output = await run(
+    'postgres',
+    ...['psql', '-U', 'evolution', '-d', 'evolution', '-v', 'ON_ERROR_STOP=1', '-tAc', INSTANCES_QUERY],
+  );
+  const stored = await run(
+    'appdb',
+    ...['psql', '-U', 'appdb_admin', '-d', 'app', '-v', 'ON_ERROR_STOP=1', '-tAc', LINKS_QUERY],
+  );
+  const lines = stored.split('\n').map((line) => line.trim()).filter(Boolean);
+  const connections = Number(lines.find((line) => line.startsWith('connections|'))?.slice(12));
+  if (!Number.isSafeInteger(connections)) throw new Error('sem contagem');
+  const links = lines.filter((line) => line.startsWith('link|')).map((line) => line.slice(5));
+  const { total, invalid, residue } = findInstanceProblems(output.split('\n'), links, connections);
+  log(`check:retention: Instance: ${total} instância(s), ${residue} sem vínculo (resíduo)`);
+  if (invalid > 0) log(`check:retention: Instance: ${invalid} instância(s) com nome fora do formato`);
+  return invalid === 0;
+}
+
 export async function runCheckRetention({ exec = compose, log = console.log } = {}) {
   let failed = false;
   const run = async (...args) => String(await exec(['compose', 'exec', '-T', ...args]));
@@ -264,6 +333,13 @@ export async function runCheckRetention({ exec = compose, log = console.log } = 
     }
   } catch {
     log('check:retention: não foi possível consultar o banco; o ambiente está no ar?');
+    failed = true;
+  }
+
+  try {
+    failed = !(await checkInstances(run, log)) || failed;
+  } catch {
+    log('check:retention: não foi possível conferir as instâncias da integração.');
     failed = true;
   }
 

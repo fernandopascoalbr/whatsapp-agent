@@ -9,7 +9,7 @@ import { Workspace } from './Workspace';
 /** Login ou área da conta, conforme a situação do acesso. */
 function AccessArea({ access }: { access: ReturnType<typeof useAccess> }) {
   const { t } = useI18n();
-  const { state, enter, leave, passwordChanged } = access;
+  const { state, enter, leave, passwordChanged, recheck } = access;
 
   if (state.status === 'signed-in') {
     return (
@@ -19,6 +19,7 @@ function AccessArea({ access }: { access: ReturnType<typeof useAccess> }) {
         identity={state.identity}
         failure={state.failure}
         onLeave={leave}
+        onAccountChanged={recheck}
         onPasswordChanged={passwordChanged}
       />
     );

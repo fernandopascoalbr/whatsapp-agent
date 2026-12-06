@@ -27,7 +27,7 @@ const account = (role: Account['role'], passwordChangeRequired = false): Account
   passwordChangeRequired,
 });
 
-/** Backend falso com o contrato de specs/003-accounts-auth/contracts/http-api.md. */
+/** Backend falso com o contrato das specs 003 e 004 (contracts/http-api.md). */
 export function fakeBackend() {
   /** Regras de uma senha nova, como no backend. */
   const passwordProblem = (password: string, name: string) => {
@@ -49,7 +49,14 @@ export function fakeBackend() {
       storage: 'available',
       administrator: 'present',
     } as Record<string, unknown>,
-    state: 'disconnected',
+    /** Estado do WhatsApp de cada conta; `state` é o do administrador. */
+    states: new Map<string, string>(),
+    get state() {
+      return backend.states.has(ADMIN) ? (backend.states.get(ADMIN) as string) : 'disconnected';
+    },
+    set state(value: string) {
+      backend.states.set(ADMIN, value);
+    },
     qrCount: 0,
     qrAvailable: true,
     pairingFailure: undefined as Response | undefined,
@@ -101,6 +108,11 @@ export function fakeBackend() {
       }
       const own = backend.accounts.get(backend.current ?? '');
       if (!own) return failure(401, 'UNAUTHORIZED');
+      // Toda rota protegida, menos `GET /api/session`, leva o nome da conta que a tela mostra.
+      const shown = backend.calls.at(-1)?.headers.get('x-account-name');
+      if (route !== 'GET /api/session' && shown !== backend.current) {
+        return failure(409, 'ACCOUNT_CHANGED');
+      }
       switch (route) {
         case 'GET /api/session':
           return identity(backend.current as string);
@@ -125,13 +137,17 @@ export function fakeBackend() {
         }
       }
       if (own.passwordChangeRequired) return failure(403, 'PASSWORD_CHANGE_REQUIRED');
-      if (own.role !== 'administrator') return failure(403, 'FORBIDDEN');
+      if (url.startsWith('/api/accounts') && own.role !== 'administrator') {
+        return failure(403, 'FORBIDDEN');
+      }
       switch (route) {
-        case 'GET /api/whatsapp/session':
-          return json({ state: backend.state });
+        case 'GET /api/whatsapp/session': {
+          const mine = backend.current as string;
+          return json({ state: backend.states.has(mine) ? backend.states.get(mine) : 'disconnected' });
+        }
         case 'POST /api/whatsapp/session/pairing': {
           if (backend.pairingFailure) return backend.pairingFailure.clone();
-          backend.state = 'connecting';
+          backend.states.set(backend.current as string, 'connecting');
           backend.qrCount += 1;
           return json({
             state: 'connecting',
@@ -139,10 +155,15 @@ export function fakeBackend() {
           });
         }
         case 'DELETE /api/whatsapp/session':
-          backend.state = 'disconnected';
+          backend.states.set(backend.current as string, 'disconnected');
           return noContent();
         case 'GET /api/whatsapp/notices':
-          return json(backend.notices);
+          // Os avisos são só da conexão da conta: as demais não têm nenhum.
+          return json(
+            backend.current === ADMIN
+              ? backend.notices
+              : { total: 0, lastReceivedAt: null, types: {} },
+          );
         case 'GET /api/accounts':
           return json({
             accounts: [...backend.accounts].map(([name, { role, disabled }]) => ({

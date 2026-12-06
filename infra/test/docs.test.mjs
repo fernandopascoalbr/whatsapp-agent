@@ -76,6 +76,18 @@ describe('README.md', () => {
     }
   });
 
+  it('explica o WhatsApp por conta e a atualização a partir da 003 (FR-017)', () => {
+    const accounts = section('Contas e administrador');
+    for (const pattern of [/WhatsApp por conta/, /própria\s+conexão/, /encerrada/, /depende de a integração/]) {
+      assert.match(accounts, pattern);
+    }
+    const upgrade = section('Atualizar um ambiente da feature 003');
+    for (const pattern of [/pnpm env:up/, /sem novo pareamento/, /não rode `pnpm env:clean`/, /Não é preciso editar o `.env`/]) {
+      assert.match(upgrade, pattern);
+    }
+    assert.ok(!/ainda não têm WhatsApp|são somente dele/.test(readme));
+  });
+
   it('só cita o segredo de operador ao explicar a atualização', () => {
     const upgrade = section('Atualizar um ambiente da feature 002');
     assert.ok(!readme.replace(upgrade, '').includes('OPERATOR_SECRET'));

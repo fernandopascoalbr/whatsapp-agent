@@ -3,8 +3,18 @@
 
 const TIMEOUT_MS = 5000;
 
-/** Parear e desconectar dependem da integração e podem demorar. */
-export const SLOW_TIMEOUT_MS = 30_000;
+/**
+ * Parear, desconectar e redefinir senha dependem da integração e podem demorar: o prazo da
+ * interface (125 s) é maior que o do backend e menor que o do proxy (130 s).
+ */
+export const SLOW_TIMEOUT_MS = 125_000;
+
+/** O acesso é de outra conta que a da tela (`409 ACCOUNT_CHANGED`): a tela é descartada. */
+export class AccountChangedError extends Error {
+  constructor() {
+    super('conta alterada');
+  }
+}
 
 /** O acesso da conta acabou ou nunca existiu (`401`): a interface volta ao login. */
 export class UnauthorizedError extends Error {
@@ -34,7 +44,13 @@ async function errorCode(response: Response): Promise<string | undefined> {
   }
 }
 
-export async function send(path: string, method = 'GET', body?: object, timeoutMs = TIMEOUT_MS) {
+export async function send(
+  path: string,
+  method = 'GET',
+  body?: object,
+  timeoutMs = TIMEOUT_MS,
+  account?: string,
+) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
@@ -43,6 +59,7 @@ export async function send(path: string, method = 'GET', body?: object, timeoutM
       signal: controller.signal,
       headers: {
         ...(method !== 'GET' && { 'x-requested-with': 'whatsapp-agent' }),
+        ...(account !== undefined && { 'x-account-name': account }),
         ...(body && { 'content-type': 'application/json' }),
       },
       body: body && JSON.stringify(body),
@@ -59,18 +76,21 @@ export async function send(path: string, method = 'GET', body?: object, timeoutM
 }
 
 interface Options {
+  /** Nome de acesso da conta que a tela mostra; toda chamada protegida o leva (FR-005). */
+  account: string | undefined;
   method?: string;
   body?: object;
   timeoutMs?: number;
 }
 
 /**
- * Chamada protegida: `401` vira `UnauthorizedError`; as demais recusas, inclusive o `503` sem
+ * Chamada protegida: `401` vira `UnauthorizedError` e `409 ACCOUNT_CHANGED`, `AccountChangedError`; as demais recusas, inclusive o `503` sem
  * armazenamento, viram `RequestError` e não encerram o acesso.
  */
-export async function authorized(path: string, options: Options = {}): Promise<unknown> {
-  const response = await send(path, options.method, options.body, options.timeoutMs);
+export async function authorized(path: string, options: Options): Promise<unknown> {
+  const response = await send(path, options.method, options.body, options.timeoutMs, options.account);
   if (response.status === 401) throw new UnauthorizedError(response.code);
+  if (response.status === 409 && response.code === 'ACCOUNT_CHANGED') throw new AccountChangedError();
   if (response.status >= 300) throw new RequestError(response.status, response.code);
   return response.body;
 }

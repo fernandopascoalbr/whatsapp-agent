@@ -102,6 +102,7 @@ describe('avisos da Evolution', () => {
   it('o aviso é contado sem administrador, e quem for criado depois o vê (US3.3)', async () => {
     storage.accounts.accounts = [];
     storage.accounts.accesses.clear();
+    storage.connections.list = [];
     expect((await send(notice())).status).toBe(200);
     expect(storage.accounts.calls).toEqual([]);
     cookie = await signedIn(app, storage);
@@ -137,7 +138,9 @@ describe('avisos da Evolution', () => {
     ['event em maiúsculas', notice({ event: 'MESSAGES_UPSERT' })],
     ['event com texto livre', notice({ event: 'SENTINELA livre' })],
     ['event longo demais', notice({ event: 'a'.repeat(65) })],
-    ['outra instância', notice({ instance: 'SENTINELA' })],
+    ['instance ausente', notice({ instance: undefined })],
+    ['instance não textual', notice({ instance: ['operator'] })],
+    ['instance longa demais', notice({ instance: 'a'.repeat(65) })],
     ['data ausente', notice({ data: undefined })],
     ['data nulo', notice({ data: null })],
     ['data textual', notice({ data: 'SENTINELA' })],
@@ -187,6 +190,69 @@ describe('avisos da Evolution', () => {
     expect(storage.recorded).toEqual([]);
   });
 
+  describe('vínculo vigente (FR-007)', () => {
+    const NAME = `wa-${'a'.repeat(32)}`;
+    const connections = () => storage.connections.list;
+
+    async function expectUnknown(instance: string) {
+      const before = structuredClone(connections());
+      const response = await send(notice({ instance }));
+      expect(response.status).toBe(404);
+      expect(response.body).toEqual({ error: { code: 'NOT_FOUND' } });
+      expect(response.text).not.toMatch(FORBIDDEN);
+      expect(connections()).toEqual(before);
+    }
+
+    for (const [label, instance] of [
+      ['outro nome', 'SENTINELA'],
+      ['nome com o limite de 64', 'a'.repeat(64)],
+      ['nome vazio', ''],
+      ['nome no formato sem vínculo', NAME],
+    ] as const) {
+      it(`${label} → 404, sem registro`, async () => {
+        await expectUnknown(instance);
+      });
+    }
+
+    for (const state of ['linked', 'ending'] as const) {
+      it(`vínculo ${state}: contado na conexão que o nomeia`, async () => {
+        const [owner] = connections();
+        owner!.link = { name: NAME, state };
+        expect((await send(notice({ instance: NAME }))).status).toBe(200);
+        expect((await notices()).total).toBe(1);
+        // `operator` deixou de ser nomeado e há conexão: não é adotado de novo.
+        await expectUnknown('operator');
+      });
+    }
+
+    it('criação sem pedido pendente → 404, sem registro', async () => {
+      connections()[0]!.link = { name: NAME, state: 'creating' };
+      await expectUnknown(NAME);
+    });
+
+    it('operator sem conexão alguma é adotado e contado, e fica com o administrador criado depois (US2.6)', async () => {
+      storage.accounts.accounts = [];
+      storage.accounts.accesses.clear();
+      storage.connections.list = [];
+      await expectUnknown(NAME);
+      expect((await send(notice())).status).toBe(200);
+      expect((await send(notice())).status).toBe(200);
+      expect(connections()).toHaveLength(1);
+      expect(connections()[0]).toMatchObject({
+        accountId: null,
+        link: { name: 'operator', state: 'linked' },
+      });
+      cookie = await signedIn(app, storage);
+      expect((await notices()).total).toBe(2);
+    });
+
+    it('cada conta consulta somente os avisos da própria conexão', async () => {
+      expect((await send(notice())).status).toBe(200);
+      connections()[0]!.accountId = 'id-de-outra-conta';
+      expect(await notices()).toEqual({ total: 0, lastReceivedAt: null, types: {} });
+    });
+  });
+
   describe('armazenamento', () => {
     const unavailable = { error: { code: 'STORAGE_UNAVAILABLE' } };
 
@@ -205,7 +271,7 @@ describe('avisos da Evolution', () => {
         expect(read.status).toBe(503);
         expect(read.body).toEqual(unavailable);
         expect(read.headers['cache-control']).toBe('no-store');
-        expect(storage.notices.total).toBe(0);
+        expect(storage.connections.total).toBe(0);
       });
     }
 
@@ -220,7 +286,7 @@ describe('avisos da Evolution', () => {
       release();
       await pending;
       expect(status).toBe(200);
-      expect(storage.notices.total).toBe(1);
+      expect(storage.connections.total).toBe(1);
     });
 
     it('as recusas 401 e 400 vêm antes de qualquer acesso, mesmo com ele fora', async () => {

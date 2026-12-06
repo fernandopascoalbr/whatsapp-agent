@@ -25,8 +25,20 @@ export class FakeAccounts implements AccountStore {
   /** Por chave de tentativas, em hexadecimal. */
   attempts = new Map<string, AttemptState>();
 
-  /** `check` lança quando o armazenamento falso está indisponível. */
-  constructor(private readonly check: () => void) {}
+  /**
+   * `check` lança quando o armazenamento falso está indisponível; `administratorCreated` é a parte
+   * da criação do administrador que toca as conexões.
+   */
+  constructor(
+    private readonly check: () => void,
+    private readonly administratorCreated: (id: string) => void,
+  ) {}
+
+  /** Condição de acesso: não expirado e de conta ativa. Não registra operação. */
+  isValid(token: Buffer, now: Date): boolean {
+    const access = this.accesses.get(hex(token));
+    return !!access && access.expiresAt > now && !!this.byId(access.accountId)?.active;
+  }
 
   async hasAdministrator(): Promise<boolean> {
     this.use('hasAdministrator');
@@ -57,7 +69,9 @@ export class FakeAccounts implements AccountStore {
       return 'administrator-exists';
     }
     if (this.named(account.name)) return 'name-in-use';
-    this.accounts.push({ ...structuredClone(account), id: randomUUID(), active: true });
+    const id = randomUUID();
+    this.accounts.push({ ...structuredClone(account), id, active: true });
+    if (administrator) this.administratorCreated(id);
     return 'created';
   }
 
@@ -76,18 +90,28 @@ export class FakeAccounts implements AccountStore {
     hash: string,
     mustChange: boolean,
     attemptKey: Buffer,
-  ): Promise<void> {
+    requester?: { token: Buffer; now: Date },
+  ): Promise<boolean> {
     this.use('replacePassword');
+    if (requester && !this.isValid(requester.token, requester.now)) return false;
     const account = this.byId(id);
     if (account) Object.assign(account, { passwordHash: hash, mustChangePassword: mustChange });
     this.endAll(id);
     this.attempts.delete(hex(attemptKey));
+    return !!account;
   }
 
-  async changePassword(id: string, expectedHash: string, hash: string, keep: Buffer): Promise<boolean> {
+  async changePassword(
+    id: string,
+    expectedHash: string,
+    hash: string,
+    keep: Buffer,
+    now: Date,
+  ): Promise<boolean> {
     this.use('changePassword');
     const account = this.matching(id, expectedHash);
-    if (!account) return false;
+    const access = this.accesses.get(hex(keep));
+    if (!account || access?.accountId !== id || access.expiresAt <= now) return false;
     Object.assign(account, { passwordHash: hash, mustChangePassword: false });
     this.endAll(id, hex(keep));
     return true;

@@ -1,9 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import type { AccountStore, AttemptState, StoredAccount } from './accounts.js';
+import { insertPreserved, lockPreserved } from './connections-repository.js';
 import type { Query } from './migrations/index.js';
-
-/** Executa um trabalho com o armazenamento preparado, dentro do prazo. */
-export type Use = <T>(work: (query: Query) => Promise<T>) => Promise<T>;
+import { lockAccess, transaction, type Use } from './transaction.js';
 
 const COLUMNS = `account.id, account.name, account.password_hash, account.role, account.active,
   account.must_change_password, account.created_at`;
@@ -26,14 +25,6 @@ const toState = (row: Record<string, unknown>): AttemptState => ({
   lockedUntil: row.locked_until as Date | null,
   expiresAt: row.expires_at as Date,
 });
-
-/** Falhando no meio, a conexão é destruída e o banco desfaz a transação. */
-async function transaction<T>(query: Query, work: () => Promise<T>): Promise<T> {
-  await query('BEGIN');
-  const result = await work();
-  await query('COMMIT');
-  return result;
-}
 
 /**
  * Trava consultiva por chave, até o fim da transação: vale também para a chave que ainda não tem
@@ -80,20 +71,29 @@ export const accountStore = (use: Use): AccountStore => ({
   // `ON CONFLICT` decide entre criações simultâneas sem gerar erro, que citaria o nome no log.
   create: (account) =>
     use(async (query) => {
-      const inserted = await query(
-        `INSERT INTO account (id, name, password_hash, role, active, must_change_password, created_at)
-         VALUES ($1, $2, $3, $4, true, $5, $6) ON CONFLICT DO NOTHING RETURNING id`,
-        [
-          randomUUID(),
-          account.name,
-          account.passwordHash,
-          account.role,
-          account.mustChangePassword,
-          account.createdAt,
-        ],
-      );
-      if (inserted.rows.length > 0) return 'created';
-      if (account.role !== 'administrator') return 'name-in-use';
+      const id = randomUUID();
+      const insert = async () => {
+        const { rows } = await query(
+          `INSERT INTO account (id, name, password_hash, role, active, must_change_password, created_at)
+           VALUES ($1, $2, $3, $4, true, $5, $6) ON CONFLICT DO NOTHING RETURNING id`,
+          [id, account.name, account.passwordHash, account.role, account.mustChangePassword, account.createdAt],
+        );
+        return rows.length > 0;
+      };
+      if (account.role !== 'administrator') return (await insert()) ? 'created' : 'name-in-use';
+      // O administrador nasce com a conexão sem dono ou, não havendo conexão alguma, com a
+      // preservada, na mesma transação da conta.
+      const created = await transaction(query, async () => {
+        await lockPreserved(query);
+        if (!(await insert())) return false;
+        const { rows } = await query(
+          'UPDATE connection SET account_id = $1 WHERE account_id IS NULL RETURNING id',
+          [id],
+        );
+        if (rows.length === 0) await insertPreserved(query, id);
+        return true;
+      });
+      if (created) return 'created';
       const { rows } = await query("SELECT 1 FROM account WHERE role = 'administrator'");
       return rows.length > 0 ? 'administrator-exists' : 'name-in-use';
     }),
@@ -106,28 +106,45 @@ export const accountStore = (use: Use): AccountStore => ({
       }),
     ),
 
-  replacePassword: (id, hash, mustChange, attemptKey) =>
+  // Quem grava senha condicionada a um acesso trava a conta alvo e só depois o acesso, a ordem de
+  // quem desativa: as duas operações nunca esperam uma pela outra em círculo.
+  replacePassword: (id, hash, mustChange, attemptKey, requester) =>
     use((query) =>
       transaction(query, async () => {
-        await query(
-          'UPDATE account SET password_hash = $2, must_change_password = $3 WHERE id = $1',
+        if (requester) {
+          await query('SELECT 1 FROM account WHERE id = $1 FOR NO KEY UPDATE', [id]);
+          if (!(await lockAccess(query, requester.token, requester.now))) return false;
+        }
+        const { rows } = await query(
+          'UPDATE account SET password_hash = $2, must_change_password = $3 WHERE id = $1 RETURNING id',
           [id, hash, mustChange],
         );
         await query('DELETE FROM access WHERE account_id = $1', [id]);
         await lockAttempts(query, attemptKey);
         await query('DELETE FROM login_attempt WHERE name_key = $1', [attemptKey]);
+        return rows.length > 0;
       }),
     ),
 
-  changePassword: (id, expectedHash, hash, keep) =>
+  changePassword: (id, expectedHash, hash, keep, now) =>
     use((query) =>
       transaction(query, async () => {
-        const { rows } = await query(
-          `UPDATE account SET password_hash = $3, must_change_password = false
-           WHERE id = $1 AND password_hash = $2 AND active RETURNING id`,
-          [id, expectedHash, hash],
+        const account = await query(
+          `SELECT 1 FROM account WHERE id = $1 AND password_hash = $2 AND active
+           FOR NO KEY UPDATE`,
+          [id, expectedHash],
         );
-        if (rows.length === 0) return false;
+        if (account.rows.length === 0) return false;
+        const access = await query(
+          `SELECT 1 FROM access WHERE token_hash = $2 AND account_id = $1 AND expires_at > $3
+           FOR SHARE`,
+          [id, keep, now],
+        );
+        if (access.rows.length === 0) return false;
+        await query(
+          'UPDATE account SET password_hash = $2, must_change_password = false WHERE id = $1',
+          [id, hash],
+        );
         await query('DELETE FROM access WHERE account_id = $1 AND token_hash <> $2', [id, keep]);
         return true;
       }),

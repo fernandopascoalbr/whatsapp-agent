@@ -6,7 +6,6 @@ import {
   compose,
   createAdministrator,
   env,
-  expect,
   expectCheck,
   expectCleanLogs,
   expectEnvironments,
@@ -19,8 +18,10 @@ import {
   login,
   notices,
   operatorLogin,
+  ownership,
   previousEnvironment,
   query,
+  volumeStamps,
   repeat,
   sendConfirmed,
   syntheticInstance,
@@ -38,15 +39,7 @@ const OLD_ITEMS = [
 ];
 const VOLUMES = ['postgres_data', 'evolution_instances', 'backend_data', 'appdb_data'];
 
-/** Os mesmos volumes: nenhum é recriado. */
-async function volumes(context) {
-  const names = VOLUMES.map((volume) => `${context.project}_${volume}`);
-  const result = await context.docker([
-    ...['volume', 'inspect', '--format', '{{.Name}} {{.CreatedAt}}', ...names],
-  ]);
-  expect(result.code === 0, 'volume ausente');
-  return result.stdout;
-}
+const volumes = (context) => volumeStamps(context, VOLUMES);
 
 const rows = (context) =>
   query(context, 'SELECT type, count, last_received_at FROM notice ORDER BY type');
@@ -78,7 +71,9 @@ export default async function scenario(context) {
   expectEqual(await rows(context), stored, 'avisos antes do administrador');
   await sendConfirmed(context, repeat(3));
 
+  expectEqual(await ownership(context), 'operator|linked|false', 'conexão antes do administrador');
   await createAdministrator(context);
+  expectEqual(await ownership(context), 'operator|linked|true', 'conexão do administrador criado depois');
   const after = await notices(context);
   expectEqual(after.total, before.total + 3, 'avisos antigos mais os novos');
   expectEqual(

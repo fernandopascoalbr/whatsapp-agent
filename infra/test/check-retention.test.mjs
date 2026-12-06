@@ -21,6 +21,16 @@ const INVENTORY = [
   'relation|public.notice_pkey|i',
   'relation|public.schema_migration|r',
   'relation|public.schema_migration_pkey|i',
+  'column|public.notice.connection_id|uuid',
+  'relation|public.connection|r',
+  'relation|public.connection_pkey|i',
+  'relation|public.connection_account_key|i',
+  'relation|public.connection_unowned_key|i',
+  'relation|public.connection_link_name_key|i',
+  'column|public.connection.id|uuid',
+  'column|public.connection.account_id|uuid',
+  'column|public.connection.link_name|text',
+  'column|public.connection.link_state|text',
   'column|public.notice.type|text',
   'column|public.notice.count|bigint',
   'column|public.notice.last_received_at|timestamp(3) with time zone',
@@ -55,7 +65,12 @@ const INVENTORY = [
 ];
 const ROWS = {
   'public.notice': 2,
-  'public.schema_migration': 3,
+  'public.schema_migration': 4,
+  'public.connection': 3,
+  'invalid|public.connection.link_name': 0,
+  'invalid|public.connection.link_state': 0,
+  'invalid|public.connection.link': 0,
+  'invalid|public.connection.account_id': 0,
   'public.account': 4,
   'public.access': 5,
   'public.login_attempt': 6,
@@ -70,10 +85,14 @@ const ROWS = {
 };
 
 /** Respostas do `psql` do appdb, pelo soquete local. */
-function appdb(args, { databases = DATABASES, outside = [], inventory = INVENTORY, rows = ROWS }) {
+function appdb(
+  args,
+  { databases = DATABASES, outside = [], inventory = INVENTORY, rows = ROWS, links = [], connections = 1 },
+) {
   assert.deepEqual(args.slice(0, 7), ['compose', 'exec', '-T', 'appdb', 'psql', '-U', 'appdb_admin']);
   const database = args[args.indexOf('-d') + 1];
   const query = args.at(-1);
+  if (query.includes("'link|'")) return [...links.map((name) => `link|${name}`), `connections|${connections}`].join('\n');
   if (query.includes('pg_database')) return databases.join('\n');
   if (database === 'postgres') return outside.join('\n');
   assert.equal(database, 'app');
@@ -89,6 +108,7 @@ function environment({
   fail,
   omit,
   storage = {},
+  instances = [],
 } = {}) {
   return async (args) => {
     const command = args.join(' ');
@@ -96,6 +116,7 @@ function environment({
     if (command.startsWith('compose exec -T appdb ')) return appdb(args, storage);
     if (command.startsWith('compose exec -T postgres psql ')) {
       const query = args.at(-1);
+      if (query.includes('"Instance"')) return instances.join('\n');
       for (const table of TABLES) assert.ok(query.includes(`from "${table}"`), table);
       return TABLES.filter((table) => table !== omit)
         .map((table) => `${table}|${counts[table] ?? 0}`)
@@ -176,7 +197,8 @@ describe('check:retention no armazenamento da aplicação', () => {
     const { code, text } = await run();
     assert.equal(code, 0, text);
     assert.match(text, /appdb: app\.public\.notice: 2 linha/);
-    assert.match(text, /appdb: app\.public\.schema_migration: 3 linha/);
+    assert.match(text, /appdb: app\.public\.schema_migration: 4 linha/);
+    assert.match(text, /appdb: app\.public\.connection: 3 linha/);
     assert.match(text, /appdb: app\.public\.account: 4 linha/);
     assert.match(text, /appdb: app\.public\.access: 5 linha/);
     assert.match(text, /appdb: app\.public\.login_attempt: 6 linha/);
@@ -217,6 +239,16 @@ describe('check:retention no armazenamento da aplicação', () => {
     ['coluna a mais na conta', extra('column|public.account.email|text'), /app\.public\.account\.email/],
     ['contagem ausente', { rows: { 'public.notice': 0 } }, /sem contagem/],
     ['linha de inventário irreconhecível', extra('outra coisa'), /inventário/],
+    ['tabela de conexões ausente', without('relation|public.connection|r'), /app\.public\.connection/],
+    ['índice da conexão por conta ausente', without('relation|public.connection_account_key|i'), /app\.public\.connection_account_key/],
+    ['índice da conexão sem dono ausente', without('relation|public.connection_unowned_key|i'), /app\.public\.connection_unowned_key/],
+    ['índice do nome do vínculo ausente', without('relation|public.connection_link_name_key|i'), /app\.public\.connection_link_name_key/],
+    ['aviso sem a coluna da conexão', without('column|public.notice.connection_id|uuid'), /app\.public\.notice\.connection_id/],
+    ['coluna a mais na conexão', extra('column|public.connection.phone|text'), /app\.public\.connection\.phone/],
+    ['nome de vínculo fora do formato', rows({ 'invalid|public.connection.link_name': 2 }), /app\.public\.connection\.link_name: 2/],
+    ['situação de vínculo não declarada', rows({ 'invalid|public.connection.link_state': 1 }), /app\.public\.connection\.link_state: 1/],
+    ['vínculo com nome sem situação ou o contrário', rows({ 'invalid|public.connection.link': 1 }), /app\.public\.connection\.link: 1/],
+    ['mais de uma conexão sem dono', rows({ 'invalid|public.connection.account_id': 1 }), /app\.public\.connection\.account_id: 1/],
   ]) {
     it(`reprova indicando o local: ${name}`, async () => {
       const { code, text } = await run({ storage });
@@ -262,6 +294,23 @@ describe('check:retention no armazenamento da aplicação', () => {
     }
   });
 
+  it('consulta o formato do vínculo, o par nulo e a conexão sem dono', async () => {
+    const queries = [];
+    const base = environment();
+    await runCheckRetention({
+      exec: async (args) => {
+        if (args.includes('appdb')) queries.push(args.at(-1));
+        return base(args);
+      },
+      log: () => {},
+    });
+    const values = queries.find((query) => query.includes('link_name !~'));
+    assert.ok(values.includes("link_name !~ '^(operator|wa-[0-9a-f]{32})$'"));
+    assert.match(values, /link_state NOT IN \('creating', 'linked', 'ending'\)/);
+    assert.match(values, /\(link_name IS NULL\) <> \(link_state IS NULL\)/);
+    assert.match(values, /GREATEST\(count\(\*\) - 1, 0\) FROM public\.connection\s+WHERE account_id IS NULL/);
+  });
+
   it('declara as mesmas etapas que o backend aplica', () => {
     const folder = fileURLToPath(new URL('../../apps/backend/src/storage/migrations/', import.meta.url));
     const declared = readdirSync(folder)
@@ -276,5 +325,49 @@ describe('check:retention no armazenamento da aplicação', () => {
         return [version, name];
       });
     assert.deepEqual(MIGRATIONS, declared);
+  });
+});
+
+describe('check:retention nas instâncias da integração (O10, FR-016)', () => {
+  const NAME = (digit) => `wa-${digit.repeat(32)}`;
+  const linked = { instances: [NAME('a'), NAME('b')], storage: { links: [NAME('a'), NAME('b')] } };
+
+  it('todas com vínculo → 0, informando contagem sem resíduo', async () => {
+    const { code, text } = await run(linked);
+    assert.equal(code, 0, text);
+    assert.match(text, /Instance: 2 instância\(s\), 0 sem vínculo/);
+  });
+
+  it('sem nenhuma instância → 0', async () => {
+    assert.equal((await run()).code, 0);
+  });
+
+  it('instância sem vínculo é resíduo: informa a contagem e não reprova', async () => {
+    const { code, text } = await run({
+      instances: [NAME('a'), NAME('c'), 'operator'],
+      storage: { links: [NAME('a')], connections: 1 },
+    });
+    assert.equal(code, 0, text);
+    assert.match(text, /Instance: 3 instância\(s\), 2 sem vínculo/);
+    assert.doesNotMatch(text, /wa-|operator/);
+  });
+
+  it('operator com a tabela de conexões vazia não é resíduo', async () => {
+    const { text } = await run({ instances: ['operator'], storage: { connections: 0 } });
+    assert.match(text, /1 instância\(s\), 0 sem vínculo/);
+  });
+
+  for (const name of ['SENTINELA-pessoa', '5511999990000', 'wa-curto', `WA-${'a'.repeat(32)}`, `${NAME('a')}x`]) {
+    it(`nome fora do formato (${name.length} caracteres) → reprova sem imprimir o nome`, async () => {
+      const { code, text } = await run({ instances: [NAME('a'), name], storage: { links: [NAME('a')] } });
+      assert.equal(code, 1);
+      assert.match(text, /Instance: 1 instância\(s\) com nome fora do formato/);
+      assert.ok(!text.includes(name.slice(0, 8)) || name.startsWith('wa-') || name.startsWith('WA-'));
+    });
+  }
+
+  it('sem contagem de conexões → não aprova', async () => {
+    const { code } = await run({ instances: [], fail: "'link|'" });
+    assert.equal(code, 1);
   });
 });

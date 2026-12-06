@@ -1,8 +1,8 @@
 /** Armazenamento falso, em memória, com os controles que os testes sem Docker precisam. */
 import { setTimeout as delay } from 'node:timers/promises';
 import { FakeAccounts } from './fake-accounts.js';
+import { FakeConnections } from './fake-connections.js';
 import {
-  NOTICE_TYPES,
   type Notices,
   type Storage,
   StorageUnavailableError,
@@ -19,10 +19,17 @@ export class FakeStorage implements Storage {
   gate: Promise<void> | undefined;
   /** Operações de uso pedidas, com o texto recebido. */
   calls: string[] = [];
-  notices: Notices = { total: 0, lastReceivedAt: null, types: {} };
 
   /** Contas em memória, com a mesma indisponibilidade das demais operações. */
-  readonly accounts = new FakeAccounts(() => this.check());
+  readonly accounts: FakeAccounts = new FakeAccounts(
+    () => this.check(),
+    (id) => this.connections.administratorCreated(id),
+  );
+  /** Conexões e avisos em memória. */
+  readonly connections: FakeConnections = new FakeConnections(
+    (call) => this.use(call),
+    (access, now) => this.accounts.isValid(access, now),
+  );
 
   constructor(state: Partial<Pick<FakeStorage, 'prepared' | 'available'>> = {}) {
     Object.assign(this, state);
@@ -45,22 +52,15 @@ export class FakeStorage implements Storage {
     return this.prepared && this.available;
   }
 
-  async readNotices(): Promise<Notices> {
+  async readNotices(accountId: string): Promise<Notices> {
     this.use('read');
-    return structuredClone(this.notices);
+    return this.connections.read(accountId);
   }
 
-  async recordNotice(event: string): Promise<void> {
+  async recordNotice(linkName: string, event: string, pending: boolean): Promise<boolean> {
     this.use(`record ${event}`);
     await this.gate;
-    const type = NOTICE_TYPES.find((known) => known === event) ?? 'other';
-    const at = new Date().toISOString();
-    this.notices.total += 1;
-    this.notices.lastReceivedAt = at;
-    this.notices.types[type] = {
-      count: (this.notices.types[type]?.count ?? 0) + 1,
-      lastReceivedAt: at,
-    };
+    return this.connections.record(linkName, event, pending);
   }
 
   get recorded(): string[] {

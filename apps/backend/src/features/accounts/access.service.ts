@@ -97,8 +97,9 @@ export class AccessService {
         account.passwordHash,
         await hashPassword(newPassword),
         access.token,
+        new Date(),
       );
-      // Desativação ou redefinição durante a conferência prevalece, e já encerrou o acesso.
+      // Saída, expiração, desativação ou redefinição durante a conferência prevalece.
       if (!changed) throw new ApiException(401, 'UNAUTHORIZED');
     });
   }

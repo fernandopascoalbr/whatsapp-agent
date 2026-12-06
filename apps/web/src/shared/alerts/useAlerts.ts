@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { RequestError, UnauthorizedError } from '../api';
+import { AccountChangedError, RequestError, UnauthorizedError } from '../api';
 import type { MessageKey } from '../i18n';
 
 /**
@@ -34,12 +34,12 @@ export function describeFailure(error: unknown): MessageKey {
 export interface Alerts {
   /** A mensagem do único alerta visível: guarda-se a chave, nunca o texto traduzido. */
   current: MessageKey | undefined;
-  /** Registra a falha de uma origem; sem acesso válido, avisa quem chamou. */
+  /** Registra a falha de uma origem; sem acesso válido, ou com outra conta, avisa quem chamou. */
   handle(source: Source, failure: unknown): void;
   clear(...sources: Source[]): void;
 }
 
-export function useAlerts(onUnauthorized: () => void): Alerts {
+export function useAlerts(onUnauthorized: () => void, onAccountChanged: () => void): Alerts {
   const [alerts, setAlerts] = useState<Partial<Record<Source, MessageKey>>>({});
 
   // A resposta atrasada de uma árvore já desmontada não vale para a conta seguinte.
@@ -54,10 +54,11 @@ export function useAlerts(onUnauthorized: () => void): Alerts {
   const handle = useCallback(
     (source: Source, failure: unknown) => {
       if (!mounted.current) return;
-      if (failure instanceof UnauthorizedError) onUnauthorized();
+      if (failure instanceof AccountChangedError) onAccountChanged();
+      else if (failure instanceof UnauthorizedError) onUnauthorized();
       else setAlerts((current) => ({ ...current, [source]: describeFailure(failure) }));
     },
-    [onUnauthorized],
+    [onUnauthorized, onAccountChanged],
   );
 
   const clear = useCallback((...sources: Source[]) => {

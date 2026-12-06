@@ -20,7 +20,7 @@ server {
         proxy_pass http://$backend;
         proxy_set_header Host $host;
         proxy_connect_timeout 3s;
-        proxy_read_timeout 30s;
+        proxy_read_timeout 130s;
         # Respostas ficam só em memória: o QR code nunca vai para arquivo temporário.
         proxy_buffer_size 16k;
         proxy_buffers 8 32k;

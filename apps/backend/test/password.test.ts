@@ -74,8 +74,10 @@ describe('troca da própria senha', () => {
     expect(response.status).toBe(204);
     expect(response.text).toBe('');
     expect((await current(cookie)).body.passwordChangeRequired).toBe(false);
+    expect((await notices()).status).toBe(200);
     // Conta comum continua sem acesso à área do administrador, agora pelo papel.
-    expect((await notices()).body).toEqual({ error: { code: 'FORBIDDEN' } });
+    const accounts = await request(app.getHttpServer()).get('/api/accounts').set('cookie', cookie);
+    expect(accounts.body).toEqual({ error: { code: 'FORBIDDEN' } });
   });
 
   it('US5.2: a nova vale, o acesso em uso continua e os demais da conta terminam', async () => {

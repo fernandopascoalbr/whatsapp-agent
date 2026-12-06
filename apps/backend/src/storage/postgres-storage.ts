@@ -2,6 +2,7 @@ import pg from 'pg';
 import type { Config } from '../shared/config.js';
 import { log, logStorageStepFailure } from '../shared/log.js';
 import { accountStore } from './accounts-repository.js';
+import { connectionStore } from './connections-repository.js';
 import { type PoolLike, withConnection } from './deadline.js';
 import { type Migration, migrations as known, type Query } from './migrations/index.js';
 import { migrate, PreparationError, readVersions } from './migrator.js';
@@ -15,8 +16,8 @@ import {
 
 export type { ClientLike, PoolLike } from './deadline.js';
 
-/** Prazo único de cada operação de uso: sobra margem para responder em 4 s (FR-024). */
-const OPERATION_MS = 3500;
+/** Prazo único de cada operação de uso, incluindo obter a conexão: sobra margem para responder em 4 s. */
+export const OPERATION_MS = 3500;
 const PREPARATION_MS = 10_000;
 const RETRY_MS = 2000;
 const CLOSE_MS = 1000;
@@ -49,6 +50,7 @@ export class PostgresStorage implements Storage {
   private retry: NodeJS.Timeout | undefined;
   private lastReport: string | undefined;
   readonly accounts = accountStore((work) => this.use(work));
+  readonly connections = connectionStore((work) => this.use(work));
 
   constructor(
     private readonly config: Config,
@@ -116,14 +118,14 @@ export class PostgresStorage implements Storage {
     }
   }
 
-  readNotices(): Promise<Notices> {
-    return this.use(repository.readNotices);
+  readNotices(accountId: string): Promise<Notices> {
+    return this.use((query) => repository.readNotices(query, accountId));
   }
 
-  recordNotice(event: string): Promise<void> {
+  recordNotice(linkName: string, event: string, pending: boolean): Promise<boolean> {
     const type = NOTICE_TYPES.find((name) => name === event) ?? 'other';
     const at = new Date().toISOString();
-    return this.use((query) => repository.recordNotice(query, type, at));
+    return this.use((query) => repository.recordNotice(query, linkName, type, pending, at));
   }
 
   /** As etapas aplicadas são exatamente as do código. */

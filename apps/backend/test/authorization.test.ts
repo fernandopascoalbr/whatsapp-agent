@@ -3,15 +3,18 @@ import type { NestExpressApplication } from '@nestjs/platform-express';
 import request from 'supertest';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createApp } from '../src/app.js';
-import { COMMON, HEADER, login, PASSWORD, seedAccount, type Seed, signedIn } from './accounts.js';
+import { COMMON, HEADER, login, NAME_HEADER, PASSWORD, seedAccount, type Seed, signedIn } from './accounts.js';
 import { captureOutput, type Capture } from './capture-output.js';
 import { FakeEvolution } from './fake-evolution.js';
 import { FakeStorage } from './fake-storage.js';
 import { TEST_SECRETS, testEnv } from './test-env.js';
 
 type Method = 'get' | 'post' | 'put' | 'delete';
-/** `webhook`: sem conta; o aviso é autenticado pela origem. */
-type Level = 'public' | 'webhook' | 'signed-in' | 'administrator';
+/**
+ * `webhook`: sem conta; o aviso é autenticado pela origem. `account`: toda conta ativa com senha
+ * definitiva, somente sobre o que é dela.
+ */
+type Level = 'public' | 'webhook' | 'signed-in' | 'account' | 'administrator';
 
 /** Todas as rotas do backend. Rota nova precisa entrar aqui, com o nível de acesso (SC-002). */
 const ROUTES: readonly (readonly [Method, string, Level])[] = [
@@ -22,17 +25,18 @@ const ROUTES: readonly (readonly [Method, string, Level])[] = [
   ['get', '/api/session', 'signed-in'],
   ['delete', '/api/session', 'signed-in'],
   ['put', '/api/session/password', 'signed-in'],
-  ['get', '/api/whatsapp/session', 'administrator'],
-  ['post', '/api/whatsapp/session/pairing', 'administrator'],
-  ['delete', '/api/whatsapp/session', 'administrator'],
-  ['get', '/api/whatsapp/notices', 'administrator'],
+  ['get', '/api/whatsapp/session', 'account'],
+  ['post', '/api/whatsapp/session/pairing', 'account'],
+  ['delete', '/api/whatsapp/session', 'account'],
+  ['get', '/api/whatsapp/notices', 'account'],
   ['get', '/api/accounts', 'administrator'],
   ['post', '/api/accounts', 'administrator'],
   ['put', '/api/accounts/status', 'administrator'],
   ['put', '/api/accounts/password', 'administrator'],
 ];
 
-const PROTECTED = ROUTES.filter(([, , level]) => level === 'signed-in' || level === 'administrator');
+const PROTECTED = ROUTES.filter(([, , level]) => level !== 'public' && level !== 'webhook');
+const ACCOUNT = ROUTES.filter(([, , level]) => level === 'account');
 const ADMINISTRATOR = ROUTES.filter(([, , level]) => level === 'administrator');
 const CHANGES = ROUTES.filter(([method, , level]) => method !== 'get' && level !== 'webhook');
 const EIGHT_HOURS = 8 * 60 * 60 * 1000;
@@ -172,6 +176,42 @@ describe('autorização', () => {
     });
   }
 
+  describe('nome da conta da tela (US2.7)', () => {
+    const SCREEN = PROTECTED.filter(([method, path]) => title(method, path) !== 'GET /api/session');
+
+    it('GET /api/session dispensa o nome, e o devolve', async () => {
+      const cookie = await enter();
+      const response = await call('get', '/api/session', cookie).unset(NAME_HEADER);
+      expect(response.status).toBe(200);
+    });
+
+    for (const [method, path] of SCREEN) {
+      it(`${title(method, path)} sem o nome, ou com outro → 409 ACCOUNT_CHANGED, sem efeito`, async () => {
+        const cookie = await enter({ role: 'administrator' });
+        const absent = call(method, path, cookie).unset(NAME_HEADER).send(BODIES[title(method, path)]);
+        await expectRefused(absent, 409, 'ACCOUNT_CHANGED', ['findAccess']);
+        for (const other of ['outra.conta', COMMON.toUpperCase(), '']) {
+          const wrong = call(method, path, cookie)
+            .set(NAME_HEADER, other)
+            .send(BODIES[title(method, path)]);
+          storage.accounts.calls = [];
+          await expectRefused(wrong, 409, 'ACCOUNT_CHANGED', ['findAccess']);
+        }
+      });
+
+      it(`${title(method, path)}: a recusa do nome vem antes da senha provisória e do papel`, async () => {
+        const cookie = await enter({ role: 'common', mustChangePassword: true });
+        const wrong = call(method, path, cookie).set(NAME_HEADER, 'outra.conta');
+        await expectRefused(wrong, 409, 'ACCOUNT_CHANGED', ['findAccess']);
+      });
+
+      it(`${title(method, path)}: sem acesso, a recusa continua 401`, async () => {
+        const wrong = call(method, path).set(NAME_HEADER, 'outra.conta');
+        await expectRefused(wrong, 401, 'UNAUTHORIZED', []);
+      });
+    }
+  });
+
   for (const [method, path] of ADMINISTRATOR) {
     describe(`${title(method, path)}: papel`, () => {
       it('conta comum → 403 FORBIDDEN, sem efeito', async () => {
@@ -189,6 +229,23 @@ describe('autorização', () => {
       it('administrador é aceito', async () => {
         await expectAccepted(method, path, await enter());
       });
+    });
+  }
+
+  for (const [method, path] of ACCOUNT) {
+    describe(`${title(method, path)}: conta`, () => {
+      for (const role of ['common', 'administrator'] as const) {
+        it(`${role} com senha definitiva é aceita`, async () => {
+          await expectAccepted(method, path, await enter({ role }));
+        });
+
+        it(`${role} com senha provisória → 403 PASSWORD_CHANGE_REQUIRED, sem efeito`, async () => {
+          const cookie = await enter({ role, mustChangePassword: true });
+          await expectRefused(call(method, path, cookie), 403, 'PASSWORD_CHANGE_REQUIRED', [
+            'findAccess',
+          ]);
+        });
+      }
     });
   }
 

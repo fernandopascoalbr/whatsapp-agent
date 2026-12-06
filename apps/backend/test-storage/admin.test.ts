@@ -44,7 +44,7 @@ describe('comandos do administrador sobre o PostgreSQL real', () => {
 
   beforeEach(async () => {
     await database.query(
-      'DROP TABLE IF EXISTS access, login_attempt, account, notice, schema_migration, sentinel',
+      'DROP TABLE IF EXISTS access, login_attempt, notice, connection, account, schema_migration, sentinel',
     );
     folder = await mkdtemp(join(tmpdir(), 'admin-'));
     env = testEnv({
@@ -126,7 +126,8 @@ describe('comandos do administrador sobre o PostgreSQL real', () => {
         createdAt: new Date(),
       }),
     ).toBe('created');
-    await storage.recordNotice('messages.upsert');
+    const { id } = (await storage.accounts.findAdministrator())!;
+    expect(await storage.recordNotice('operator', 'messages.upsert', false)).toBe(true);
 
     const old = await signIn(app, ADMIN, SECRET);
     const common = await signIn(app, COMMON, SECRET);
@@ -140,7 +141,7 @@ describe('comandos do administrador sobre o PostgreSQL real', () => {
       Promise.all([
         rows("SELECT * FROM account WHERE role = 'common'"),
         rows("SELECT * FROM access WHERE account_id IN (SELECT id FROM account WHERE role = 'common')"),
-        storage.readNotices(),
+        storage.readNotices(id),
       ]);
     const before = await others();
     expect(await rows('SELECT * FROM login_attempt')).toHaveLength(2);

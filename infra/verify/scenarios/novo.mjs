@@ -19,11 +19,13 @@ import {
   login,
   logs,
   notices,
+  ownership,
   psql,
   query,
   recoverAdministrator,
   repeat,
   sendConfirmed,
+  sendNotices,
   signIn,
 } from './common.mjs';
 
@@ -69,7 +71,8 @@ async function plantedData(context) {
   await query(
     context,
     `ALTER TABLE notice DROP CONSTRAINT notice_type_check;
-     INSERT INTO notice VALUES ('${value}', 1, now())`,
+     INSERT INTO notice (type, count, last_received_at, connection_id)
+       SELECT '${value}', 1, now(), id FROM connection`,
   );
   await expectRetentionRejects(context, 'app.public.notice.type', value);
   await query(
@@ -112,9 +115,9 @@ const PROTECTED = [
   ['PUT', '/api/accounts/password', { name: 'intrusa', password: 'senha-sintetica-intrusa' }],
 ];
 
-async function expectRefused(context, cookie, status, code) {
-  for (const [method, path, body] of PROTECTED) {
-    const response = await api(context, method, path, { cookie, body });
+async function expectRefused(context, cookie, status, code, { account, only = PROTECTED } = {}) {
+  for (const [method, path, body] of only) {
+    const response = await api(context, method, path, { cookie, body, account });
     expect(
       response.status === status && response.body?.error?.code === code,
       `${method} ${path}: ${response.status} ${response.body?.error?.code}, esperado ${status} ${code}`,
@@ -129,10 +132,15 @@ async function firstAdministrator(context) {
   const state = await health(context);
   expectEqual(state.administrator, 'missing', 'administrador antes de ser criado');
   await expectRefused(context, undefined, 401, 'UNAUTHORIZED');
+  // Sem conexão alguma, o aviso de `operator` adota a sessão preservada, sem dono (004).
   await sendConfirmed(context, repeat(100));
+  expectEqual(await ownership(context), 'operator|linked|false', 'conexão adotada sem dono');
+  const unknown = await sendNotices(context, repeat(2), `wa-${'b'.repeat(32)}`);
+  expect(unknown.every((result) => result.status === 404), 'aviso de instância desconhecida aceito');
 
   await createAdministrator(context);
   expectEqual((await health(context)).administrator, 'present', 'administrador depois de criado');
+  expectEqual(await ownership(context), 'operator|linked|true', 'conexão entregue ao administrador');
   const counted = await notices(context);
   expectEqual(counted.total, 100, '100 avisos simultâneos, antes do administrador');
   expectEqual(
@@ -148,11 +156,11 @@ async function firstAdministrator(context) {
     `segunda criação: ${repeated.code}`,
   );
   expectEqual(await accountCount(context), '1', 'contas depois da segunda criação');
-  context.log('sem administrador: saudável e contando; criado uma única vez pela máquina');
+  context.log('sem administrador: saudável e contando; criado uma única vez pela máquina, que recebe a conexão');
   return counted;
 }
 
-/** Conta comum criada pelo administrador: recusada em tudo o que é dele, pela web. */
+/** Conta comum criada pelo administrador: a própria área de WhatsApp, mais nada do que é dele. */
 async function commonAccount(context) {
   const owner = await login(context);
   const account = context.account('comum');
@@ -160,16 +168,31 @@ async function commonAccount(context) {
   expect(created.status === 201, `criação de conta: ${created.status}`);
 
   const cookie = await login(context, account);
-  await expectRefused(context, cookie, 403, 'PASSWORD_CHANGE_REQUIRED');
+  await expectRefused(context, cookie, 403, 'PASSWORD_CHANGE_REQUIRED', { account: account.name });
+  // Cabeçalho ausente ou de outra conta: nada é lido nem alterado.
+  const swapped = await api(context, 'GET', '/api/whatsapp/session', { cookie });
+  expect(
+    swapped.status === 409 && swapped.body?.error?.code === 'ACCOUNT_CHANGED',
+    `cabeçalho de outra conta: ${swapped.status}`,
+  );
   const { password } = context.account('definitiva');
   const changed = await api(context, 'PUT', '/api/session/password', {
     cookie,
+    account: account.name,
     body: { currentPassword: account.password, newPassword: password },
   });
   expect(changed.status === 204, `troca da senha provisória: ${changed.status}`);
-  await expectRefused(context, cookie, 403, 'FORBIDDEN');
+  const administrative = PROTECTED.filter(([, path]) => path.startsWith('/api/accounts'));
+  await expectRefused(context, cookie, 403, 'FORBIDDEN', { account: account.name, only: administrative });
+  const own = await api(context, 'GET', '/api/whatsapp/session', { cookie, account: account.name });
+  expect(own.status === 200, `área de WhatsApp da conta comum: ${own.status}`);
+  expectEqual(
+    await notices(context, cookie, account.name),
+    { total: 0, lastReceivedAt: null, types: {} },
+    'avisos da conta comum sem conexão',
+  );
   expectEqual(await accountCount(context), '2', 'contas depois das recusas');
-  context.log(`conta comum recusada nas ${PROTECTED.length} operações do administrador`);
+  context.log(`conta comum recusada nas ${administrative.length} operações do administrador`);
 }
 
 /** Nome bloqueado por senhas erradas e recuperado pela máquina, sem reiniciar o backend. */

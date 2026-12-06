@@ -1,6 +1,6 @@
 import { Module } from '@nestjs/common';
-import { EvolutionModule } from '../../integrations/evolution/index.js';
+import { ConnectionsModule } from '../connections/index.js';
 import { WhatsappController } from './whatsapp.controller.js';
 
-@Module({ imports: [EvolutionModule], controllers: [WhatsappController] })
+@Module({ imports: [ConnectionsModule], controllers: [WhatsappController] })
 export class SessionModule {}

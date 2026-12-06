@@ -119,7 +119,7 @@ description: "Tarefas da feature 006-ai-agent"
 - [ ] T035 [US4] Aba Pendentes (`Drafts.tsx`): lista, texto editável (1 a 4.096), aprovar, rejeitar, bloqueio de duplo clique, mensagens de `DRAFT_NOT_AVAILABLE`, consulta de 10 s com a aba aberta; teste de componente (US4.1 a US4.4)
 - [ ] T036 [US7] Aba Registro (`Runs.tsx`): resultado por gatilho com rótulos en e es, sem texto nem token, paginação; teste de componente (US7.1)
 - [ ] T037 [US6] Marca "resposta manual" na lista de contatos (com filtro) e no cabeçalho da conversa individual (`features/inbox/Contacts.tsx`, `Thread.tsx`); grupos sem controle; teste de componente (US6.1, US6.3, US6.4)
-- [ ] T038 [US1] [US4] [US6] Navegador (`pnpm test:browser`): token → aceite → ligar → rascunho → editar e aprovar; marcar manual; 320 a 1920 px; en e es; tokens de cor; nenhum token em armazenamento local, URL ou DOM; teste em `apps/web/e2e/agent.spec.ts` no padrão da 005 (FR-019, SC-002)
+- [ ] T038 [US1] [US4] [US6] Navegador (`pnpm test:browser`): token → aceite → ligar → rascunho → editar e aprovar; marcar manual; 320 a 1920 px; en e es; tokens de cor; nenhum token em armazenamento local, URL ou DOM; teste em `apps/web/browser/agent.spec.ts` no padrão da 005 (FR-019, SC-002)
 
 **Verificação da fase**: `pnpm verify`, `pnpm test:browser` (código 0).
 

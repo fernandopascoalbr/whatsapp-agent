@@ -125,10 +125,10 @@ description: "Tarefas da feature 006-ai-agent"
 
 ## Phase 9: Documentação (FR-020) (complexidade: média; mecânica, sem Docker)
 
-- [ ] T039 `README.md`: tela do agente, `AI_TOKEN_KEY` (como gerar, só no backend, trocar invalida os tokens, ausência desliga a função), dados enviados ao provedor, tetos, limites declarados (sem simulador, uso e custo, RAG)
-- [ ] T040 `docs/architecture.md` (comunicação backend-provedor, dados enviados, origem "agente", três checagens), `docs/glossary.md` (agente, gatilho, rascunho, contato manual, janela, marco de ativação), `docs/roadmap.md` (006 concluída)
-- [ ] T041 `docs/decisoes.md`: decisões do plan e da implementação (chave opcional no boot; marca por número; contexto só de texto; `rule_version`; agendamento por tabela; sem mudança de modo invalidando rascunho); `infra/test/docs.test.mjs` com os termos obrigatórios
-- [ ] T042 `docs/validacao-final.md` (sem marcar o que exige pessoa): prova com provedor real e token real (Anthropic e OpenAI), prova de envio com número real, adição de `AI_TOKEN_KEY` ao `.env` existente, revisão de textos en e es, **base legal e revisão jurídica (LGPD) como pendência da 008**
+- [X] T039 `README.md`: tela do agente, `AI_TOKEN_KEY` (como gerar, só no backend, trocar invalida os tokens, ausência desliga a função), dados enviados ao provedor, tetos, limites declarados (sem simulador, uso e custo, RAG)
+- [X] T040 `docs/architecture.md` (comunicação backend-provedor, dados enviados, origem "agente", três checagens), `docs/glossary.md` (agente, gatilho, rascunho, contato manual, janela, marco de ativação), `docs/roadmap.md` (006 concluída)
+- [X] T041 `docs/decisoes.md`: decisões do plan e da implementação (chave opcional no boot; marca por número; contexto só de texto; `rule_version`; agendamento por tabela; sem mudança de modo invalidando rascunho); `infra/test/docs.test.mjs` com os termos obrigatórios
+- [X] T042 `docs/validacao-final.md` (sem marcar o que exige pessoa): prova com provedor real e token real (Anthropic e OpenAI), prova de envio com número real, adição de `AI_TOKEN_KEY` ao `.env` existente, revisão de textos en e es, **base legal e revisão jurídica (LGPD) como pendência da 008**
 
 **Verificação da fase**: `node --test infra/test` e `pnpm verify` (código 0).
 

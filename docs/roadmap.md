@@ -9,7 +9,7 @@ Status: `pendente`, `em andamento`, `concluída`, `bloqueada`.
 | 003-accounts-auth | Contas, login, administrador e isolamento de dados | 002 | concluída |
 | 004-whatsapp-connections | Conexão por conta, uma por enquanto, modelo para várias | 003 | concluída |
 | 005-inbox | Conversas, contatos, mídias, grupos para leitura, resposta manual e retenção. Obrigação herdada da 004 resolvida: histórico selado ao redefinir a senha e coleta reavaliada em conta desativada | 004 | concluída |
-| 006-ai-agent | Anthropic e OpenAI com token próprio, prompts, horários, automático ou aprovação, contatos manuais | 005 | pendente |
+| 006-ai-agent | Anthropic e OpenAI com token próprio, prompts, horários, automático ou aprovação, contatos manuais | 005 | concluída |
 | 007-openrouter-prepaid | OpenRouter gerenciado, créditos e consumo | 006 | pendente |
 | 008-hardening | Segurança, privacidade, documentação e roteiro de validação final | 007 | pendente |
 

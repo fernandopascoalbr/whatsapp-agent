@@ -27,3 +27,6 @@ Alterações sobre a 005: `GET /api/inbox/contacts` aceita `manual=true` e cada 
 
 Códigos novos traduzidos na interface (FR-019): `AI_TOKEN_REJECTED`, `AI_PROVIDER_UNAVAILABLE`, `AI_KEY_MISSING`,
 `AGENT_NOT_READY`, `DRAFT_NOT_AVAILABLE`, os estados e motivos de `agent_run` e `pausedReason`.
+
+Adendo (F9, aditivo): `GET /api/inbox/conversations` devolve `contactId` nas conversas individuais, para a
+marca de resposta manual na conversa. Nenhum campo existente foi removido ou renomeado.

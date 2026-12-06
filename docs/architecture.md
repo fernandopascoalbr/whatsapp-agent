@@ -42,6 +42,7 @@ O nome do projeto compose é `whatsapp-agent`. Todas as partes usam `restart: un
 | navegador → `web` | obter a interface e chamar `/api/` | HTTP em loopback | nenhuma para a interface |
 | `web` → `backend` | repasse de `/api/`: login, conta, gestão de contas, WhatsApp e caixa de entrada (ler, aceitar, ajustar a retenção, responder, buscar imagem) | HTTP, rede `edge` | a do navegador: cookie `account_session` e cabeçalho `x-account-name` (a conta que a tela mostra) nas rotas protegidas; públicos: `GET /api/health` e `POST /api/session` |
 | `backend` → `evolution` | por instância (`operator` ou `wa-` e 32 hexadecimais): estado, criação, renovação do QR code, sair e remover; listar as instâncias para a conferência de resíduo; **enviar texto a um contato** (resposta manual: o conteúdo sai para o WhatsApp) e obter o nome de um grupo (`findGroupInfos`, 3 s, falha ignorada) | HTTP, rede `integration`, com prazo por operação | cabeçalho `apikey` |
+| `backend` → provedor de IA (`api.anthropic.com` ou `api.openai.com`, escolhido pela conta) | validar o token (lista de modelos, sem conteúdo); com o agente ligado, enviar prompt e até 20 mensagens de texto da conversa (sem nomes, números ou mídia) | HTTPS, rede `edge`, prazo de 30 s, sem repetição, sem redirecionamento | token da conta no cabeçalho da chamada |
 | `evolution` → `backend` | avisos **com conteúdo** (texto, nome e número do contato; em instâncias novas, imagem em base64, até 24 MB), com o nome da instância, contados somente se há vínculo vigente com esse nome; sem aceite da conta, nada é guardado | HTTP POST, rede `integration` | cabeçalho `x-webhook-secret` |
 | pessoa na máquina → Docker (`pnpm admin:create` e `pnpm admin:recover`: `docker compose exec backend node dist/admin.js`) | criar o administrador e redefinir a senha dele | API local do Docker; entrada e saída pelo terminal | acesso ao Docker da máquina (quem o tem já controla os dados) |
 | processo do comando (dentro do `backend`) → `appdb` | ler e gravar a conta do administrador, os acessos e as tentativas | protocolo do PostgreSQL, rede `storage` | a mesma do backend, vinda do ambiente do contêiner |
@@ -50,7 +51,8 @@ O nome do projeto compose é `whatsapp-agent`. Todas as partes usam `restart: un
 | `evolution` → WhatsApp (externo) | manter a sessão e receber avisos | TLS/WebSocket | credenciais da sessão |
 | `evolution` → `web.whatsapp.com` e GitHub (externo) | descobrir a versão do protocolo, sem dados de mensagem | HTTPS | nenhuma |
 
-A única comunicação externa que envolve mensagens é a ligação entre a `evolution` e o WhatsApp.
+As comunicações externas que envolvem mensagens são a ligação entre a `evolution` e o WhatsApp e, só com o
+agente da conta ligado, a chamada do `backend` ao provedor de IA escolhido pela conta (ver "Agente de IA").
 
 ## Comunicações proibidas
 
@@ -60,7 +62,8 @@ A única comunicação externa que envolve mensagens é a ligação entre a `evo
 - Máquina hospedeira para `backend`, `evolution`, `postgres` ou `appdb`: nenhuma porta publicada.
 - Máquina hospedeira ou navegador para a rota de avisos (`/webhooks/evolution`): `web` repassa somente
   `/api/`, nos dois modos.
-- Qualquer parte para telemetria, relatório de erros, IA ou outro serviço externo.
+- Qualquer parte para telemetria, relatório de erros ou outro serviço externo.
+- Qualquer parte, exceto o `backend`, para provedor de IA.
 
 O comando do administrador não chama o backend em execução nem abre porta, e não existe rota HTTP
 para criar ou recuperar o administrador.
@@ -251,6 +254,25 @@ A promessa de retenção mostrada na tela declara esse limite. Revisão jurídic
 [validação final](validacao-final.md).
 
 `pnpm env:down` preserva os volumes; `pnpm env:clean` os apaga.
+
+## Agente de IA
+
+Origem da resposta: `agent` quando enviada sem edição (automática ou aprovada sem alterar); `platform`
+quando a dona editou o texto ao aprovar. Nas duas, a mensagem é da dona e não dispara novo gatilho.
+
+- **Quem chama o provedor**: só o `backend`, com o token da conta descifrado em memória durante a
+  chamada. A chave `AI_TOKEN_KEY` (AES-256-GCM, dado autenticado `conta|provedor`) fica no ambiente do
+  `backend`, nunca no banco nem em volume. Trocá-la invalida os tokens salvos.
+- **Dados enviados**: prompt da conta e até 20 mensagens de texto das últimas 24 horas da conversa
+  individual do gatilho, com os papéis contato e eu. Nenhum nome, número, mídia ou ferramenta.
+- **Três checagens separadas** antes de qualquer efeito: início da chamada (`beginCall`), resposta
+  recebida (`finishCall`) e despacho (`beginDispatch`). Cada uma reavalia as regras de nunca responder e
+  compara o contador `rule_version`, para detectar mudança durante a chamada de até 30 s. Nenhuma trava
+  fica segurada durante a chamada ao provedor. `dispatching` é o ponto sem volta.
+- **Agendamento**: tabela `agent_run` em espera, com executor de 2 s, sem fila externa. Reinício descarta
+  gatilho com mais de 10 minutos e marca execução interrompida como falha.
+- **Armazenamento**: rascunhos, registros e a marca de resposta manual seguem a retenção, a selagem e o
+  "apagar tudo" da caixa de entrada.
 
 ## Logs
 

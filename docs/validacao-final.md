@@ -71,3 +71,16 @@ Itens que dependem de pessoa, conta ou chave reais. Agentes acrescentam itens e 
   com `COMPOSE_PROJECT_NAME` próprio; não tocar nos volumes `whatsapp-agent_*`.
 - [ ] 006 / modelos padrão: conferir com tokens reais que `DEFAULT_MODELS` (`claude-sonnet-4-5`, `gpt-4o-mini`,
   mostrados em `GET /api/agent`) ainda existem nos provedores e trocar se algum foi aposentado.
+- [ ] 006 / FR-001, FR-002, FR-004: prova com token real da Anthropic e da OpenAI: salvar (validação
+  do token), ligar o agente com aceite, receber um gatilho de contato real e conferir o rascunho ou o
+  envio automático. Nenhum token é colocado em teste, log ou documento.
+- [ ] 006 / FR-010, FR-011: envio com número real: aprovar um rascunho e conferir no celular que a
+  resposta chegou, sem edição (origem `agente`) e com edição (origem `plataforma`), seguindo a seção
+  "Caixa de entrada com mensagens reais" de `docs/whatsapp-pairing.md`.
+- [ ] 006 / AI_TOKEN_KEY: adicionar `AI_TOKEN_KEY` ao `.env` existente (`openssl rand -hex 32`, 64
+  caracteres hexadecimais). Sem ela o agente fica indisponível. Não rotacionada por `pnpm env:rotate`;
+  trocá-la invalida os tokens salvos. Quem faz isso é a pessoa, sem copiar o `.env` para o repositório.
+- [ ] 006 / FR-019, SC-007: revisão humana dos textos novos em inglês e espanhol (cartão do agente, aviso
+  de aceite, aprovação, registro, pendentes) e do glossário (`docs/glossary.md`, seção "Agente de IA").
+- [ ] 006 / base legal e LGPD: a base legal e a revisão jurídica do envio de conteúdo de terceiros ao
+  provedor de IA ficam como pendência da 008 (hardening); a 006 não as declara concluídas.

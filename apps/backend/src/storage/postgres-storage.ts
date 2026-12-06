@@ -16,8 +16,8 @@ import {
 
 export type { ClientLike, PoolLike } from './deadline.js';
 
-/** Prazo único de cada operação de uso: sobra margem para responder em 4 s (FR-024). */
-const OPERATION_MS = 3500;
+/** Prazo único de cada operação de uso, incluindo obter a conexão: sobra margem para responder em 4 s. */
+export const OPERATION_MS = 3500;
 const PREPARATION_MS = 10_000;
 const RETRY_MS = 2000;
 const CLOSE_MS = 1000;

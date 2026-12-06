@@ -1,13 +1,14 @@
 import { Controller, Get, Inject } from '@nestjs/common';
 import { STORAGE, type Storage } from '../../storage/index.js';
-import { stored } from '../accounts/index.js';
+import { type Access, CurrentAccess, stored } from '../accounts/index.js';
 
 @Controller('api/whatsapp/notices')
 export class NoticesController {
   constructor(@Inject(STORAGE) private readonly storage: Storage) {}
 
+  /** Somente da conexão da conta do acesso. */
   @Get()
-  notices() {
-    return stored(() => this.storage.readNotices());
+  notices(@CurrentAccess() { account }: Access) {
+    return stored(() => this.storage.readNotices(account.id));
   }
 }

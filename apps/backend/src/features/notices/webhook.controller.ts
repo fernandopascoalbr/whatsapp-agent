@@ -29,19 +29,20 @@ export function isWebhookJson(request: IncomingMessage): boolean {
  * Lê somente o necessário para validar. `data` tem apenas o tipo conferido; `sender`, `apikey`,
  * `server_url` e `destination` nunca são lidos. Nada do corpo é guardado ou registrado.
  */
-function eventOf(body: unknown): string {
+function noticeOf(body: unknown): { event: string; instance: string } {
   if (typeof body === 'object' && body !== null && !Array.isArray(body)) {
     const { event, instance, data, date_time: dateTime } = body as Record<string, unknown>;
     if (
       typeof event === 'string' &&
       event.length <= 64 &&
       EVENT.test(event) &&
-      instance === 'operator' &&
+      typeof instance === 'string' &&
+      instance.length <= 64 &&
       typeof data === 'object' &&
       data !== null &&
       typeof dateTime === 'string'
     ) {
-      return event;
+      return { event, instance };
     }
   }
   throw new ApiException(400, 'BAD_REQUEST');
@@ -53,11 +54,26 @@ function eventOf(body: unknown): string {
 export class WebhookController {
   constructor(@Inject(STORAGE) private readonly storage: Storage) {}
 
-  /** Só confirma depois de registrado (FR-024). Nada é guardado para gravar mais tarde. */
+  /**
+   * Conta somente em vínculo vigente e só confirma depois de registrado (FR-024). Nada é guardado
+   * para gravar mais tarde. A recusa `404` faz a integração não repetir.
+   */
   @Post()
   @HttpCode(200)
   async receive(@Body() body: unknown): Promise<void> {
-    const event = eventOf(body);
-    await stored(() => this.storage.recordNotice(event));
+    const { event, instance } = noticeOf(body);
+    if (!(await stored(() => this.record(instance, event)))) {
+      throw new ApiException(404, 'NOT_FOUND');
+    }
+  }
+
+  private async record(instance: string, event: string): Promise<boolean> {
+    // Nenhuma criação fica pendente enquanto a sessão é somente a preservada.
+    const record = () => this.storage.recordNotice(instance, event, false);
+    if (await record()) return true;
+    if (instance !== 'operator') return false;
+    // Ambiente com a sessão preservada e sem conexão alguma: ela é adotada, sem dono.
+    await this.storage.connections.adoptPreserved();
+    return record();
   }
 }

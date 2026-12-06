@@ -26,7 +26,7 @@ export const connectionStore = (use: Use): ConnectionStore => ({
          WHERE account_id = $1 AND link_name IS NOT NULL`,
         [accountId],
       );
-      return rows[0] as Link | undefined;
+      return rows[0] as unknown as Link | undefined;
     }),
 
   beginLink: (accountId, name, access, now) =>

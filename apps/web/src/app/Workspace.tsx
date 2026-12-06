@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { AccountsPanel, ChangePassword, type Identity, logout } from '../features/accounts';
+import { InboxPanel } from '../features/inbox';
 import { NoticesPanel } from '../features/notices';
 import { SessionPanel } from '../features/session';
 import { type Alerts, useAlerts } from '../shared/alerts';
@@ -15,6 +16,7 @@ function WhatsApp({ alerts }: { alerts: Alerts }) {
       <CardTitle>{t('whatsapp.heading')}</CardTitle>
       <SessionPanel alerts={alerts} />
       <NoticesPanel alerts={alerts} />
+      <InboxPanel alerts={alerts} />
     </Card>
   );
 }

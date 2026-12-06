@@ -11,6 +11,29 @@ export const json = (body: unknown, status = 200) =>
     status,
     headers: { 'content-type': 'application/json' },
   });
+/** Cursor opaco: posição da próxima página, em base64url. */
+const cursorOf = (index: number) => Buffer.from(String(index)).toString('base64url');
+export function paginate<T>(items: T[], url: string) {
+  const params = new URL(url, 'http://x').searchParams;
+  const start = params.get('before') ? Number(Buffer.from(params.get('before') as string, 'base64url')) : 0;
+  const limit = Number(params.get('limit') ?? 20);
+  const end = start + limit;
+  return { items: items.slice(start, end), next: end < items.length ? cursorOf(end) : null };
+}
+export const message = (id: string, extra: Record<string, unknown> = {}) => ({
+  id,
+  origin: 'received',
+  kind: 'text',
+  text: `texto ${id}`,
+  truncated: false,
+  at: '2026-01-01T12:00:00.000Z',
+  authorName: null,
+  authorNumber: null,
+  bytes: null,
+  image: null,
+  send: null,
+  ...extra,
+});
 const noContent = () => new Response(null, { status: 204 });
 export const failure = (status: number, code: string) => json({ error: { code } }, status);
 
@@ -67,6 +90,18 @@ export function fakeBackend() {
       lastReceivedAt: null as string | null,
       types: {} as object,
     },
+    /** Caixa de entrada (contrato da 005). Mensagens: mais novas primeiro. */
+    inbox: {
+      accepted: true,
+      policyVersion: 1,
+      collecting: true,
+      retentionDays: 30,
+      conversations: [] as object[],
+      messages: new Map<string, object[]>(),
+      contacts: [] as object[],
+      media: [] as { kind: string }[],
+      images: new Set<string>(),
+    },
     calls: [] as {
       url: string;
       method: string;
@@ -80,6 +115,42 @@ export function fakeBackend() {
       backend.calls
         .filter((call) => call.url !== '/api/health')
         .map((call) => `${call.method} ${call.url}`),
+    inboxRoute: (method: string, url: string, body: string) => {
+      const { inbox } = backend;
+      const path = url.split('?')[0] as string;
+      if (method === 'GET' && path === '/api/inbox') {
+        return json({ ...inbox, sealedAt: null, linkState: 'linked' });
+      }
+      if (method === 'POST' && path === '/api/inbox/accept') {
+        if ((JSON.parse(body) as { version: number }).version !== inbox.policyVersion) {
+          return failure(409, 'ACCEPT_VERSION_OUTDATED');
+        }
+        inbox.accepted = true;
+        return noContent();
+      }
+      // Sem aceite da versão vigente, nenhuma lista.
+      if (!inbox.accepted) return failure(403, 'ACCEPT_REQUIRED');
+      if (method === 'GET' && path === '/api/inbox/conversations') {
+        return json(paginate(inbox.conversations, url));
+      }
+      const thread = /^\/api\/inbox\/conversations\/([^/]+)\/messages$/.exec(path);
+      if (method === 'GET' && thread) {
+        const found = inbox.messages.get(decodeURIComponent(thread[1] as string));
+        return found ? json(paginate(found, url)) : failure(404, 'NOT_FOUND');
+      }
+      if (method === 'GET' && path === '/api/inbox/contacts') return json(paginate(inbox.contacts, url));
+      if (method === 'GET' && path === '/api/inbox/media') {
+        const kind = new URL(url, 'http://x').searchParams.get('kind');
+        return json(paginate(inbox.media.filter((item) => !kind || item.kind === kind), url));
+      }
+      const image = /^\/api\/inbox\/images\/([^/]+)$/.exec(path);
+      if (method === 'GET' && image) {
+        return inbox.images.has(decodeURIComponent(image[1] as string))
+          ? new Response(new Blob(['imagem-sintetica'], { type: 'image/png' }))
+          : failure(404, 'NOT_FOUND');
+      }
+      return failure(404, 'NOT_FOUND');
+    },
     fetch: async (url: string, options: RequestInit = {}) => {
       const method = options.method ?? 'GET';
       const body = String(options.body ?? '');
@@ -140,6 +211,7 @@ export function fakeBackend() {
       if (url.startsWith('/api/accounts') && own.role !== 'administrator') {
         return failure(403, 'FORBIDDEN');
       }
+      if (url.startsWith('/api/inbox')) return backend.inboxRoute(method, url, body);
       switch (route) {
         case 'GET /api/whatsapp/session': {
           const mine = backend.current as string;

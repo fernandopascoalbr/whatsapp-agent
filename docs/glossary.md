@@ -72,6 +72,23 @@ Maiúsculas iniciais e a concordância de gênero e número seguem a frase.
 | `other` | Other | Otros |
 | tipo que a interface não conhece | unknown | desconocido |
 
+## Caixa de entrada
+
+| Termo | en | es |
+|---|---|---|
+| caixa de entrada | Inbox | Bandeja de entrada |
+| conversas | Conversations | Conversaciones |
+| contatos | Contacts | Contactos |
+| mídias | Media | Multimedia |
+| grupo | Group | Grupo |
+| somente leitura | read-only | solo lectura |
+| enviada pelo celular | Sent from the phone | Enviado desde el teléfono |
+| enviada aqui | Sent here | Enviado desde aquí |
+| tipo de mensagem não suportado | Unsupported message type | Tipo de mensaje no admitido |
+| imagem não guardada | Image not stored | Imagen no guardada |
+| aceitar e continuar | Accept and continue | Aceptar y continuar |
+| mostrar mais | Show more | Mostrar más |
+
 ## Fora do catálogo
 
 O nome do produto "WhatsApp Agent", os nomes dos idiomas no seletor ("English" e "Español") e os

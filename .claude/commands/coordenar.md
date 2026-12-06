@@ -18,6 +18,13 @@ humano, exceto nos casos de bloqueio.
 
 Uma feature por vez.
 
+## Economia de tokens
+- Prompts de delegação curtos: caminho do worktree, o que fazer, as notas da etapa anterior e só o que for
+  específico da etapa. As regras fixas já estão nos arquivos dos agentes: não as repita.
+- Ao devolver uma reprovação, envie só os apontamentos, sem reexplicar o contexto.
+- Exija retornos diretos (até ~15 linhas) e leia relatórios longos só pelo que a decisão precisa.
+- Não consulte agentes em segundo plano em loop: a notificação chega sozinha.
+
 ## Bloqueio
 Em um branch `feat/bloqueio-<feature>`, escreva `reports/bloqueio-<feature>.md` com: o que parou,
 evidências, o que foi tentado, opções, recomendação e o que o humano precisa fazer. Marque a feature

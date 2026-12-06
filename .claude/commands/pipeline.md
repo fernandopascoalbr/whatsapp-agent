@@ -13,8 +13,10 @@ Feature: $ARGUMENTS
 1. **PO**: delegue ao `po`.
 2. **Auditor (SPEC)**: delegue ao `auditor`. Se REPROVADO, volte ao passo 1 (máximo 2 vezes).
 3. **TL (PLANEJAR)**: se o analyze apontar problema de requisito, volte ao passo 1 (máximo 2 vezes).
-4. **Dev**: delegue ao `dev` uma fase do `tasks.md` por vez (no máximo cerca de 12 tarefas),
-   sempre com um agente novo, até acabarem as tarefas.
+4. **Dev**: delegue ao `dev` uma fase do `tasks.md` por vez (até ~7 tarefas; até ~4 nas de complexidade alta),
+   sempre com um agente novo, até acabarem as tarefas. Fases só de documentação, textos ou relatório podem
+   usar `model: haiku`; se o gate falhar ou o TL pedir ajustes nelas, refaça com o modelo padrão do `dev`.
+   Retome um agente interrompido (SendMessage) só se houver trabalho não commitado; do contrário, agente novo.
 5. **TL (REVISAR)**: se AJUSTES NECESSÁRIOS, volte ao passo 4 (máximo 3 ciclos).
 6. **Relatório**: delegue ao `dev` escrever e commitar `reports/<feature>.md` (o que foi entregue,
    decisões, testes, pendências humanas) e marcar a feature como `concluída` em `docs/roadmap.md`.

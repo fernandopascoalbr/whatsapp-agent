@@ -63,7 +63,72 @@ const NOTICES = {
   ),
 };
 
+/** Caixa de entrada simulada (spec 005): dados sintéticos de todos os tipos de mensagem. */
+export interface FakeInbox {
+  accepted: boolean;
+  collecting: boolean;
+  retentionDays: number;
+  sealedAt: string | null;
+  linkState: string | null;
+  conversations: object[];
+  messages: Record<string, object[]>;
+  contacts: object[];
+  media: object[];
+  sent: { text: string; key: string }[];
+  retentionPuts: { days: number; confirm?: boolean }[];
+  erased: number;
+}
+
+const message = (id: string, extra: object = {}) => ({
+  id,
+  origin: 'received',
+  kind: 'text',
+  text: '1234',
+  truncated: false,
+  at: AT,
+  authorName: null,
+  authorNumber: null,
+  bytes: null,
+  image: null,
+  send: null,
+  ...extra,
+});
+
+const conversation = (id: string, extra: object = {}) => ({
+  id,
+  kind: 'direct',
+  name: 'C'.repeat(32),
+  number: null,
+  lastAt: AT,
+  last: { kind: 'text', text: '5678', origin: 'received' },
+  ...extra,
+});
+
+const filledInbox = (): Partial<FakeInbox> => ({
+  conversations: [conversation('c1'), conversation('g1', { kind: 'group', name: 'G'.repeat(32) })],
+  messages: {
+    c1: [
+      message('m1', { origin: 'platform', text: '2', send: { state: 'sending' } }),
+      message('m2', { origin: 'platform', text: '3', send: { state: 'failed', error: 'REJECTED' } }),
+      message('m3', { origin: 'platform', text: '4', send: { state: 'unconfirmed' } }),
+      message('m4', { origin: 'phone', text: 'W'.repeat(200), truncated: true }),
+      message('m5', { kind: 'image', text: null, image: { state: 'not_stored', reason: 'too_large' } }),
+      ...['audio', 'video', 'document', 'sticker', 'location', 'contact', 'unsupported'].map((kind) =>
+        message(`k${kind}`, { kind, text: '9', bytes: 2048 }),
+      ),
+    ],
+    g1: [message('gm', { authorName: 'A'.repeat(32), text: '8' })],
+  },
+  contacts: [{ id: 'k1', conversationId: 'c1', name: 'K'.repeat(32), number: null }],
+  media: [
+    { messageId: 'kaudio', conversationId: 'c1', kind: 'audio', bytes: 2048, caption: '7', at: AT, imageState: null },
+  ],
+});
+
 export interface FakeApi {
+  inbox: FakeInbox;
+  /** Preenche a caixa de entrada com conversas, mensagens, contatos e mídias. */
+  fillInbox(): void;
   /** `null`: o backend não responde. */
   health: { whatsappIntegration: string; storage: string; administrator?: string } | null;
   /** A conta do acesso em vigor; `undefined` sem acesso. */
@@ -93,6 +158,23 @@ async function install(page: Page): Promise<FakeApi> {
     noticesFailure: undefined,
     notices: { total: 0, lastReceivedAt: null, types: {} },
     requests: [],
+    inbox: {
+      accepted: true,
+      collecting: true,
+      retentionDays: 30,
+      sealedAt: null,
+      linkState: 'linked',
+      conversations: [],
+      messages: {},
+      contacts: [],
+      media: [],
+      sent: [],
+      retentionPuts: [],
+      erased: 0,
+    },
+    fillInbox() {
+      Object.assign(api.inbox, filledInbox());
+    },
     fill() {
       api.notices = NOTICES;
     },
@@ -140,6 +222,48 @@ async function install(page: Page): Promise<FakeApi> {
     if (account.passwordChangeRequired) return refuse(403, 'PASSWORD_CHANGE_REQUIRED');
     if (path.startsWith('/api/accounts') && account.role !== 'administrator') {
       return refuse(403, 'FORBIDDEN');
+    }
+    const { inbox } = api;
+    const page = (items: object[]) => json({ items, next: null });
+    const thread = /^\/api\/inbox\/conversations\/([^/]+)\/messages$/.exec(path);
+    if (key === 'GET /api/inbox') {
+      return json({
+        policyVersion: 1,
+        accepted: inbox.accepted,
+        collecting: inbox.collecting,
+        retentionDays: inbox.retentionDays,
+        sealedAt: inbox.sealedAt,
+        linkState: inbox.linkState,
+      });
+    }
+    if (key === 'POST /api/inbox/accept') {
+      inbox.accepted = true;
+      return empty();
+    }
+    if (key === 'GET /api/inbox/conversations') return page(inbox.conversations);
+    if (key === 'GET /api/inbox/contacts') return page(inbox.contacts);
+    if (key === 'GET /api/inbox/media') return page(inbox.media);
+    if (thread && request.method() === 'GET') {
+      return page(inbox.messages[decodeURIComponent(thread[1] as string)] ?? []);
+    }
+    if (thread && request.method() === 'POST') {
+      const input = request.postDataJSON() as { text: string; key: string };
+      inbox.sent.push(input);
+      return json(message(`s${inbox.sent.length}`, { origin: 'platform', text: input.text, send: { state: 'sent' } }));
+    }
+    if (key === 'PUT /api/inbox/retention') {
+      const input = request.postDataJSON() as { days: number; confirm?: boolean };
+      inbox.retentionPuts.push(input);
+      if (input.days < inbox.retentionDays && input.confirm !== true) {
+        return refuse(409, 'CONFIRMATION_REQUIRED');
+      }
+      inbox.retentionDays = input.days;
+      return empty();
+    }
+    if (key === 'DELETE /api/inbox/history') {
+      inbox.erased += 1;
+      inbox.conversations = [];
+      return empty();
     }
     switch (key) {
       case 'GET /api/whatsapp/session':
@@ -268,6 +392,74 @@ export async function askReset(page: Page, locale: Locale) {
   return row;
 }
 
+async function inboxOpen(page: Page, api: FakeApi, locale: Locale, prepare: (fake: FakeApi) => void = () => {}) {
+  await authenticated('connected', (fake) => {
+    fake.fillInbox();
+    prepare(fake);
+  })(page, api, locale);
+  await expect(page.getByRole('region', { name: text(locale, 'inbox.region'), exact: true })).toBeVisible();
+}
+
+const tab = (page: Page, locale: Locale, name: 'conversations' | 'contacts' | 'media' | 'settings') =>
+  button(page, locale, `inbox.tab.${name}`);
+
+function INBOX_SCREENS(): Screen[] {
+  return [
+    {
+      name: 'caixa de entrada: aceite',
+      async open(page, api, locale) {
+        await inboxOpen(page, api, locale, (fake) => {
+          fake.inbox.accepted = false;
+        });
+        await expect(button(page, locale, 'inbox.notice.accept')).toBeVisible();
+      },
+    },
+    {
+      name: 'caixa de entrada: lista de conversas',
+      async open(page, api, locale) {
+        await inboxOpen(page, api, locale);
+        await expect(page.getByRole('button', { name: /C{32}/ })).toBeVisible();
+      },
+    },
+    {
+      name: 'caixa de entrada: conversa com campo de resposta',
+      async open(page, api, locale) {
+        await inboxOpen(page, api, locale);
+        await page.getByRole('button', { name: /C{32}/ }).click();
+        await expect(page.getByLabel(text(locale, 'inbox.compose.label'), { exact: true })).toBeVisible();
+      },
+    },
+    {
+      name: 'caixa de entrada: contatos',
+      async open(page, api, locale) {
+        await inboxOpen(page, api, locale);
+        await tab(page, locale, 'contacts').click();
+        await expect(page.getByRole('button', { name: /K{32}/ })).toBeVisible();
+      },
+    },
+    {
+      name: 'caixa de entrada: mídias',
+      async open(page, api, locale) {
+        await inboxOpen(page, api, locale);
+        await tab(page, locale, 'media').click();
+        await expect(page.getByRole('list').last()).toBeVisible();
+      },
+    },
+    {
+      name: 'caixa de entrada: ajustes com confirmação',
+      async open(page, api, locale) {
+        await inboxOpen(page, api, locale, (fake) => {
+          fake.inbox.sealedAt = AT;
+        });
+        await tab(page, locale, 'settings').click();
+        await page.getByLabel(text(locale, 'inbox.settings.days'), { exact: true }).fill('5');
+        await button(page, locale, 'inbox.settings.save').click();
+        await expect(page.getByRole('group', { name: text(locale, 'inbox.settings.confirmRegion') })).toBeVisible();
+      },
+    },
+  ];
+}
+
 /** Todas as telas e estados existentes. */
 export const SCREENS: Screen[] = [
   {
@@ -320,6 +512,7 @@ export const SCREENS: Screen[] = [
     },
   },
   { name: 'conta comum', open: signedIn(ACCOUNTS.common) },
+  ...INBOX_SCREENS(),
   {
     name: 'conta comum com QR code e aviso de privacidade',
     async open(page, api, locale) {

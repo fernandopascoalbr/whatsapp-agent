@@ -187,9 +187,10 @@ describe('conexões por conta', () => {
       const notice = screen.getByRole('region', { name: 'Before you pair' });
       expect(within(notice).getAllByRole('listitem').map((item) => item.textContent)).toEqual([
         'The messages of the paired number start reaching this environment.',
-        'This version does not show or store message content.',
-        'Whoever administers the machine has technical access to the local session data.',
-        'Setting a new password for your account by the administrator disconnects your WhatsApp.',
+        'The platform keeps a copy of the messages (text and images) of individual chats and groups for 30 days.',
+        'Whoever administers the machine has technical access to the stored data and the local session data.',
+        'Setting a new password for your account by the administrator disconnects your WhatsApp and seals the history: it stops being shown.',
+        'Edited messages and "delete for everyone" are not reflected in the copy.',
         'The notification log stays visible to whoever signs in with the new password.',
         'Deactivating your account keeps the reception and the log.',
         'You can remove the device at any time from your phone.',
@@ -198,6 +199,28 @@ describe('conexões por conta', () => {
       backend.states.set(COMMON, 'connected');
       await advance(3000);
       expect(screen.queryByRole('region', { name: 'Before you pair' })).toBeNull();
+    });
+  });
+
+  describe('aviso de privacidade ampliado vale como aceite (US1, FR-004)', () => {
+    it('o pareamento envia inboxVersion e o aviso mostra a retenção da conexão', async () => {
+      backend.inbox.policyVersion = 3;
+      backend.inbox.retentionDays = 45;
+      await enter(COMMON);
+      expect(screen.getByText(/for 45 days\./)).toBeTruthy();
+      await click('Pair');
+      const call = backend.calls.find((c) => c.url === '/api/whatsapp/session/pairing');
+      expect(JSON.parse(call?.body ?? '{}')).toEqual({ inboxVersion: 3 });
+    });
+
+    it('o mesmo texto para o administrador e para a conta comum', async () => {
+      await enter(COMMON);
+      const first = screen.getByRole('region', { name: 'Before you pair' }).textContent;
+      cleanup();
+      backend = fakeBackend();
+      vi.stubGlobal('fetch', backend.fetch);
+      await enter(ADMIN);
+      expect(screen.getByRole('region', { name: 'Before you pair' }).textContent).toBe(first);
     });
   });
 
@@ -216,7 +239,7 @@ describe('conexões por conta', () => {
         await enter();
         const row = await reset(name);
         expect(row.getByText(/disconnects the WhatsApp of this account/).textContent).toBe(
-          'Setting a new provisional password disconnects the WhatsApp of this account. Continue?',
+          'Setting a new provisional password disconnects the WhatsApp of this account. Any existing history will no longer be shown. Continue?',
         );
         expect(resets()).toBe(0);
         await click('Confirm and set password', row);

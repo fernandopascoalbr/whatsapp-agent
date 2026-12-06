@@ -101,6 +101,12 @@ export function fakeBackend() {
       contacts: [] as object[],
       media: [] as { kind: string }[],
       images: new Set<string>(),
+      sent: [] as { id: string; text: string; key: string }[],
+      sendState: 'sent',
+      sendError: undefined as string | undefined,
+      sendFailure: undefined as Response | undefined,
+      sealedAt: null as string | null,
+      linkState: 'linked',
     },
     calls: [] as {
       url: string;
@@ -119,7 +125,14 @@ export function fakeBackend() {
       const { inbox } = backend;
       const path = url.split('?')[0] as string;
       if (method === 'GET' && path === '/api/inbox') {
-        return json({ ...inbox, sealedAt: null, linkState: 'linked' });
+        return json({
+          policyVersion: inbox.policyVersion,
+          accepted: inbox.accepted,
+          collecting: inbox.collecting,
+          retentionDays: inbox.retentionDays,
+          sealedAt: inbox.sealedAt,
+          linkState: inbox.linkState,
+        });
       }
       if (method === 'POST' && path === '/api/inbox/accept') {
         if ((JSON.parse(body) as { version: number }).version !== inbox.policyVersion) {
@@ -134,6 +147,40 @@ export function fakeBackend() {
         return json(paginate(inbox.conversations, url));
       }
       const thread = /^\/api\/inbox\/conversations\/([^/]+)\/messages$/.exec(path);
+      if (method === 'POST' && thread) {
+        const id = decodeURIComponent(thread[1] as string);
+        const input = JSON.parse(body) as { text: string; key: string };
+        const known = inbox.messages.get(id);
+        if (!known) return failure(404, 'NOT_FOUND');
+        const failed = inbox.sendFailure;
+        if (failed) return failed.clone();
+        inbox.sent.push({ id, ...input });
+        const created = message(`s${inbox.sent.length}`, {
+          origin: 'platform',
+          text: input.text,
+          send: { state: inbox.sendState, ...(inbox.sendError && { error: inbox.sendError }) },
+        });
+        known.unshift(created);
+        return json(created);
+      }
+      if (method === 'PUT' && path === '/api/inbox/retention') {
+        const input = JSON.parse(body) as { days: number; confirm?: boolean };
+        if (input.days < inbox.retentionDays && input.confirm !== true) {
+          return failure(409, 'CONFIRMATION_REQUIRED');
+        }
+        inbox.retentionDays = input.days;
+        return noContent();
+      }
+      if (method === 'DELETE' && path === '/api/inbox/history') {
+        if ((JSON.parse(body) as { confirm?: boolean }).confirm !== true) {
+          return failure(409, 'CONFIRMATION_REQUIRED');
+        }
+        inbox.conversations = [];
+        inbox.messages.clear();
+        inbox.contacts = [];
+        inbox.media = [];
+        return noContent();
+      }
       if (method === 'GET' && thread) {
         const found = inbox.messages.get(decodeURIComponent(thread[1] as string));
         return found ? json(paginate(found, url)) : failure(404, 'NOT_FOUND');

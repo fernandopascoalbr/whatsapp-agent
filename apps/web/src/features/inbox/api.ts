@@ -112,3 +112,24 @@ export const fetchMedia = (account: string, kind: MediaKind | '', before?: strin
 
 export const fetchImage = (account: string, messageId: string) =>
   authorizedBlob(`/api/inbox/images/${encodeURIComponent(messageId)}`, account);
+
+/** Prazo total do envio manual (a integração pode levar até 20 s por tentativa). */
+export const SEND_TIMEOUT_MS = 39_000;
+
+export const sendText = (account: string, id: string, text: string, key: string) =>
+  authorized(`/api/inbox/conversations/${encodeURIComponent(id)}/messages`, {
+    account,
+    method: 'POST',
+    body: { text, key },
+    timeoutMs: SEND_TIMEOUT_MS,
+  }) as Promise<MessageItem>;
+
+export const setRetention = (account: string, days: number, confirm: boolean) =>
+  authorized('/api/inbox/retention', {
+    account,
+    method: 'PUT',
+    body: confirm ? { days, confirm: true } : { days },
+  });
+
+export const eraseHistory = (account: string) =>
+  authorized('/api/inbox/history', { account, method: 'DELETE', body: { confirm: true } });

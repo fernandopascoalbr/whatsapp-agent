@@ -9,10 +9,11 @@ import { fetchOverview, type Overview } from './api';
 import { Contacts } from './Contacts';
 import { ConversationList } from './ConversationList';
 import { Media } from './Media';
+import { Settings } from './Settings';
 import { Thread } from './Thread';
 import { REFRESH_MS } from './usePaged';
 
-const VIEWS = ['conversations', 'contacts', 'media'] as const;
+const VIEWS = ['conversations', 'contacts', 'media', 'settings'] as const;
 type View = (typeof VIEWS)[number];
 
 /** Caixa de entrada: aceite, conversas, contatos e mídias. A falha da consulta vira alerta. */
@@ -78,6 +79,7 @@ export function InboxPanel({ alerts }: { alerts: Alerts }) {
               key={open.id}
               id={open.id}
               group={open.group}
+              connected={overview.linkState === 'linked'}
               onBack={() => setOpen(undefined)}
               onFailure={onFailure}
               onSuccess={onSuccess}
@@ -86,6 +88,8 @@ export function InboxPanel({ alerts }: { alerts: Alerts }) {
             <ConversationList onOpen={(id, group) => setOpen({ id, group })} onFailure={onFailure} onSuccess={onSuccess} />
           ) : view === 'contacts' ? (
             <Contacts onOpen={(id) => setOpen({ id })} onFailure={onFailure} onSuccess={onSuccess} />
+          ) : view === 'settings' ? (
+            <Settings overview={overview} alerts={alerts} onChanged={() => void refresh(() => true)} />
           ) : (
             <Media onOpen={(id) => setOpen({ id })} onFailure={onFailure} onSuccess={onSuccess} />
           )}

@@ -1,9 +1,10 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import { RequestError, useAccountName } from '../../shared/api';
 import { useI18n } from '../../shared/i18n';
 import { Badge, Button } from '../../shared/ui';
 import { fetchMessages, type MessageItem } from './api';
-import { kindKey, reasonKey } from './labels';
+import { Composer } from './Composer';
+import { kindKey, reasonKey, sendCauseKey } from './labels';
 import { StoredImage } from './StoredImage';
 import { usePaged } from './usePaged';
 
@@ -43,16 +44,18 @@ function Body({ message, onFailure }: { message: MessageItem; onFailure: (f: unk
   );
 }
 
-/** Conversa aberta: mensagens mais antigas por partes, sem campo de resposta em grupo. */
+/** Conversa aberta: mensagens mais antigas por partes; campo de resposta só em conversa individual. */
 export function Thread({
   id,
   group,
+  connected,
   onBack,
   onFailure,
   onSuccess,
 }: {
   id: string;
   group: boolean | undefined;
+  connected: boolean;
   onBack: () => void;
   onFailure: (failure: unknown) => void;
   onSuccess: () => void;
@@ -68,7 +71,14 @@ export function Thread({
     },
     [onFailure],
   );
-  const { items, hasMore, more } = usePaged(load, keyOf, id, fail, onSuccess);
+  const { items: polled, hasMore, more } = usePaged(load, keyOf, id, fail, onSuccess);
+  // Mensagens enviadas aqui aparecem na hora; a consulta seguinte traz a versão do servidor.
+  const [sent, setSent] = useState<MessageItem[]>([]);
+  const items = useMemo(() => {
+    if (!polled) return polled;
+    const known = new Set(polled.map(keyOf));
+    return [...sent.filter((m) => !known.has(m.id)).reverse(), ...polled];
+  }, [polled, sent]);
   // Grupo: o da lista, ou, vindo de contatos e mídias, o que as mensagens revelam (autor).
   const isGroup = group ?? items?.some((m) => m.authorName !== null || m.authorNumber !== null);
 
@@ -117,11 +127,19 @@ export function Thread({
                             ? 'inbox.send.failed'
                             : 'inbox.send.unconfirmed',
                       )}
+                      {message.send.error && ` ${t(sendCauseKey(message.send.error))}`}
                     </p>
                   )}
                 </li>
               ))}
             </ol>
+            {!isGroup && connected && (
+              <Composer
+                id={id}
+                onSent={(message) => setSent((current) => [...current.filter((m) => m.id !== message.id), message])}
+                onFailure={onFailure}
+              />
+            )}
           </>
         )
       )}

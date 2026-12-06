@@ -117,13 +117,13 @@ description: "Tarefas da feature 005-inbox"
 
 ## Phase 8: US2, US3, US4 - interface: resposta, ajustes, pareamento e navegador (complexidade: média-alta)
 
-- [ ] T042 [US4] Testes em `apps/web/test/inbox-send.test.tsx`: campo só em conversa individual e com vínculo conectado; "enviando", "enviada", "não enviada" com causa traduzida e nova tentativa com a mesma chave, "sem confirmação" sem nova tentativa automática; clique duplo envia uma vez (uma chave por envio); texto vazio ou acima de 4.096 não envia; limite e `SEND_KEY_REUSED` traduzidos; prazo de 45 s (US4.1 a US4.6)
-- [ ] T043 [US4] Implementar `features/inbox/{Composer.tsx}` e ajustes de `Thread.tsx`, `api.ts`. Teste: T042
-- [ ] T044 [US3] Testes em `apps/web/test/inbox-settings.test.tsx`: retenção padrão 30 e valores de 1 a 180 (outros recusados na tela sem enviar); reduzir só após confirmação que diz o que será apagado, aumentar sem confirmação; apagar tudo com confirmação; data da última redefinição e aviso de histórico anterior indisponível; promessa de retenção com o limite dos identificadores em `evolution_instances` (US2.3, US3.1, US3.4, US3.5, FR-021)
-- [ ] T045 [US3] Implementar `features/inbox/Settings.tsx`, aba em `InboxPanel.tsx`, textos en/es. Teste: T044
-- [ ] T046 [US1] Testes em `apps/web/test/connections.test.tsx` e `access.test.tsx`: o aviso de privacidade do pareamento traz todos os itens de FR-004 e envia `inboxVersion`; o aviso de redefinição (004) menciona que o histórico existente, se houver, deixará de ser exibido; texto idêntico para qualquer conta comum (US2.4, FR-004)
-- [ ] T047 [US1] Implementar em `features/session/{SessionPanel.tsx,api.ts}` e `features/accounts/AccountsPanel.tsx`; textos en/es. Teste: T046
-- [ ] T048 [US1] Telas novas em `apps/web/browser/{fixtures.ts,layout.spec.ts,interaction.spec.ts}`: aceite, lista, conversa com campo, mídias, ajustes com confirmação (320 a 1920 px, teclado, alvos, tokens de cor). Verificar: `pnpm test:browser`
+- [X] T042 [US4] Testes em `apps/web/test/inbox-send.test.tsx`: campo só em conversa individual e com vínculo conectado; "enviando", "enviada", "não enviada" com causa traduzida e nova tentativa com a mesma chave, "sem confirmação" sem nova tentativa automática; clique duplo envia uma vez (uma chave por envio); texto vazio ou acima de 4.096 não envia; limite e `SEND_KEY_REUSED` traduzidos; prazo de 45 s (US4.1 a US4.6)
+- [X] T043 [US4] Implementar `features/inbox/{Composer.tsx}` e ajustes de `Thread.tsx`, `api.ts`. Teste: T042
+- [X] T044 [US3] Testes em `apps/web/test/inbox-settings.test.tsx`: retenção padrão 30 e valores de 1 a 180 (outros recusados na tela sem enviar); reduzir só após confirmação que diz o que será apagado, aumentar sem confirmação; apagar tudo com confirmação; data da última redefinição e aviso de histórico anterior indisponível; promessa de retenção com o limite dos identificadores em `evolution_instances` (US2.3, US3.1, US3.4, US3.5, FR-021)
+- [X] T045 [US3] Implementar `features/inbox/Settings.tsx`, aba em `InboxPanel.tsx`, textos en/es. Teste: T044
+- [X] T046 [US1] Testes em `apps/web/test/connections.test.tsx` e `access.test.tsx`: o aviso de privacidade do pareamento traz todos os itens de FR-004 e envia `inboxVersion`; o aviso de redefinição (004) menciona que o histórico existente, se houver, deixará de ser exibido; texto idêntico para qualquer conta comum (US2.4, FR-004)
+- [X] T047 [US1] Implementar em `features/session/{SessionPanel.tsx,api.ts}` e `features/accounts/AccountsPanel.tsx`; textos en/es. Teste: T046
+- [X] T048 [US1] Telas novas em `apps/web/browser/{fixtures.ts,layout.spec.ts,interaction.spec.ts}`: aceite, lista, conversa com campo, mídias, ajustes com confirmação (320 a 1920 px, teclado, alvos, tokens de cor). Verificar: `pnpm test:browser`
 
 **Verificação**: `pnpm verify && pnpm test:browser`
 

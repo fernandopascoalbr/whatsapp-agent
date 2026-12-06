@@ -25,3 +25,11 @@ export const reasonKey = (reason: string | undefined): MessageKey =>
 
 export const kindKey = (kind: MediaKind | MessageKind): MessageKey | undefined =>
   Object.hasOwn(KIND_LABEL, kind) ? KIND_LABEL[kind as Exclude<MessageKind, 'text'>] : undefined;
+
+const CAUSES: Record<string, MessageKey> = {
+  INTEGRATION_UNAVAILABLE: 'inbox.send.cause.integrationUnavailable',
+  REJECTED: 'inbox.send.cause.rejected',
+};
+
+export const sendCauseKey = (cause: string): MessageKey =>
+  (Object.hasOwn(CAUSES, cause) && CAUSES[cause]) || 'inbox.send.cause.unknown';

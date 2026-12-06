@@ -344,6 +344,7 @@ describe('regra pseudo', () => {
     const { inbox } = backend;
     inbox.accepted = false;
     inbox.collecting = false;
+    inbox.sealedAt = AT;
     await show();
     await signIn();
     expectOnlyMarkers();
@@ -388,6 +389,9 @@ describe('regra pseudo', () => {
     inbox.messages.set('c1', [
       message('s1', { origin: 'platform', text: '1', send: { state: 'sending' } }),
       message('s2', { origin: 'platform', text: '2', send: { state: 'failed' } }),
+      ...['INTEGRATION_UNAVAILABLE', 'REJECTED', 'outro'].map((error, n) =>
+        message(`e${n}`, { origin: 'platform', text: '2', send: { state: 'failed', error } }),
+      ),
       message('s3', { origin: 'platform', text: '3', send: { state: 'unconfirmed' } }),
       message('t1', { origin: 'phone', text: '4', truncated: true }),
       message('i1', { kind: 'image', text: null, image: { state: 'stored', width: 2, height: 2 } }),
@@ -431,6 +435,17 @@ describe('regra pseudo', () => {
     await advance(0);
     await click('inbox.older');
     expectOnlyMarkers();
+    const field = screen.getByLabelText('⟦inbox.compose.label ⟧');
+    fireEvent.change(field, { target: { value: '1'.repeat(4097) } });
+    await click('inbox.compose.send');
+    expectOnlyMarkers();
+    fireEvent.change(field, { target: { value: '12' } });
+    inbox.sendState = 'failed';
+    inbox.sendError = 'REJECTED';
+    await click('inbox.compose.send');
+    expectOnlyMarkers();
+    await click('inbox.compose.retry');
+    expectOnlyMarkers();
     inbox.messages.delete('c1');
     await advance(10_000);
     expectOnlyMarkers();
@@ -440,6 +455,23 @@ describe('regra pseudo', () => {
     await click('inbox.kind.audio');
     expectOnlyMarkers();
     await click('inbox.media.all');
+    await click('inbox.tab.settings');
+    expectOnlyMarkers();
+    const days = screen.getByLabelText('⟦inbox.settings.days ⟧');
+    fireEvent.change(days, { target: { value: '0' } });
+    await click('inbox.settings.save');
+    expectOnlyMarkers();
+    fireEvent.change(days, { target: { value: '5' } });
+    await click('inbox.settings.save');
+    expectOnlyMarkers();
+    await click('inbox.settings.cancel');
+    await click('inbox.settings.erase');
+    expectOnlyMarkers();
+    await click('inbox.settings.confirm');
+    expectOnlyMarkers();
+    fireEvent.change(screen.getByLabelText('⟦inbox.settings.days ⟧'), { target: { value: '60' } });
+    await click('inbox.settings.save');
+    expectOnlyMarkers();
     await click('inbox.tab.conversations');
   });
 

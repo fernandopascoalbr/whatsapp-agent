@@ -40,3 +40,10 @@
 - [ ] CHK019 A exceção do registro visível após redefinição e a informação antes de parear são coerentes? [Consistency, Spec §FR-005, §FR-009]
 - [ ] CHK020 Conta desativada, dados anteriores ao administrador e atualização sem integração têm comportamento definido? [Edge Case, Spec §FR-001, §FR-011, §US3.6, §US4.12]
 - [ ] CHK021 Aviso, confirmação e respostas da redefinição não distinguem conta com e sem vínculo? [Clarity, Spec §US4.2, §FR-010]
+
+## Achados do Auditor (ciclo 2)
+
+- [ ] CHK022 O resultado de pedido abandonado executado depois (parear, desconectar, redefinir, reinício) é observável, exequível e limitado no tempo de bloqueio? [Measurability, Spec §FR-019, §US4.13 a §US4.17, §SC-004]
+- [ ] CHK023 Nenhuma garantia depende de a integração cancelar ou remover algo, e o risco residual está declarado? [Consistency, Spec §Contexto, §FR-010, §SC-005, §Assumptions]
+- [ ] CHK024 "Vínculo vigente", "resíduo" e "acionar" são usados sem contradição, inclusive na aceitação de avisos? [Clarity, Spec §Contexto, §FR-007, §FR-018]
+- [ ] CHK025 Fim do acesso entre etapas, redefinição em espera e prazo de troca entre abas estão delimitados? [Edge Case, Spec §FR-018, §US4.7, §US4.10, §US2.7]

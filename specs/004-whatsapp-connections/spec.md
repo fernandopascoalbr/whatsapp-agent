@@ -18,7 +18,12 @@ feature dá a cada conta a sua conexão, sem que o administrador perca a dele ne
 
 Termos: **conexão** é o item da conta que reúne o WhatsApp dela e o respectivo registro de avisos;
 **vínculo** é a ligação da conexão com um número, pareado ou em pareamento. Desconectar encerra o
-vínculo; a conexão e o registro permanecem.
+vínculo; a conexão e o registro permanecem. A plataforma não controla o que a integração faz com um
+pedido já recebido: por isso, neste spec, **vínculo** é sempre o **vigente**, aquele que a plataforma
+reconhece como o da conexão: preservado da 003 ou criado por ela (desde o acionamento), e não
+encerrado com confirmação, não vindo de criação abandonada nem substituído (FR-019). O que restar na integração fora disso é
+**resíduo**. **Acionar** a integração é enviar-lhe uma chamada que altera (criar, reconectar ou obter
+novo QR code, desconectar, remover); consultar estado não é acionar.
 
 ## Clarifications
 
@@ -111,7 +116,8 @@ alcançar a de outra e conferir que nada é devolvido nem alterado.
    avisos, renova o QR code sozinha, ou a pessoa nela pede para parear, desconectar, sair ou trocar a
    senha, **Então** nada de B é lido, alterado ou mostrado nessa aba, o vínculo, a senha e o acesso de B
    permanecem, e a aba descarta tudo de A antes de passar a refletir o acesso atual do navegador (B,
-   identificada, ou o login), o que ocorre em até 10 segundos mesmo sem ação alguma.
+   identificada, ou o login). Sem ação alguma, isso ocorre em até 10 segundos com a aba visível e o
+   acesso podendo ser conferido; nos demais casos, antes de a aba mostrar qualquer resposta nova.
 
 ---
 
@@ -142,7 +148,8 @@ documentados e comparar.
    conexões nem avisos.
 6. **Dado** a integração indisponível durante a atualização, **Quando** o backend atualizado prepara o
    armazenamento, **Então** a preparação conclui com contas e avisos preservados, o administrador vê
-   "integração indisponível" e, voltando ela, o mesmo vínculo, sem novo pareamento.
+   "integração indisponível" e, voltando ela com a sessão mantida, o mesmo vínculo, sem novo
+   pareamento.
 
 ---
 
@@ -165,12 +172,13 @@ intercalar essas operações com pareamento e troca de senha em andamento.
    comum, **Então**, antes de confirmar, é avisado de que isso desconecta o WhatsApp dela; o aviso, o
    sucesso e as recusas são iguais para conta com e sem vínculo.
 3. **Dado** a integração de WhatsApp indisponível, **Quando** o administrador tenta redefinir a senha
-   de qualquer conta comum, **Então** é recusado como integração indisponível e senha, acessos,
-   bloqueio e vínculo não mudam; desativar e reativar continuam funcionando.
+   de qualquer conta comum, **Então** é recusado como integração indisponível, senha, acessos e
+   bloqueio não mudam e a plataforma não dá vínculo algum por encerrado; desativar e reativar continuam
+   funcionando.
 4. **Dado** um pedido de pareamento da conta ainda em andamento (inclusive retido na integração),
-   **Quando** a redefinição conclui, **Então** não resta vínculo, nenhum surge depois por pedidos de
-   acessos anteriores, um QR code entregue antes não conecta número algum e o acesso encerrado não
-   recebe QR code.
+   **Quando** a redefinição conclui (depois de o pedido receber resposta ou ser abandonado), **Então** a
+   conta não tem vínculo, nenhum passa a ter por pedidos de acessos anteriores, nenhum QR code anterior
+   liga número algum à conta (FR-019) e o acesso encerrado não recebe QR code.
 5. **Dado** uma conta conectada, **Quando** é desativada e depois reativada, **Então** o vínculo é o
    mesmo, os avisos do intervalo estão contados e não há novo pareamento.
 6. **Dado** uma troca da própria senha em conferência, **Quando**, antes de ser gravada, o acesso que a
@@ -178,54 +186,71 @@ intercalar essas operações com pareamento e troca de senha em andamento.
    recuperação), **Então** a troca é recusada como não autorizado, a senha não muda e nenhum outro
    acesso, inclusive aberto depois, é encerrado por ela.
 7. **Dado** um pedido de pareamento que já acionou a integração (resposta retida), **Quando** o acesso
-   que o pediu deixa de valer antes da resposta, **Então** a resposta é não autorizado, sem QR code, e o
-   vínculo em andamento fica na mesma conta, que um acesso válido retoma ou desconecta. Com um pedido de
-   desconexão na mesma situação, a desconexão permanece e a resposta é não autorizado.
+   que o pediu deixa de valer por motivo que não a redefinição (que segue US4.4) e a integração responde
+   no prazo, **Então** a resposta é não autorizado, sem QR code, e o vínculo em andamento fica na mesma
+   conta, que um acesso válido retoma ou desconecta. Com um pedido de desconexão na mesma situação, a
+   desconexão permanece e a resposta é não autorizado.
 8. **Dado** uma pessoa que troca a própria senha, ou o administrador recuperado por comando na máquina,
    **Quando** a operação conclui, **Então** a conexão não muda.
 9. **Dado** uma conta comum com vínculo, **Quando** uma redefinição é recusada por falta de autorização,
    conta inexistente, alvo protegido, senha fora das regras ou armazenamento indisponível, ou o
    administrador não a confirma, **Então** a integração não é acionada e vínculo, senha, acessos e
    bloqueio não mudam.
-10. **Dado** um pedido de parear ou desconectar aguardando, ainda sem acionar a integração, **Quando** o
-    acesso que o pediu deixa de valer (saída, expiração, desativação mesmo seguida de reativação,
-    redefinição ou recuperação), **Então** é recusado como não autorizado, a integração não é acionada
-    por ele e o vínculo não muda.
+10. **Dado** um pedido de parear, desconectar ou redefinir aguardando, ainda sem acionar a integração,
+    **Quando** o acesso que o pediu deixa de valer (saída, expiração, desativação mesmo seguida de
+    reativação, redefinição ou recuperação), **Então** é recusado como não autorizado, a integração não
+    é acionada por ele e o vínculo não muda.
 11. **Dado** um pedido antigo de parear ou desconectar retido, antes ou depois de acionar a integração,
-    **Quando** o acesso dele termina, um acesso novo da conta pede o pareamento (que pode aguardar o
-    antigo terminar) e o antigo é liberado, **Então** o vínculo novo existe e o antigo não o altera.
+    **Quando** o acesso dele termina, um acesso novo da conta pede o pareamento (que pode aguardar a
+    resposta ou o prazo do antigo), esse pareamento é aceito e o antigo é liberado, **Então** o vínculo
+    novo existe e o antigo não o altera.
 12. **Dado** uma conta desativada com vínculo, **Quando** o administrador define nova senha provisória,
     **Então** o vínculo é encerrado, a conta continua desativada e o registro de avisos é preservado.
+13. **Dado** um pareamento que criava um vínculo e não teve resposta no prazo (ou o backend reiniciou),
+    **Quando** a conta pareia de novo e depois a integração executa o pedido antigo, **Então** o vínculo
+    novo fica intacto, o antigo não aparece como estado nem entrega QR code, os avisos dele são recusados
+    sem registro e a plataforma pede a remoção dele.
+14. **Dado** uma desconexão sem resposta no prazo e a integração ainda mostrando o vínculo conectado,
+    **Quando** a conta pede pareamento, **Então** é recusado como já conectado; e **Quando** a integração
+    executa a desconexão depois, **Então** a conta vê "não conectado" e pode parear.
+15. **Dado** uma desconexão sem resposta no prazo e o vínculo não conectado, **Quando** a conta pareia e
+    só depois a integração executa a desconexão antiga, **Então** o vínculo novo fica intacto.
+16. **Dado** uma redefinição cujo encerramento não tem resposta no prazo, **Quando** o prazo vence,
+    **Então** é recusada como integração indisponível, sem mudar senha, acessos ou bloqueio; a execução
+    atrasada só pode encerrar aquele vínculo, e repetir a redefinição com a integração respondendo
+    conclui.
+17. **Dado** uma redefinição concluída depois de um pareamento abandonado, **Quando** a integração
+    executa o pedido antigo, **Então** a conta continua sem vínculo e nenhum aviso dele é contado.
 
 ### Edge Cases
 
-- **Pedidos simultâneos de pareamento da mesma conta** (dois navegadores): resulta no máximo um vínculo;
-  nenhum vínculo sobra sem dono.
-- **Pareamento e desconexão simultâneos da mesma conta**: produzem o efeito de uma das duas ordens; o
-  estado mostrado converge para o vínculo realmente existente e nada fica sem dono.
+- **Pedidos simultâneos de pareamento da mesma conta** (dois navegadores): resulta no máximo um vínculo.
+- **Pareamento e desconexão simultâneos da mesma conta**: com resposta no prazo, produzem o efeito de
+  uma das duas ordens; sem resposta, vale FR-019.
 - **Contas simultâneas**: cada uma recebe o próprio QR code; com a operação de A retida na integração,
   consulta, pareamento e desconexão de B concluem sem esperar por ela.
 - **Avisos simultâneos** de várias conexões: todos os confirmados são contados na conexão certa.
-- **Falha no meio de um pareamento** (armazenamento, integração ou reinício do backend): não sobra
-  vínculo sem dono; a conta consegue desconectar ou parear de novo.
+- **Falha no meio de um pareamento** (armazenamento, integração ou reinício do backend): o que não for
+  vínculo da conta é resíduo (FR-019); a conta não fica travada e, com tudo respondendo, consegue parear
+  ou desconectar.
 - **Estado público com muitas, uma ou nenhuma conexão**: é o mesmo.
 - **Armazenamento indisponível**: valem as regras da 003: operações de conexão são recusadas como
   indisponível, avisos não são confirmados, e o uso volta sozinho em até 30 s.
 - **Integração indisponível**: login, gestão (exceto redefinir senha) e consulta de avisos funcionam;
-  o estado aparece como integração indisponível; parear e desconectar são recusados como indisponível,
-  sem marcar como feito. Voltando ou reiniciando a integração, os vínculos são retomados sem novo
-  pareamento.
+  o estado aparece como integração indisponível; parear e desconectar respondem indisponível, sem marcar
+  como feito. A plataforma não encerra nem substitui vínculo por causa disso; os que a integração
+  mantiver voltam sem novo pareamento (efeito atrasado de pedido já enviado: FR-019).
 - **Redefinição interrompida** depois de encerrar o vínculo (por exemplo, o armazenamento cai): o
   administrador recebe falha; a senha pode não ter mudado, o vínculo permanece encerrado e repetir a
-  redefinição conclui. Nunca ocorre o inverso: senha redefinida com vínculo ativo.
-- **Desconexão falha ou com resposta perdida**: repetir é seguro e conclui.
-- **Integração sem resposta no prazo** (efeito incerto): o pedido responde indisponível, o estado
-  mostrado é o que a integração informar depois, e repetir ou desconectar é seguro.
+  redefinição conclui. Nunca ocorre o inverso: senha redefinida e conta ainda com vínculo.
+- **Integração sem resposta no prazo ou desconexão com resposta perdida**: o pedido é abandonado e
+  responde indisponível; depois, criação abandonada aparece como "não conectado", renovação mantém o
+  vínculo, e desconexão mostra o que a integração informar; repetir é seguro (FR-019).
 - **QR code expirado ou não lido**: como hoje, um novo fica disponível sem reiniciar o ambiente.
 - **QR code exibido antes de sair ou de a conta ser desativada** e lido depois: o vínculo pode se
   completar, só com o celular de quem leu; pertence à mesma conta e não é visível a mais ninguém.
-- **Avisos de uma conexão** que chegam atrasados, depois de desconectar, são contados nela. Avisos
-  perdidos com o backend fora não são recuperados, como hoje.
+- **Avisos atrasados** de vínculo já encerrado, abandonado ou substituído são recusados sem registro;
+  o registro já contado permanece. Avisos perdidos com o backend fora não são recuperados, como hoje.
 
 ## Requirements *(mandatory)*
 
@@ -261,8 +286,8 @@ intercalar essas operações com pareamento e troca de senha em andamento.
   resposta com dados de outra conta. Vale para todo pedido feito em área de conta, automático ou não, e
   quem garante a recusa não pode depender de a tela já ter percebido a troca.
 - **FR-007**: Cada aviso aceito MUST ser atribuído a exatamente uma conexão. Continuam valendo origem
-  autenticada e formato validado (001 FR-025); aviso sem conexão correspondente MUST ser recusado sem
-  registro.
+  autenticada e formato validado (001 FR-025); somente avisos de um vínculo (vigente) são aceitos, e os
+  demais, inclusive sem conexão correspondente, MUST ser recusados sem registro.
 - **FR-008**: Identificadores de conexão visíveis em logs, endereços ou na integração MUST NOT derivar
   de nome de acesso, número ou outro dado pessoal. QR code, números, nomes e conteúdo continuam fora de
   logs e do armazenamento da aplicação, que guarda dos avisos somente tipo, horário e quantidade.
@@ -275,10 +300,11 @@ intercalar essas operações com pareamento e troca de senha em andamento.
 **Atos sobre a conta**
 
 - **FR-010**: Definir nova senha provisória MUST encerrar o vínculo da conta, inclusive em andamento,
-  antes de a senha mudar, com o mesmo efeito de desconectar, e MUST preservar o registro de avisos. Sem
-  a integração confirmar que não resta vínculo, a redefinição MUST ser recusada sem mudar senha, acessos
-  ou bloqueio, para qualquer conta comum. Concluída a redefinição, a conta MUST NOT ter vínculo algum,
-  nem passar a ter por pedido feito com acesso que ela encerrou, inclusive pedido simultâneo ou acesso
+  antes de a senha mudar, com o mesmo efeito de desconectar, e MUST preservar o registro de avisos. Para
+  qualquer conta comum, a redefinição MUST exigir que a integração confirme o encerramento do vínculo
+  ou, não havendo vínculo, que esteja respondendo; sem isso no prazo, é recusada sem mudar senha, acessos
+  ou bloqueio (encerramento já enviado segue FR-019). Remover resíduo não é condição. Concluída a
+  redefinição, a conta MUST NOT ter vínculo algum, nem passar a ter por pedido feito com acesso que ela encerrou, inclusive pedido simultâneo ou acesso
   aberto enquanto ela corria. A interface de gestão MUST avisar, igualmente para toda conta, que
   redefinir desconecta o WhatsApp dela, e só agir após a confirmação. Toda recusa determinável antes de
   agir (acesso ou papel sem autorização, conta inexistente, alvo protegido, senha fora das regras,
@@ -292,15 +318,34 @@ intercalar essas operações com pareamento e troca de senha em andamento.
   somente se o acesso que as pediu ainda estiver válido no momento da gravação (na redefinição, vínculo
   já encerrado permanece encerrado). Um acesso encerrado por qualquer motivo MUST NOT voltar a produzir
   efeito, mesmo que a conta tenha sido reativada.
-- **FR-018**: Para parear (inclusive renovar o QR code) e desconectar:
-  (a) se o acesso deixa de valer antes de a integração ser acionada pelo pedido, inclusive enquanto ele
-  espera outra operação, é recusado como não autorizado e a integração não é acionada;
-  (b) se deixa de valer depois, a resposta é não autorizado, sem QR code, e a plataforma não desfaz o
-  efeito: a desconexão permanece, e o pareamento iniciado segue como vínculo em andamento da mesma conta,
-  que um acesso válido pode retomar ou desconectar (na redefinição, FR-010 o encerra);
-  (c) em nenhum caso um pedido altera vínculo criado depois dele: operações da mesma conexão não atuam
-  na integração ao mesmo tempo, e a plataforma não age em nome de pedido antigo depois que outro vínculo
-  começou a ser criado.
+- **FR-018**: Para parear (inclusive renovar o QR code), desconectar e o encerramento feito pela
+  redefinição:
+  (a) se o acesso deixa de valer antes do primeiro acionamento da integração, inclusive enquanto o pedido
+  espera outra operação, ele é recusado como não autorizado e a integração não é acionada;
+  (b) se deixa de valer depois, a plataforma não desfaz o já feito. Uma desconexão ou encerramento
+  iniciado segue até a última etapa, salvo falha (FR-019); um pareamento não ganha etapas novas e, tendo
+  resposta no prazo, fica como vínculo em andamento da mesma conta, que um acesso válido retoma ou
+  desconecta (na redefinição, FR-010 o encerra). A resposta ao acesso encerrado é não autorizado, sem QR
+  code; na redefinição, a senha não é gravada (FR-012);
+  (c) um pedido cujo acesso terminou ou que foi abandonado MUST NOT alterar vínculo criado depois dele.
+  Enquanto um acionamento aguarda resposta no prazo, outra operação da mesma conexão não aciona a
+  integração: espera a resposta ou o abandono.
+- **FR-019**: Um acionamento sem confirmação do resultado (prazo vencido, ligação perdida, resposta de
+  falha ou reinício do backend) torna o pedido **abandonado**; pedido ainda não enviado quando o backend
+  reinicia nunca é enviado. Todo prazo MUST ser finito, e nenhum pedido MUST manter a conexão ocupada
+  por mais de 60 segundos. Como a integração ainda pode executar o pedido depois, a plataforma MUST
+  garantir, em qualquer momento posterior, inclusive após reinício:
+  (a) a execução atrasada não altera nem remove vínculo criado depois do abandono;
+  (b) criação abandonada nunca passa a ser vínculo da conta: nada dela aparece como estado, entrega QR
+  code ou tem avisos aceitos;
+  (c) desconexão abandonada deixa o vínculo visado como o da conta (estado informado pela integração,
+  avisos aceitos) até a integração confirmar o fim ou um novo pareamento o substituir, o que só é aceito
+  se ela não o mostrar conectado; a execução atrasada atinge no máximo o vínculo visado;
+  (d) a plataforma MUST pedir a remoção do resíduo que identificar como seu, ao receber aviso dele e em
+  conferências com intervalo de até 5 minutos enquanto ela e a integração respondem, sem bloquear a
+  conta e sem nunca remover um vínculo vigente. Quando a remoção se conclui não é garantido.
+  Como a distinção entre vínculos é feita é assunto do plano, sem exigir novo pareamento do vínculo
+  preservado da 003.
 
 **Atualização, interface e documentação**
 
@@ -318,7 +363,7 @@ intercalar essas operações com pareamento e troca de senha em andamento.
 - **FR-016**: Testes e exemplos MUST usar somente dados sintéticos e integração simulada. A verificação
   de retenção MUST cobrir várias conexões e continuar reprovando dado não declarado.
 - **FR-017**: MUST atualizar: `README.md`, `docs/architecture.md` (quem pode chamar o quê, atribuição
-  dos avisos, retenção por conexão), `docs/organization.md`, `docs/glossary.md` (conexão e vínculo),
+  dos avisos, retenção por conexão e de resíduo), `docs/organization.md`, `docs/glossary.md` (conexão e vínculo),
   `docs/whatsapp-pairing.md` (pareamento por conta, duas contas, aviso de privacidade, efeito da
   redefinição) e `docs/validacao-final.md` (pendências humanas abaixo, sem marcá-las). `.env.example`
   muda somente se a configuração mudar, sem item novo obrigatório para quem atualiza.
@@ -335,6 +380,7 @@ intercalar essas operações com pareamento e troca de senha em andamento.
 | 003 caso de borda "integração indisponível: gestão de contas funciona" | vale para tudo na gestão, exceto redefinir senha |
 | 003 FR-009 e US5.2 | troca de senha não conclui com acesso já encerrado (FR-012) |
 | 003 US2.8 | o isolamento no mesmo navegador vale também entre abas abertas (FR-006) |
+| 001 FR-025 e FR-026, avisos recebidos | só contam os de vínculo vigente (FR-007, FR-019) |
 | 003 Assumptions, riscos da senha provisória | reavaliados nesta feature (FR-010 e Assumptions) |
 
 003 FR-013 (dado com dono, negação por padrão) permanece e se aplica a cada conexão.
@@ -353,7 +399,7 @@ intercalar essas operações com pareamento e troca de senha em andamento.
 - **Conexão de WhatsApp**: identificação própria e conta dona; hoje no máximo uma por conta. A do
   administrador herda a sessão e os avisos existentes.
 - **Vínculo**: ligação da conexão com um número; estados não conectado, conectando e conectado,
-  informados pela integração.
+  informados pela integração para o vínculo vigente.
 - **Registro de aviso**: tipo, horário e quantidade, pertencente a uma conexão.
 
 ## Success Criteria *(mandatory)*
@@ -367,9 +413,12 @@ intercalar essas operações com pareamento e troca de senha em andamento.
 - **SC-003**: Na atualização a partir da 003 com dados sintéticos, 100% das contas e das contagens de
   avisos são preservadas, nenhum volume é apagado e nenhum pedido de novo pareamento ocorre.
 - **SC-004**: Cada cenário de simultaneidade (US2.7, para parear, renovar o QR code, desconectar e
-  consultar; US4.4, US4.6, US4.7, US4.10, US4.11 e os dos casos de borda) tem teste que força a
-  intercalação, sem depender de sorte, e passa em 100% das execuções.
-- **SC-005**: Depois de uma redefinição de senha concluída, restam 0 vínculos da conta.
+  consultar; US4.4, US4.6, US4.7, US4.10, US4.11 e os dos casos de borda) e de efeito atrasado (US4.13 a
+  US4.17: integração simulada que executa parear, desconectar e o encerramento da redefinição depois do
+  prazo; US4.13 também com reinício do backend) tem teste que força a intercalação, sem depender de
+  sorte, e passa em 100% das execuções.
+- **SC-005**: Depois de uma redefinição de senha concluída, a conta tem 0 vínculos, e execução atrasada
+  na integração de pedido anterior não muda isso.
 - **SC-006**: Busca em logs, no armazenamento da aplicação e em respostas a outras contas encontra 0
   ocorrências dos QR codes, números e conteúdos sintéticos dos testes.
 - **SC-007**: Uma pessoa com conta pronta pareia o próprio número em até 3 minutos. Medição com pessoa e
@@ -382,6 +431,12 @@ intercalar essas operações com pareamento e troca de senha em andamento.
 - Risco aceito: quem define a senha provisória pode entrar na conta e ver o registro de avisos anterior
   (tipos, horários e quantidades, sem número nem conteúdo). A pessoa percebe porque a senha antiga deixa
   de valer e o WhatsApp fica desconectado. A 005 MUST resolver isto antes de guardar conversas.
+- Risco residual aceito, pois a plataforma não cancela o que a integração já recebeu: resíduo pode
+  existir nela por tempo não garantido (sem resposta ou recusando a remoção), retendo os mesmos dados de
+  um vínculo; um QR code antes entregue de um vínculo substituído, se lido nesse intervalo, pode fazer o
+  aparelho constar como conectado no celular, sem ligar o número a conta alguma na plataforma; e um
+  vínculo cuja desconexão foi pedida sem resposta pode cair mais tarde. A pessoa pode remover o
+  dispositivo pelo celular.
 - Em conta nova não há dado algum antes do primeiro acesso: com senha provisória não se pareia.
 - Encerrar o vínculo tem o alcance da desconexão atual; a retirada do dispositivo da lista no celular
   depende de o WhatsApp ser alcançado, e a pessoa sempre pode removê-lo pelo aparelho.

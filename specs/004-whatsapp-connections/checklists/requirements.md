@@ -38,3 +38,5 @@
 - Ciclo 1 do Auditor (reprovado em ea6143c): corrigidos os bloqueantes B1 (abas do mesmo navegador),
   B2 (recusas antes de agir) e B3 (fim do acesso em parear e desconectar) e os menores M1 a M7; itens
   revalidados.
+- Ciclo 2 do Auditor (reprovado em 5d29080): corrigidos o bloqueante B4 (efeito atrasado na
+  integração) e os menores N1 a N5; garantias dependentes da integração relidas e itens revalidados.

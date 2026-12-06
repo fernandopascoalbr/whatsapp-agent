@@ -1,5 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { type InboxSettings, type InboxStore, CURRENT_ACCEPT_VERSION } from './inbox.js';
+import { purgeBatch, purgeExpired } from './inbox-purge.js';
+import { readContacts, readConversations, readImage, readMedia, readMessages } from './inbox-sql.js';
 import { lockAccess, transaction, type Use } from './transaction.js';
 
 export const inboxStore = (use: Use): InboxStore => ({
@@ -38,6 +40,57 @@ export const inboxStore = (use: Use): InboxStore => ({
         return true;
       }),
     ),
+
+  setRetention: (accountId, days, access, now) =>
+    use((query) =>
+      transaction(query, async () => {
+        if (!(await lockAccess(query, access, now))) return false;
+        const { rows } = await query(
+          'SELECT id, retention_days FROM connection WHERE account_id = $1 FOR UPDATE',
+          [accountId],
+        );
+        const current = rows[0];
+        // O que venceu pelo prazo anterior não volta com o aumento.
+        if (current && days > (current.retention_days as number)) {
+          await purgeExpired(query, current.id as string, current.retention_days as number, now);
+        }
+        await query(
+          `INSERT INTO connection (id, account_id, retention_days) VALUES ($3, $1, $2)
+           ON CONFLICT (account_id) DO UPDATE SET retention_days = EXCLUDED.retention_days`,
+          [accountId, days, randomUUID()],
+        );
+        return true;
+      }),
+    ),
+
+  erase: (accountId, access, now) =>
+    use((query) =>
+      transaction(query, async () => {
+        if (!(await lockAccess(query, access, now))) return false;
+        await query('SELECT 1 FROM connection WHERE account_id = $1 FOR UPDATE', [accountId]);
+        await query(
+          'UPDATE connection SET seal = seal + 1, erase_seal = seal + 1 WHERE account_id = $1',
+          [accountId],
+        );
+        return true;
+      }),
+    ),
+
+  conversations: (accountId, page, now) => use((query) => readConversations(query, accountId, page, now)),
+  messages: (accountId, conversationId, page, now) =>
+    use((query) => readMessages(query, accountId, conversationId, page, now)),
+  contacts: (accountId, page, now) => use((query) => readContacts(query, accountId, page, now)),
+  media: (accountId, kind, page, now) => use((query) => readMedia(query, accountId, kind, page, now)),
+  image: (accountId, messageId, now) => use((query) => readImage(query, accountId, messageId, now)),
+
+  purge: async (now) => {
+    const ids = await use(async (query) => (await query('SELECT id FROM connection')).rows);
+    let work = 0;
+    for (const { id } of ids) {
+      work += await use((query) => transaction(query, () => purgeBatch(query, id as string, now)));
+    }
+    return work;
+  },
 
   setGroupName: (linkName, groupJid, name, now) =>
     use(async (query) => {

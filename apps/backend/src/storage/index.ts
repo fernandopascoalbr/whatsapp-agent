@@ -9,13 +9,20 @@ export type {
 export type { ConnectionStore, Link, LinkState } from './connections.js';
 export {
   CURRENT_ACCEPT_VERSION,
+  type ContactItem,
+  type ConversationItem,
+  type Cursor,
   type Hooks,
   IMAGE_QUOTA_BYTES,
   type ImageRefusal,
   type InboundMessage,
   type InboxSettings,
   type InboxStore,
+  type MediaItem,
+  type MessageItem,
   type MessageKind,
+  type Page,
+  type Paged,
   type RecordResult,
 } from './inbox.js';
 export { type Notices, type NoticeType, STORAGE, type Storage, StorageUnavailableError } from './storage.js';

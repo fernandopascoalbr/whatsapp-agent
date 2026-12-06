@@ -58,6 +58,64 @@ export interface InboxSettings {
   linkState: 'creating' | 'linked' | 'ending' | null;
 }
 
+/** Posição de uma página: a última linha vista (horário e identificador). */
+export interface Cursor {
+  at: Date;
+  id: string;
+}
+
+/** `limit` já limitado pelo serviço; `before` lista só o que vem depois da posição. */
+export interface Page {
+  limit: number;
+  before?: Cursor;
+}
+
+export interface Paged<T> {
+  items: T[];
+  /** Posição da última linha, se há mais. */
+  next: Cursor | null;
+}
+
+export interface ConversationItem {
+  id: string;
+  kind: 'direct' | 'group';
+  name: string | null;
+  number: string | null;
+  lastAt: Date;
+  last: { kind: MessageKind; text: string | null; origin: string } | null;
+}
+
+export interface MessageItem {
+  id: string;
+  origin: string;
+  kind: MessageKind;
+  text: string | null;
+  truncated: boolean;
+  at: Date;
+  authorName: string | null;
+  authorNumber: string | null;
+  bytes: number | null;
+  image: { state: 'stored' | 'not_stored'; reason?: string; width?: number; height?: number } | null;
+  send: { state: string; error?: string } | null;
+}
+
+export interface ContactItem {
+  id: string;
+  conversationId: string;
+  name: string | null;
+  number: string;
+}
+
+export interface MediaItem {
+  messageId: string;
+  conversationId: string;
+  kind: MessageKind;
+  bytes: number | null;
+  caption: string | null;
+  at: Date;
+  imageState: 'stored' | 'not_stored' | null;
+}
+
 /** Operações da caixa de entrada. Todas têm o prazo do armazenamento e falham com `StorageUnavailableError`. */
 export interface InboxStore {
   /** Configuração da conexão da conta; sem conexão, `undefined`. */
@@ -67,6 +125,28 @@ export interface InboxStore {
    * se o acesso ainda vale. Aceite já dado na versão vigente não muda nada. `false`: acesso encerrado.
    */
   accept(accountId: string, access: Buffer, now: Date): Promise<boolean>;
+  /**
+   * Muda a retenção (1 a 180 dias) se o acesso ainda vale. Ao aumentar, antes apaga o que já passou do
+   * prazo anterior: o que venceu não volta. `false`: acesso encerrado.
+   */
+  setRetention(accountId: string, days: number, access: Buffer, now: Date): Promise<boolean>;
+  /** Apaga todo o conteúdo da conta (inclusive o selado); preserva conexão, retenção, aceite e avisos. */
+  erase(accountId: string, access: Buffer, now: Date): Promise<boolean>;
+  /** Conversas, da mais recente para a mais antiga, só do selo e do prazo vigentes. */
+  conversations(accountId: string, page: Page, now: Date): Promise<Paged<ConversationItem>>;
+  /** Mensagens da conversa, das mais novas; conversa ausente ou alheia: `undefined`. */
+  messages(accountId: string, conversationId: string, page: Page, now: Date): Promise<Paged<MessageItem> | undefined>;
+  /** Contatos de conversa individual, na ordem das conversas. */
+  contacts(accountId: string, page: Page, now: Date): Promise<Paged<ContactItem>>;
+  /** Mensagens com mídia (todas, ou só do tipo), das mais novas. */
+  media(accountId: string, kind: MessageKind | undefined, page: Page, now: Date): Promise<Paged<MediaItem>>;
+  /** Arquivo da imagem guardada; ausente, vencida ou alheia: `undefined`. */
+  image(accountId: string, messageId: string, now: Date): Promise<{ mime: string; data: Buffer } | undefined>;
+  /**
+   * Um passo do descarte (uma transação por conexão e lote de até 1.000 linhas). Devolve quanto
+   * trabalho fez; o serviço repete até 0.
+   */
+  purge(now: Date): Promise<number>;
   /** Nome obtido do grupo da conexão com esse vínculo; sem a conversa, nada muda. */
   setGroupName(linkName: string, groupJid: string, name: string, now: Date): Promise<void>;
 }

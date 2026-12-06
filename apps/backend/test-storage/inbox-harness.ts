@@ -123,11 +123,14 @@ export function useInbox(prefix: string) {
     Number((await rows(`SELECT count(*) AS total FROM ${table}`))[0]?.total);
 
   /** Conta com acesso aberto e vínculo `linked`, com o aceite vigente se `accept`. */
-  async function linked(storage: PostgresStorage, options: { accept?: boolean; name?: string } = {}) {
-    const data = account();
+  async function linked(
+    storage: PostgresStorage,
+    options: { accept?: boolean; name?: string; owner?: string } = {},
+  ) {
+    const data = account(options.owner ? { name: options.owner } : {});
     expect(await storage.accounts.create(data)).toBe('created');
     const owner = (await storage.accounts.findByName(data.name)) as StoredAccount;
-    const access = tokenHash('acesso-sintetico');
+    const access = tokenHash(`acesso-sintetico-${data.name}`);
     expect(
       await storage.accounts.openAccess(owner.id, owner.passwordHash, access, NOW, later(8 * HOUR)),
     ).toBe(true);

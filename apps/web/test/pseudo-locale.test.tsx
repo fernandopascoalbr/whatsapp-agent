@@ -12,6 +12,7 @@ import {
   failure,
   fakeBackend,
   json,
+  message,
   NEW_PASSWORD,
   PASSWORD,
   PROVISIONAL,
@@ -335,6 +336,111 @@ describe('regra pseudo', () => {
     await click('accounts.savePassword');
     await click('accounts.confirm');
     expectOnlyMarkers();
+  });
+
+  it('caixa de entrada: aceite, conversas, mensagens, contatos e mídias', async () => {
+    URL.createObjectURL = () => 'blob:sintetico';
+    URL.revokeObjectURL = () => {};
+    const { inbox } = backend;
+    inbox.accepted = false;
+    inbox.collecting = false;
+    await show();
+    await signIn();
+    expectOnlyMarkers();
+    for (const code of [
+      'ACCEPT_VERSION_OUTDATED',
+      'CONFIRMATION_REQUIRED',
+      'CONVERSATION_READ_ONLY',
+      'SESSION_NOT_CONNECTED',
+      'SEND_KEY_REUSED',
+      'SEND_RATE_LIMIT',
+    ]) {
+      backend.failures.set('POST /api/inbox/accept', failure(409, code));
+      await click('inbox.notice.accept');
+      expect(screen.getByRole('alert')).toBeTruthy();
+      expectOnlyMarkers();
+    }
+    backend.failures.delete('POST /api/inbox/accept');
+    await click('inbox.notice.accept');
+    // Listas vazias.
+    expectOnlyMarkers();
+    await click('inbox.tab.contacts');
+    expectOnlyMarkers();
+    await click('inbox.tab.media');
+    expectOnlyMarkers();
+    // Com dados sintéticos sem letras: nomes e textos são dados, não catálogo.
+    const row = (id: string, extra: object = {}) => ({
+      id,
+      kind: 'direct',
+      name: '1234',
+      number: null,
+      lastAt: AT,
+      last: { kind: 'text', text: '5678', origin: 'received' },
+      ...extra,
+    });
+    inbox.conversations = [
+      row('c1'),
+      row('g1', { kind: 'group', name: null, last: { kind: 'image', text: null, origin: 'phone' } }),
+      row('v1', { name: null, last: null, lastAt: null }),
+      ...Array.from({ length: 30 }, (_, n) => row(`p${n}`)),
+    ];
+    const kinds = ['image', 'audio', 'video', 'document', 'sticker', 'location', 'contact', 'unsupported'];
+    inbox.messages.set('c1', [
+      message('s1', { origin: 'platform', text: '1', send: { state: 'sending' } }),
+      message('s2', { origin: 'platform', text: '2', send: { state: 'failed' } }),
+      message('s3', { origin: 'platform', text: '3', send: { state: 'unconfirmed' } }),
+      message('t1', { origin: 'phone', text: '4', truncated: true }),
+      message('i1', { kind: 'image', text: null, image: { state: 'stored', width: 2, height: 2 } }),
+      message('i2', { kind: 'image', text: null, image: { state: 'stored' } }),
+      ...['too_large', 'quota', 'not_delivered', 'not_image', 'dimensions', 'outro'].map((reason, n) =>
+        message(`r${n}`, { kind: 'image', text: null, image: { state: 'not_stored', reason } }),
+      ),
+      ...kinds.map((kind) => message(`k${kind}`, { kind, text: '9', bytes: 2048 })),
+      ...Array.from({ length: 12 }, (_, n) => message(`f${n}`, { text: '5' })),
+    ]);
+    inbox.messages.set('g1', [message('gm', { text: '8', authorName: null, authorNumber: null })]);
+    inbox.images.add('i1');
+    inbox.messages.set('v1', []);
+    inbox.contacts = [{ id: 'k1', conversationId: 'c1', name: null, number: null }];
+    inbox.media = kinds
+      .filter((kind) => kind !== 'unsupported')
+      .map((kind) => ({
+        messageId: `m${kind}`,
+        conversationId: 'c1',
+        kind,
+        bytes: 10,
+        caption: '7',
+        at: AT,
+        imageState: null,
+      }));
+    await advance(10_000);
+    expectOnlyMarkers();
+    await click('inbox.tab.contacts');
+    expectOnlyMarkers();
+    await click('inbox.tab.conversations');
+    expectOnlyMarkers();
+    await click('inbox.more');
+    expectOnlyMarkers();
+    for (let index = 0; index < 3; index += 1) {
+      fireEvent.click(document.querySelectorAll('ul button')[index] as HTMLElement);
+      await advance(0);
+      expectOnlyMarkers();
+      await click('inbox.back');
+    }
+    fireEvent.click(document.querySelectorAll('ul button')[0] as HTMLElement);
+    await advance(0);
+    await click('inbox.older');
+    expectOnlyMarkers();
+    inbox.messages.delete('c1');
+    await advance(10_000);
+    expectOnlyMarkers();
+    await click('inbox.back');
+    await click('inbox.tab.media');
+    expectOnlyMarkers();
+    await click('inbox.kind.audio');
+    expectOnlyMarkers();
+    await click('inbox.media.all');
+    await click('inbox.tab.conversations');
   });
 
   it('todas as mensagens do catálogo apareceram em alguma tela', () => {

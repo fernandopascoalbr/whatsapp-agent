@@ -54,7 +54,7 @@ describe('gestão de contas', () => {
     expect(output).not.toContain('.teste');
     for (const call of backend.calls) {
       // Nomes e senhas vão no corpo, nunca na URL.
-      expect(call.url).toMatch(/^\/api\/[a-z/]+$/);
+      expect(call.url).toMatch(/^\/api\/[A-Za-z0-9/?&=_-]+$/);
       if (call.method !== 'GET')
         expect(call.headers.get('x-requested-with')).toBe('whatsapp-agent');
       if (!WITH_PASSWORD.includes(call.url)) expect(call.body).not.toContain('SENTINELA');

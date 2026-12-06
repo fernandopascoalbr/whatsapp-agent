@@ -3,7 +3,7 @@
  * lidos; miniaturas, chaves, endereços e contexto são descartados sem serem guardados. Nunca lança
  * nem repete conteúdo: o resultado é uma mensagem, um aviso ignorado (conta, não guarda) ou inválido.
  */
-import type { ImageRefusal, InboundMessage, MessageKind } from '../../storage/inbox.js';
+import type { ImageRefusal, InboundMessage, MessageKind } from '../../storage/index.js';
 import { readImageHeader } from './image-header.js';
 
 export const MAX_TEXT = 65_536;

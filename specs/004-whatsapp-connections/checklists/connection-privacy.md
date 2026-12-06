@@ -31,3 +31,12 @@
 - [ ] CHK013 Todas as substituições de requisitos de 001 e 003 estão explícitas e sem contradição? [Traceability, Spec §Substituições de requisitos anteriores]
 - [ ] CHK014 Os documentos a atualizar e as pendências humanas estão listados? [Completeness, Spec §FR-017, §Assumptions]
 - [ ] CHK015 Nada das features 005 a 008 é exigido? [Dependency, Spec §Fora de Escopo]
+
+## Achados do Auditor (ciclo 1)
+
+- [ ] CHK016 O isolamento entre abas do mesmo navegador é testável para leitura, renovação do QR code e ações? [Coverage, Spec §US2.7, §FR-006, §SC-004]
+- [ ] CHK017 Toda recusa determinável antes de agir na redefinição deixa vínculo e conta intactos? [Completeness, Spec §US4.9, §FR-010]
+- [ ] CHK018 Para parear e desconectar, o fim do acesso antes e depois do efeito e a proteção do vínculo posterior são inequívocos? [Clarity, Spec §US4.7, §US4.10, §US4.11, §FR-018]
+- [ ] CHK019 A exceção do registro visível após redefinição e a informação antes de parear são coerentes? [Consistency, Spec §FR-005, §FR-009]
+- [ ] CHK020 Conta desativada, dados anteriores ao administrador e atualização sem integração têm comportamento definido? [Edge Case, Spec §FR-001, §FR-011, §US3.6, §US4.12]
+- [ ] CHK021 Aviso, confirmação e respostas da redefinição não distinguem conta com e sem vínculo? [Clarity, Spec §US4.2, §FR-010]

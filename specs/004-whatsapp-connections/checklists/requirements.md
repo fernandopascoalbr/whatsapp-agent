@@ -35,3 +35,6 @@
 - Referências a 001, 002, 003 e a arquivos de documentação são rastreabilidade, não desenho técnico.
 - A parte de FR-002 sobre admitir várias conexões no futuro não é observável pela interface: é
   conferida na revisão do plano (vínculo e avisos referidos à conexão).
+- Ciclo 1 do Auditor (reprovado em ea6143c): corrigidos os bloqueantes B1 (abas do mesmo navegador),
+  B2 (recusas antes de agir) e B3 (fim do acesso em parear e desconectar) e os menores M1 a M7; itens
+  revalidados.

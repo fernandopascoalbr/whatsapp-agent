@@ -102,9 +102,16 @@ alcançar a de outra e conferir que nada é devolvido nem alterado.
 4. **Dado** nenhum login ou um acesso inválido, expirado ou encerrado, **Quando** qualquer operação de
    conexão é pedida, **Então** é recusada sem dados e sem efeito.
 5. **Dado** A com QR code na tela, **Quando** A sai (ou o acesso termina) e B entra no mesmo navegador,
-   **Então** nenhum QR code, estado, aviso ou alerta de A aparece, nem por resposta que chegue atrasada.
+   **Então** na tela de B nenhum QR code, estado, aviso ou alerta de A aparece, nem por resposta que
+   chegue atrasada.
 6. **Dado** um aviso com origem autenticada que não corresponde a conexão alguma, **Quando** chega,
    **Então** é recusado, não é contado para ninguém e nada dele é guardado.
+7. **Dado** uma aba mostrando a conta A (com QR code ou conectada) e B, que entrou depois em outra aba
+   do mesmo navegador, **Quando**, antes de a primeira aba perceber a troca, ela consulta estado ou
+   avisos, renova o QR code sozinha, ou a pessoa nela pede para parear, desconectar, sair ou trocar a
+   senha, **Então** nada de B é lido, alterado ou mostrado nessa aba, o vínculo, a senha e o acesso de B
+   permanecem, e a aba descarta tudo de A antes de passar a refletir o acesso atual do navegador (B,
+   identificada, ou o login), o que ocorre em até 10 segundos mesmo sem ação alguma.
 
 ---
 
@@ -133,6 +140,9 @@ documentados e comparar.
 5. **Dado** uma falha na preparação durante a atualização, **Quando** a subida falha, **Então** sessão,
    avisos e contas ficam intactos e uma nova tentativa, resolvida a causa, conclui sem duplicar
    conexões nem avisos.
+6. **Dado** a integração indisponível durante a atualização, **Quando** o backend atualizado prepara o
+   armazenamento, **Então** a preparação conclui com contas e avisos preservados, o administrador vê
+   "integração indisponível" e, voltando ela, o mesmo vínculo, sem novo pareamento.
 
 ---
 
@@ -152,7 +162,8 @@ intercalar essas operações com pareamento e troca de senha em andamento.
    **Então** o vínculo é encerrado, valem os efeitos da 003 (senha, acessos, bloqueio, troca
    obrigatória) e, após a troca, a pessoa vê "não conectado" e o registro de avisos preservado.
 2. **Dado** o administrador na gestão de contas, **Quando** vai redefinir a senha de qualquer conta
-   comum, **Então** é avisado, com o mesmo texto para todas, de que isso desconecta o WhatsApp dela.
+   comum, **Então**, antes de confirmar, é avisado de que isso desconecta o WhatsApp dela; o aviso, o
+   sucesso e as recusas são iguais para conta com e sem vínculo.
 3. **Dado** a integração de WhatsApp indisponível, **Quando** o administrador tenta redefinir a senha
    de qualquer conta comum, **Então** é recusado como integração indisponível e senha, acessos,
    bloqueio e vínculo não mudam; desativar e reativar continuam funcionando.
@@ -166,10 +177,25 @@ intercalar essas operações com pareamento e troca de senha em andamento.
    pediu deixa de valer (conta desativada, mesmo que já reativada; saída; expiração; redefinição ou
    recuperação), **Então** a troca é recusada como não autorizado, a senha não muda e nenhum outro
    acesso, inclusive aberto depois, é encerrado por ela.
-7. **Dado** um pedido de pareamento em andamento, **Quando** o acesso que o pediu deixa de valer antes
-   da resposta, **Então** o QR code não é entregue.
+7. **Dado** um pedido de pareamento que já acionou a integração (resposta retida), **Quando** o acesso
+   que o pediu deixa de valer antes da resposta, **Então** a resposta é não autorizado, sem QR code, e o
+   vínculo em andamento fica na mesma conta, que um acesso válido retoma ou desconecta. Com um pedido de
+   desconexão na mesma situação, a desconexão permanece e a resposta é não autorizado.
 8. **Dado** uma pessoa que troca a própria senha, ou o administrador recuperado por comando na máquina,
    **Quando** a operação conclui, **Então** a conexão não muda.
+9. **Dado** uma conta comum com vínculo, **Quando** uma redefinição é recusada por falta de autorização,
+   conta inexistente, alvo protegido, senha fora das regras ou armazenamento indisponível, ou o
+   administrador não a confirma, **Então** a integração não é acionada e vínculo, senha, acessos e
+   bloqueio não mudam.
+10. **Dado** um pedido de parear ou desconectar aguardando, ainda sem acionar a integração, **Quando** o
+    acesso que o pediu deixa de valer (saída, expiração, desativação mesmo seguida de reativação,
+    redefinição ou recuperação), **Então** é recusado como não autorizado, a integração não é acionada
+    por ele e o vínculo não muda.
+11. **Dado** um pedido antigo de parear ou desconectar retido, antes ou depois de acionar a integração,
+    **Quando** o acesso dele termina, um acesso novo da conta pede o pareamento (que pode aguardar o
+    antigo terminar) e o antigo é liberado, **Então** o vínculo novo existe e o antigo não o altera.
+12. **Dado** uma conta desativada com vínculo, **Quando** o administrador define nova senha provisória,
+    **Então** o vínculo é encerrado, a conta continua desativada e o registro de avisos é preservado.
 
 ### Edge Cases
 
@@ -193,6 +219,8 @@ intercalar essas operações com pareamento e troca de senha em andamento.
   administrador recebe falha; a senha pode não ter mudado, o vínculo permanece encerrado e repetir a
   redefinição conclui. Nunca ocorre o inverso: senha redefinida com vínculo ativo.
 - **Desconexão falha ou com resposta perdida**: repetir é seguro e conclui.
+- **Integração sem resposta no prazo** (efeito incerto): o pedido responde indisponível, o estado
+  mostrado é o que a integração informar depois, e repetir ou desconectar é seguro.
 - **QR code expirado ou não lido**: como hoje, um novo fica disponível sem reiniciar o ambiente.
 - **QR code exibido antes de sair ou de a conta ser desativada** e lido depois: o vínculo pode se
   completar, só com o celular de quem leu; pertence à mesma conta e não é visível a mais ninguém.
@@ -206,7 +234,9 @@ intercalar essas operações com pareamento e troca de senha em andamento.
 **Conexão e dono**
 
 - **FR-001**: Cada conexão MUST ser um item próprio, com identificação própria e exatamente uma conta
-  dona; vínculo e avisos pertencem a ela, nunca à plataforma como um todo. A dona não muda.
+  dona; vínculo e avisos pertencem a ela, nunca à plataforma como um todo. A dona não muda. Única
+  exceção: enquanto não houver administrador, sessão e avisos existentes ou recebidos ainda não têm
+  conta dona, ficam reservados à conexão dele e ninguém os vê.
 - **FR-002**: Cada conta MUST ter no máximo uma conexão, inclusive sob pedidos simultâneos. O limite
   MUST ser uma regra sobre o modelo: admitir depois várias por conta MUST NOT exigir novo pareamento nem
   mudar a quem pertencem vínculos e avisos. Esta feature MUST NOT oferecer criar, nomear ou escolher
@@ -221,19 +251,26 @@ intercalar essas operações com pareamento e troca de senha em andamento.
 
 - **FR-005**: O backend MUST determinar a conexão pelo acesso autenticado e conferir a posse em cada
   pedido; o papel de administrador MUST NOT dar acesso a conexão alheia, nem à informação de que ela
-  existe ou tem vínculo.
+  existe ou tem vínculo. Única exceção, aceita nesta feature: o registro de avisos de uma conta cuja
+  senha o administrador redefine fica visível a quem entrar com a senha por ele definida (ver
+  Assumptions).
 - **FR-006**: O QR code MUST ser entregue somente à dona, por um acesso ainda válido no momento da
   entrega; a interface MUST descartar QR code, estado, avisos e alertas ao sair, perder o acesso ou
-  trocar de conta.
+  trocar de conta. Pedido feito por uma tela que mostra uma conta MUST NOT ler nem alterar nada de outra
+  conta, ainda que o navegador já tenha o acesso dessa outra (outra aba), e a tela MUST NOT exibir nela
+  resposta com dados de outra conta. Vale para todo pedido feito em área de conta, automático ou não, e
+  quem garante a recusa não pode depender de a tela já ter percebido a troca.
 - **FR-007**: Cada aviso aceito MUST ser atribuído a exatamente uma conexão. Continuam valendo origem
   autenticada e formato validado (001 FR-025); aviso sem conexão correspondente MUST ser recusado sem
   registro.
 - **FR-008**: Identificadores de conexão visíveis em logs, endereços ou na integração MUST NOT derivar
   de nome de acesso, número ou outro dado pessoal. QR code, números, nomes e conteúdo continuam fora de
   logs e do armazenamento da aplicação, que guarda dos avisos somente tipo, horário e quantidade.
-- **FR-009**: Antes de parear, a interface MUST informar que as mensagens do número passam a chegar a
-  este ambiente, que esta versão não as mostra nem guarda o conteúdo e que quem administra a máquina
-  tem acesso técnico aos dados locais da sessão.
+- **FR-009**: Antes de parear, a interface MUST informar que: as mensagens do número passam a chegar a
+  este ambiente; esta versão não as mostra nem guarda o conteúdo; quem administra a máquina tem acesso
+  técnico aos dados locais da sessão; redefinir a senha desconecta o WhatsApp; o registro de avisos fica
+  visível a quem entrar com a nova senha; desativar a conta mantém o recebimento e o registro; e o
+  dispositivo pode ser removido a qualquer momento pelo celular.
 
 **Atos sobre a conta**
 
@@ -243,20 +280,36 @@ intercalar essas operações com pareamento e troca de senha em andamento.
   ou bloqueio, para qualquer conta comum. Concluída a redefinição, a conta MUST NOT ter vínculo algum,
   nem passar a ter por pedido feito com acesso que ela encerrou, inclusive pedido simultâneo ou acesso
   aberto enquanto ela corria. A interface de gestão MUST avisar, igualmente para toda conta, que
-  redefinir desconecta o WhatsApp dela.
+  redefinir desconecta o WhatsApp dela, e só agir após a confirmação. Toda recusa determinável antes de
+  agir (acesso ou papel sem autorização, conta inexistente, alvo protegido, senha fora das regras,
+  armazenamento indisponível) MUST NOT encerrar vínculo nem mudar nada. O sucesso e as recusas da
+  redefinição, vistos pelo administrador, MUST ser iguais para conta com e sem vínculo.
 - **FR-011**: Desativar, reativar, trocar a própria senha, sair, expirar o acesso e recuperar o
-  administrador MUST NOT encerrar vínculo nem apagar registro de avisos.
-- **FR-012**: A troca da própria senha MUST valer somente se o acesso que a pediu ainda estiver válido
-  no momento da gravação; um acesso encerrado por qualquer motivo MUST NOT voltar a produzir efeito,
-  mesmo que a conta tenha sido reativada.
+  administrador MUST NOT encerrar vínculo nem apagar registro de avisos. Para encerrar em definitivo o
+  vínculo de uma conta desativada, o administrador redefine a senha dela (FR-010; ela continua
+  desativada) ou quem tem o número remove o dispositivo pelo celular.
+- **FR-012**: A troca da própria senha e a gravação da nova senha provisória na redefinição MUST valer
+  somente se o acesso que as pediu ainda estiver válido no momento da gravação (na redefinição, vínculo
+  já encerrado permanece encerrado). Um acesso encerrado por qualquer motivo MUST NOT voltar a produzir
+  efeito, mesmo que a conta tenha sido reativada.
+- **FR-018**: Para parear (inclusive renovar o QR code) e desconectar:
+  (a) se o acesso deixa de valer antes de a integração ser acionada pelo pedido, inclusive enquanto ele
+  espera outra operação, é recusado como não autorizado e a integração não é acionada;
+  (b) se deixa de valer depois, a resposta é não autorizado, sem QR code, e a plataforma não desfaz o
+  efeito: a desconexão permanece, e o pareamento iniciado segue como vínculo em andamento da mesma conta,
+  que um acesso válido pode retomar ou desconectar (na redefinição, FR-010 o encerra);
+  (c) em nenhum caso um pedido altera vínculo criado depois dele: operações da mesma conexão não atuam
+  na integração ao mesmo tempo, e a plataforma não age em nome de pedido antigo depois que outro vínculo
+  começou a ser criado.
 
 **Atualização, interface e documentação**
 
-- **FR-013**: A atualização de um ambiente da 003 MUST transformar a sessão existente e todo o registro
-  de avisos na conexão do administrador, conforme a US3, preservando contas, avisos, sessão,
+- **FR-013**: A atualização de um ambiente da 003 MUST concluir mesmo com a integração indisponível, sem
+  tomar a indisponibilidade como ausência de vínculo, e MUST transformar a sessão existente e todo o
+  registro de avisos na conexão do administrador, conforme a US3, preservando contas, avisos, sessão,
   credenciais e volumes, sem novo pareamento nem edição obrigatória da configuração. Enquanto não houver
-  administrador, sessão e avisos ficam reservados à conexão dele. Falha MUST NOT alterar os dados
-  anteriores. Ambiente novo MUST subir saudável sem conexão alguma.
+  administrador, vale a exceção de FR-001. Falha MUST NOT alterar os dados anteriores. Ambiente novo
+  MUST subir saudável sem conexão alguma.
 - **FR-014**: A saúde e o estado público da plataforma MUST NOT depender de haver conexões nem revelar
   quantas existem ou o estado delas.
 - **FR-015**: Telas e mensagens novas MUST cumprir as regras da 002 (inglês e espanhol, tokens de cor,
@@ -281,6 +334,7 @@ intercalar essas operações com pareamento e troca de senha em andamento.
 | 003 FR-009, FR-017 e US4.5 | redefinir senha também encerra o vínculo e passa a depender da integração (FR-010) |
 | 003 caso de borda "integração indisponível: gestão de contas funciona" | vale para tudo na gestão, exceto redefinir senha |
 | 003 FR-009 e US5.2 | troca de senha não conclui com acesso já encerrado (FR-012) |
+| 003 US2.8 | o isolamento no mesmo navegador vale também entre abas abertas (FR-006) |
 | 003 Assumptions, riscos da senha provisória | reavaliados nesta feature (FR-010 e Assumptions) |
 
 003 FR-013 (dado com dono, negação por padrão) permanece e se aplica a cada conexão.
@@ -312,8 +366,9 @@ intercalar essas operações com pareamento e troca de senha em andamento.
   contas comuns e o administrador, com 0 ocorrências de dado de outra conta.
 - **SC-003**: Na atualização a partir da 003 com dados sintéticos, 100% das contas e das contagens de
   avisos são preservadas, nenhum volume é apagado e nenhum pedido de novo pareamento ocorre.
-- **SC-004**: Cada cenário de simultaneidade (US4.4, US4.6, US4.7 e os dos casos de borda) tem teste que
-  força a intercalação, sem depender de sorte, e passa em 100% das execuções.
+- **SC-004**: Cada cenário de simultaneidade (US2.7, para parear, renovar o QR code, desconectar e
+  consultar; US4.4, US4.6, US4.7, US4.10, US4.11 e os dos casos de borda) tem teste que força a
+  intercalação, sem depender de sorte, e passa em 100% das execuções.
 - **SC-005**: Depois de uma redefinição de senha concluída, restam 0 vínculos da conta.
 - **SC-006**: Busca em logs, no armazenamento da aplicação e em respostas a outras contas encontra 0
   ocorrências dos QR codes, números e conteúdos sintéticos dos testes.

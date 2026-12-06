@@ -210,6 +210,8 @@ describe('sessão de WhatsApp pela API', () => {
 
   beforeEach(() => {
     capture = captureOutput();
+    // Cada caso começa com a sessão preservada como vínculo do administrador.
+    storage.connections.list[0]!.link = { name: 'operator', state: 'linked' };
   });
   afterEach(() => {
     const output = capture.text();

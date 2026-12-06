@@ -3,8 +3,8 @@ import { Body, Controller, HttpCode, Inject, Post } from '@nestjs/common';
 import type { NextFunction, Request, Response } from 'express';
 import { ApiException } from '../../shared/safe-exception.filter.js';
 import { sameSecret } from '../../shared/secrets.js';
-import { STORAGE, type Storage } from '../../storage/index.js';
 import { Public, stored } from '../accounts/index.js';
+import { ConnectionsService } from '../connections/index.js';
 
 export const WEBHOOK_PATH = '/webhooks/evolution';
 
@@ -52,7 +52,7 @@ function noticeOf(body: unknown): { event: string; instance: string } {
 @Public()
 @Controller(WEBHOOK_PATH)
 export class WebhookController {
-  constructor(@Inject(STORAGE) private readonly storage: Storage) {}
+  constructor(@Inject(ConnectionsService) private readonly connections: ConnectionsService) {}
 
   /**
    * Conta somente em vínculo vigente e só confirma depois de registrado (FR-024). Nada é guardado
@@ -62,18 +62,8 @@ export class WebhookController {
   @HttpCode(200)
   async receive(@Body() body: unknown): Promise<void> {
     const { event, instance } = noticeOf(body);
-    if (!(await stored(() => this.record(instance, event)))) {
+    if (!(await stored(() => this.connections.receiveNotice(instance, event)))) {
       throw new ApiException(404, 'NOT_FOUND');
     }
-  }
-
-  private async record(instance: string, event: string): Promise<boolean> {
-    // Nenhuma criação fica pendente enquanto a sessão é somente a preservada.
-    const record = () => this.storage.recordNotice(instance, event, false);
-    if (await record()) return true;
-    if (instance !== 'operator') return false;
-    // Ambiente com a sessão preservada e sem conexão alguma: ela é adotada, sem dono.
-    await this.storage.connections.adoptPreserved();
-    return record();
   }
 }

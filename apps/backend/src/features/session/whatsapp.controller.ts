@@ -1,74 +1,26 @@
 import { Controller, Delete, Get, HttpCode, Inject, Post } from '@nestjs/common';
-import {
-  EvolutionClient,
-  type InstanceState,
-  IntegrationError,
-} from '../../integrations/evolution/index.js';
-import { ApiException } from '../../shared/safe-exception.filter.js';
+import { type Access, CurrentAccess, stored } from '../accounts/index.js';
+import { ConnectionsService } from '../connections/index.js';
 
-const STATES = {
-  open: 'connected',
-  connecting: 'connecting',
-  closed: 'disconnected',
-  missing: 'disconnected',
-} as const satisfies Record<InstanceState, string>;
-
-async function reachable<T>(operation: () => Promise<T>): Promise<T> {
-  try {
-    return await operation();
-  } catch (error) {
-    if (error instanceof IntegrationError) throw new ApiException(503, 'INTEGRATION_UNAVAILABLE');
-    throw error;
-  }
-}
-
-/** Sessão do único número. O estado não é guardado: cada consulta é feita na hora. */
+/** Sessão de WhatsApp da conta do acesso; nenhuma rota recebe conta ou conexão. */
 @Controller('api/whatsapp/session')
 export class WhatsappController {
-  private queue: Promise<unknown> = Promise.resolve();
-
-  constructor(@Inject(EvolutionClient) private readonly evolution: EvolutionClient) {}
+  constructor(@Inject(ConnectionsService) private readonly connections: ConnectionsService) {}
 
   @Get()
-  async state() {
-    try {
-      return { state: STATES[await this.evolution.instanceState('operator')] };
-    } catch (error) {
-      if (error instanceof IntegrationError) return { state: 'integration_unavailable' };
-      throw error;
-    }
+  async state(@CurrentAccess() { account }: Access) {
+    return { state: await stored(() => this.connections.state(account.id)) };
   }
 
   @Post('pairing')
   @HttpCode(200)
-  pair() {
-    return this.serialized(async () => {
-      const current = await this.evolution.instanceState('operator');
-      // Uma sessão conectada nunca é substituída sem que o administrador a desconecte antes.
-      if (current === 'open') throw new ApiException(409, 'SESSION_ALREADY_CONNECTED');
-      // Sem QR a resposta leva `null`. A instância nunca é apagada daqui: a falha pode ser
-      // passageira, e quem recomeça é o administrador, desconectando.
-      const qrCode =
-        current === 'missing'
-          ? await this.evolution.createInstance('operator')
-          : await this.evolution.connectInstance('operator');
-      return { state: 'connecting', qrCode };
-    });
+  pair(@CurrentAccess() access: Access) {
+    return stored(() => this.connections.pair(access));
   }
 
   @Delete()
   @HttpCode(204)
-  disconnect(): Promise<void> {
-    return this.serialized(async () => {
-      await this.evolution.logoutInstance('operator');
-      await this.evolution.deleteInstance('operator');
-    });
-  }
-
-  /** Uma operação que altera a sessão por vez. */
-  private serialized<T>(operation: () => Promise<T>): Promise<T> {
-    const result = this.queue.then(() => reachable(operation));
-    this.queue = result.catch(() => {});
-    return result;
+  disconnect(@CurrentAccess() access: Access): Promise<void> {
+    return stored(() => this.connections.disconnect(access));
   }
 }

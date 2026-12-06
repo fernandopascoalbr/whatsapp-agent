@@ -20,3 +20,5 @@ Riscos para o Auditor: efeito da selagem sobre quem esquece a senha (aceito); de
 intervalo observável" na coleta (plano); limite de 2 MB e de quota (ajustáveis sem mudar o modelo).
 
 Ciclo 2 (2026-12-06): tratados B1 a B3 e menores 1 a 9 do Auditor (FR-009, FR-012 a FR-014, FR-017, FR-021, FR-022, SC-005, SC-007, SC-010, Assumptions).
+
+Ciclo 3 (2026-12-06): N1 (SC-010 no test:storage do verify:real), N2 (FR-009 só desfaz a selagem; US2.9 estado final), menores 1 a 5; FR-023 novo. Referências cruzadas conferidas (a numeração US2.9/US2.10 não é citada fora do spec).

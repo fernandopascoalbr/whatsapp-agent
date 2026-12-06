@@ -103,9 +103,12 @@ export class ConnectionsService {
       const link = this.current(await this.storage.connections.findLink(accountId));
       if (link) await this.end(accountId, link.name, requester);
       else if ((await this.evolution.checkAvailability()) !== 'available') throw unavailable();
+      const now = new Date();
+      // Só a redefinição pela gestão sela o conteúdo guardado; a recuperação e a troca não passam `sealAt`.
       const done = await this.storage.accounts.replacePassword(accountId, hash, true, attemptKey, {
         token: requester.token,
-        now: new Date(),
+        now,
+        sealAt: now,
       });
       if (!done) throw unauthorized();
     });

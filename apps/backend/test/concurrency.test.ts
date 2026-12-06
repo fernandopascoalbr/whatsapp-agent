@@ -522,6 +522,37 @@ describe('intercalações sobre a conexão', () => {
       expect(linkOf(a)).toBeUndefined();
     });
 
+    it('US2.5, US2.9: com a gravação da senha retida, o aviso do vínculo encerrado não guarda mensagem; ao fim o conteúdo anterior está selado', async () => {
+      const a = await member();
+      const name = await linked(a);
+      const scope = storage.connections.scope(a.id)!;
+      Object.assign(scope.settings, { acceptedVersion: 1, collectFrom: new Date(0) });
+      const future = Math.floor(Date.now() / 1000) + 5;
+      const send = (id: string) =>
+        request(app.getHttpServer())
+          .post('/webhooks/evolution')
+          .set('x-webhook-secret', TEST_SECRETS.WEBHOOK_SECRET)
+          .send({
+            event: 'messages.upsert',
+            instance: name,
+            date_time: 'x',
+            data: { ...MESSAGE_DATA, key: { ...MESSAGE_DATA.key, id }, messageTimestamp: future },
+          });
+      expect((await send('antes')).status).toBe(200);
+      expect(storage.inbox.saved).toHaveLength(1);
+      const admin = await administrator();
+      const writing = holdPassword();
+      const resetting = reset(a, admin);
+      await writing.reached();
+      expect((await send('durante')).status).toBe(404);
+      expect(storage.inbox.saved).toHaveLength(1);
+      expect(scope.settings.seal).toBe(0);
+      writing.release();
+      expect((await resetting).status).toBe(204);
+      expect(scope.settings.seal).toBe(1);
+      expect((await storage.inbox.conversations(a.id, { limit: 50 }, new Date())).items).toEqual([]);
+    });
+
     it('O9, US4.10: acesso do administrador encerrado durante a espera: 401, sem acionar', async () => {
       const a = await member();
       const name = await linked(a);

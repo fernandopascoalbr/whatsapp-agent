@@ -27,6 +27,7 @@ export class FakeStorage implements Storage {
     () => this.check(),
     (id) => this.connections.administratorCreated(id),
     (id, now) => this.connections.reactivated(id, now),
+    (id, at) => this.connections.sealed(id, at),
   );
   /** Conteúdo da caixa de entrada em memória. */
   readonly inbox = new FakeInbox();

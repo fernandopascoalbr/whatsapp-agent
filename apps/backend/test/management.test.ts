@@ -3,11 +3,13 @@ import type { NestExpressApplication } from '@nestjs/platform-express';
 import request from 'supertest';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createApp } from '../src/app.js';
+import { CURRENT_ACCEPT_VERSION } from '../src/storage/index.js';
 import { StorageUnavailableError } from '../src/storage/storage.js';
 import { ADMIN, COMMON, HEADER, login, PASSWORD, seedAccount, signedIn, signIn } from './accounts.js';
 import { captureOutput, type Capture } from './capture-output.js';
 import { FakeEvolution } from './fake-evolution.js';
 import { FakeStorage } from './fake-storage.js';
+import { MESSAGE_DATA } from './notice-data.js';
 import { TEST_SECRETS, testEnv } from './test-env.js';
 
 const TARGET = 'Sentinela.Alvo';
@@ -482,6 +484,158 @@ describe('gestão de contas', () => {
       await storage.accounts.replacePassword(admin.id, admin.passwordHash, false, Buffer.from('k'));
       expect(storage.connections.list).toEqual(before);
       expect(evolution.calls).toEqual([]);
+    });
+  });
+  describe('selagem do conteúdo na redefinição (US2.3 a US2.10, FR-009, FR-010)', () => {
+    const DEFINITIVE = 'SENTINELA-nova-definitiva';
+    const get = (path: string, cookie: string) =>
+      request(app.getHttpServer()).get(path).set(...HEADER).set('cookie', cookie);
+    const future = () => Math.floor(Date.now() / 1000) + 5;
+    const notify = (id: string, instance: string) =>
+      request(app.getHttpServer())
+        .post('/webhooks/evolution')
+        .set('x-webhook-secret', TEST_SECRETS.WEBHOOK_SECRET)
+        .send({
+          event: 'messages.upsert',
+          instance,
+          date_time: 'x',
+          data: { ...MESSAGE_DATA, key: { ...MESSAGE_DATA.key, id }, messageTimestamp: future() },
+        });
+    const linkName = (name = TARGET) => storage.connections.list.find((item) => item.accountId === named(name).id)!.link!.name;
+    const linkOf = () => storage.connections.list.find((item) => item.accountId === named(TARGET).id)?.link;
+    const conversations = async (cookie: string) => (await get('/api/inbox/conversations', cookie)).body.items;
+
+    /** Conta alvo vinculada com aceite e uma mensagem guardada; devolve o acesso dela. */
+    async function collected() {
+      await target();
+      const cookie = await signIn(app, TARGET, PROVISIONAL);
+      const paired = await request(app.getHttpServer())
+        .post('/api/whatsapp/session/pairing')
+        .set(...HEADER)
+        .set('cookie', cookie)
+        .send({ inboxVersion: CURRENT_ACCEPT_VERSION });
+      expect(paired.status).toBe(200);
+      await notify('antes', linkName());
+      expect(storage.inbox.saved).toHaveLength(1);
+      expect(await conversations(cookie)).toHaveLength(1);
+      return cookie;
+    }
+
+    /** A nova senha, já definitiva, entra e lê. */
+    async function enter(password: string) {
+      const cookie = await signIn(app, TARGET, password);
+      const changed = await request(app.getHttpServer())
+        .put('/api/session/password')
+        .set(...HEADER)
+        .set('cookie', cookie)
+        .send({ currentPassword: password, newPassword: DEFINITIVE });
+      expect(changed.status).toBe(204);
+      return signIn(app, TARGET, DEFINITIVE);
+    }
+
+    it('US2.3, US2.6: a redefinição sela; a caixa começa vazia com a data; os avisos seguem visíveis', async () => {
+      await collected();
+      expect((await reset()).status).toBe(204);
+      const cookie = await enter(RESET);
+      expect(await conversations(cookie)).toEqual([]);
+      const overview = (await get('/api/inbox', cookie)).body;
+      expect(Date.parse(overview.sealedAt)).not.toBeNaN();
+      expect(overview).toMatchObject({ collecting: false, linkState: null });
+      const notices = (await get('/api/whatsapp/notices', cookie)).body;
+      expect(notices.total).toBe(1);
+      expect(notices.types).toBeDefined();
+    });
+
+    it('US2.4: resposta, status e corpo iguais com conteúdo, sem conteúdo e sem vínculo', async () => {
+      await collected();
+      const empty = await seedAccount(storage, { name: 'Sentinela.Vazia', password: PROVISIONAL, role: 'common' });
+      storage.connections.list.push({
+        accountId: empty.id,
+        link: { name: `wa-${'cd'.repeat(16)}`, state: 'linked' },
+        notices: { total: 0, lastReceivedAt: null, types: {} },
+      });
+      evolution.instances.set(`wa-${'cd'.repeat(16)}`, 'open');
+      await seedAccount(storage, { name: 'Sentinela.Livre', password: PROVISIONAL, role: 'common' });
+      const answers = [];
+      for (const name of [TARGET, 'Sentinela.Vazia', 'Sentinela.Livre']) {
+        const response = await reset(RESET, name);
+        answers.push([response.status, response.text, response.headers['content-type']]);
+      }
+      expect(new Set(answers.map((answer) => JSON.stringify(answer))).size).toBe(1);
+      expect(answers[0]?.[0]).toBe(204);
+    });
+
+    for (const [label, fail, code] of [
+      [
+        'acesso do administrador vencido',
+        () =>
+          vi.spyOn(storage.accounts, 'replacePassword').mockImplementationOnce(async () => {
+            storage.accounts.accesses.clear();
+            return false;
+          }),
+        401,
+      ],
+      [
+        'armazenamento caindo depois do encerramento',
+        () => vi.spyOn(storage.accounts, 'replacePassword').mockRejectedValueOnce(new StorageUnavailableError()),
+        503,
+      ],
+    ] as const) {
+      it(`US2.9: ${label}: vínculo encerrado e não desfeito, senha antiga lê o conteúdo, nada coleta`, async () => {
+        const first = await collected();
+        const { passwordHash } = named(TARGET);
+        const sealed = storage.connections.list.find((item) => item.accountId === named(TARGET).id)!.settings!.seal;
+        fail();
+        expect((await reset()).status).toBe(code);
+        expect(named(TARGET).passwordHash).toBe(passwordHash);
+        expect(linkOf()).toBeUndefined();
+        expect(evolution.instances.size).toBe(0);
+        expect(storage.connections.list.find((item) => item.accountId === named(TARGET).id)!.settings!.seal).toBe(sealed);
+        expect(storage.accounts.accounts.find((account) => account.name === TARGET)?.mustChangePassword).toBe(false);
+        void first;
+        // A sessão do administrador pode ter se encerrado: a verificação segue pela conta alvo.
+        const again = await signIn(app, TARGET, PROVISIONAL);
+        expect(await conversations(again)).toHaveLength(1);
+        const overview = (await get('/api/inbox', again)).body;
+        expect(overview).toMatchObject({ collecting: false, linkState: null, sealedAt: null });
+        const saved = storage.inbox.saved.length;
+        const pairing = await request(app.getHttpServer())
+          .post('/api/whatsapp/session/pairing')
+          .set(...HEADER)
+          .set('cookie', again)
+          .send({ inboxVersion: CURRENT_ACCEPT_VERSION });
+        expect(pairing.status).toBe(200);
+        await notify('depois', linkName());
+        expect(storage.inbox.saved).toHaveLength(saved + 1);
+        expect((await get('/api/inbox', again)).body.collecting).toBe(true);
+        expect(await conversations(again)).toHaveLength(1);
+      });
+    }
+
+    it('recusa antes da gravação (integração fora, sem vínculo) não sela', async () => {
+      await target();
+      evolution.routeStatus.set('GET /instance/fetchInstances', 500);
+      await seedAccount(storage, { name: 'Sentinela.Livre', password: PROVISIONAL, role: 'common' });
+      const before = structuredClone(storage.connections.list);
+      const response = await reset(RESET, 'Sentinela.Livre');
+      expect(response.status).toBeGreaterThanOrEqual(400);
+      expect(storage.connections.list).toEqual(before);
+    });
+
+    it('US2.10: troca da própria senha e recuperação do administrador não selam', async () => {
+      const cookie = await collected();
+      const settings = () => storage.connections.list.find((item) => item.accountId === named(TARGET).id)!.settings!;
+      const changed = await request(app.getHttpServer())
+        .put('/api/session/password')
+        .set(...HEADER)
+        .set('cookie', cookie)
+        .send({ currentPassword: PROVISIONAL, newPassword: DEFINITIVE });
+      expect(changed.status).toBe(204);
+      expect(settings()).toMatchObject({ seal: 0, sealedAt: null });
+      const admin = named(ADMIN);
+      await storage.accounts.replacePassword(admin.id, admin.passwordHash, false, Buffer.from('k'));
+      expect(settings()).toMatchObject({ seal: 0, sealedAt: null });
+      expect(await conversations(await signIn(app, TARGET, DEFINITIVE))).toHaveLength(1);
     });
   });
 });

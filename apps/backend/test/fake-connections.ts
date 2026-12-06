@@ -109,6 +109,15 @@ export class FakeConnections implements ConnectionStore, Pick<InboxStore, 'setti
     if (connection) settingsOf(connection).collectFrom = now;
   }
 
+  /** A selagem da redefinição de senha: o conteúdo anterior deixa de ser lido; não registra operação. */
+  sealed(accountId: string, at: Date): void {
+    const connection = this.of(accountId);
+    if (!connection) return;
+    const settings = settingsOf(connection);
+    settings.seal += 1;
+    settings.sealedAt = at;
+  }
+
   /** `counted: false`: nenhum vínculo vigente com esse nome ou aviso repetido. */
   record(
     linkName: string,

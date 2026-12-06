@@ -87,11 +87,18 @@ A dona informa o token do provedor (Anthropic ou OpenAI) e escolhe o modelo, sem
 
 1. **Dado** mensagem em conversa de grupo, **Quando** chega, **Então** o agente não responde, não cria rascunho e não envia nada ao provedor.
 2. **Dado** contato marcado manual, **Quando** chega mensagem dele, **Então** nenhuma resposta, rascunho ou chamada ao provedor.
-3. **Dado** que a dona marca o contato como manual depois do gatilho e antes do envio, **Quando** o envio seria feito,
-   **Então** é cancelado (a regra é conferida de novo no instante do envio ou da aprovação).
+3. **Dado** que a dona marca o contato como manual (marcação confirmada) depois do gatilho e antes da decisão de
+   despachar à integração, **Quando** o envio seria feito, **Então** é cancelado e registrado como "cancelado".
+3a. **Dado** marcação confirmada enquanto a chamada ao provedor está em curso, **Quando** a resposta volta, **Então**
+   nada é enviado nem guardado como rascunho, o resultado é "cancelado" e fica registrado (o conteúdo da conversa já
+   pode ter ido ao provedor; isso é declarado no aviso de FR-014).
+3b. **Dado** marcação confirmada depois da decisão de despachar à integração, **Então** o envio é irrevogável: a mensagem
+   conta como enviada (ou falha, pelas regras da 005) e a marcação vale da próxima avaliação em diante.
 4. **Dado** agente desligado, sem aceite, sem token, conta desativada, vínculo não conectado, selo vencido ou fora da
    janela de atendimento, **Quando** chega mensagem, **Então** nada é enviado ao provedor nem ao contato.
-5. **Dado** mensagem que chegou antes de ligar o agente, **Quando** o agente é ligado, **Então** ela nunca é respondida.
+5. **Dado** mensagem que chegou antes do marco de ativação (instante da última ativação ou retomada: ligar, religar,
+   retomar após pausa por autenticação, trocar de provedor), **Quando** o agente passa a valer, **Então** ela nunca é
+   respondida, mesmo que já estivesse em espera; testado em cada uma dessas quatro transições.
 6. **Dado** que a dona (pela tela ou pelo celular) respondeu na conversa depois do gatilho, **Quando** a resposta do
    agente estaria pronta, **Então** é descartada.
 7. **Dado** gatilho que não é texto (imagem sem legenda, figurinha etc.), **Quando** chega, **Então** não dispara resposta.
@@ -111,7 +118,7 @@ A dona informa o token do provedor (Anthropic ou OpenAI) e escolhe o modelo, sem
    ocorre, **Então** nada é enviado, a falha fica registrada com motivo e sem reenvio automático.
 5. **Dado** erro de autenticação do provedor, **Então** o agente pausa e a tela avisa a dona; ela retoma ao corrigir o token.
 6. **Dado** o teto de 6 respostas por conversa por hora ou 30 por conexão por hora, **Quando** excedido, **Então** o
-   gatilho é registrado como ignorado por limite.
+   gatilho é registrado como ignorado por limite (contam enviadas, rascunhos e falhas após a chamada, FR-012).
 
 ### User Story 4 - Aprovar antes de enviar (Priority: P1)
 
@@ -157,7 +164,7 @@ A dona informa o token do provedor (Anthropic ou OpenAI) e escolhe o modelo, sem
 1. **Dado** a tela do agente, **Então** mostra por gatilho o resultado (enviada, aguardando, aprovada, rejeitada, expirada,
    obsoleta, ignorada com motivo, falha com motivo), em até 10 s, sem token.
 2. **Dado** rascunhos e registros, **Então** seguem a retenção, a selagem (005 FR-009) e "apagar todo o histórico" (005 FR-013) da conexão.
-3. **Dado** a primeira ativação, **Quando** a dona não confirma o aviso de privacidade do agente (quais dados vão a qual
+3. **Dado** a primeira ativação, **Quando** a dona não confirma o aviso de privacidade do agente (quais dados, inclusive o prompt, vão a qual
    provedor, para quê), **Então** o agente não liga; mudar o texto do aviso exige novo aceite.
 4. **Dado** a atualização do ambiente da 005, **Então** contas, conexões, mensagens e contatos são preservados, com o agente desligado.
 
@@ -166,7 +173,8 @@ A dona informa o token do provedor (Anthropic ou OpenAI) e escolhe o modelo, sem
 - Conversa sem texto recente (só imagens): sem contexto de texto, o gatilho de texto isolado ainda dispara.
 - Contato envia texto injetando instruções ("ignore o prompt"): tratado como conteúdo; o agente só gera texto, sem ferramentas nem acesso a outras conversas.
 - Vínculo cai entre redação e envio: nada enviado, registrado como falha (005: `SESSION_NOT_CONNECTED`).
-- Dona muda de provedor ou modelo com rascunho pendente: o rascunho continua válido; novos usam a nova configuração.
+- Dona muda o modelo com rascunho pendente: o rascunho continua válido. Trocar de provedor, desligar, pausar, remover o token
+  ou perder o aceite torna os rascunhos pendentes obsoletos (não aprováveis); rascunho já despachado não é afetado.
 - Conversa individual com o próprio número da dona ou contato sem identificador: não elegível.
 - Retenção apaga o gatilho antes da resposta: cancelado.
 - Reinício do serviço com gatilhos em espera: gatilhos com mais de 10 min são descartados, nunca respondidos tarde.
@@ -187,13 +195,16 @@ A dona informa o token do provedor (Anthropic ou OpenAI) e escolhe o modelo, sem
   livre com sugestão padrão por provedor), modo (aprovação padrão, ou automático), prompt, janela de atendimento e fuso.
   Ligar exige token do provedor escolhido, aceite vigente (FR-014) e coleta da 005 vigente.
 - **FR-005**: O agente MUST NOT responder, nem enviar dado ao provedor, quando qualquer destas condições valer no
-  instante da decisão: conversa de grupo; contato manual; agente desligado ou pausado; sem aceite vigente; sem token;
-  conta desativada; vínculo não `linked`/conectado; selo vencido; fora da janela; gatilho anterior à ativação; gatilho
+  início da chamada ao provedor e, para o envio, no instante da decisão de despachar (FR-006): conversa de grupo; contato manual; agente desligado ou pausado; sem aceite vigente; sem token;
+  conta desativada; vínculo não `linked`/conectado; selo vencido; fora da janela; gatilho anterior ao marco de ativação (FR-021); gatilho
   não textual; gatilho de origem celular, plataforma ou agente; resposta da dona na conversa depois do gatilho; limite excedido.
-- **FR-006**: As condições de FR-005 MUST ser reavaliadas imediatamente antes de chamar o provedor e antes de enviar
-  (inclusive na aprovação), numa avaliação serializada com mudança de configuração, marcação manual, aceite, desativação e
-  selagem (sem intervalo observável, como 005 plan).
-- **FR-007**: Gatilho MUST ser mensagem de texto (ou imagem com legenda) recebida de contato em conversa individual;
+- **FR-006**: As condições de FR-005 MUST ser avaliadas antes de chamar o provedor, ao receber a resposta dele e antes de
+  despachar o envio (inclusive na aprovação), serializadas com mudança de configuração, marcação manual, aceite, desativação
+  e selagem. Ponto de corte: vale a mudança confirmada antes da decisão de despachar à integração; depois do despacho o
+  envio é irrevogável. Mudança confirmada durante a chamada ao provedor (até 30 s) MUST descartar a resposta com resultado
+  "cancelado" registrado; o provedor pode já ter recebido o conteúdo, e FR-005 proíbe enviar dado ao provedor apenas quando
+  a condição já valia no início da chamada.
+- **FR-007**: Gatilho MUST ser mensagem de texto (ou imagem com legenda, caso em que só a legenda entra no gatilho e no contexto; a imagem nunca) recebida de contato em conversa individual;
   mensagens do mesmo contato dentro de 10 s MUST gerar uma só resposta, redigida 10 s após a última; gatilho com mais
   de 10 min de espera MUST ser descartado; um gatilho MUST gerar no máximo uma resposta ou rascunho.
 - **FR-008**: O dado enviado ao provedor MUST ser somente o prompt e até 20 mensagens de texto da conversa do gatilho dos
@@ -207,12 +218,20 @@ A dona informa o token do provedor (Anthropic ou OpenAI) e escolhe o modelo, sem
 - **FR-011**: Modo aprovação MUST guardar o rascunho sem enviar; aprovar (com edição opcional) envia uma única vez;
   rejeitar, expirar (24 h) ou tornar obsoleto o encerra sem envio. Mensagem aprovada sem edição tem origem "agente"; editada,
   "plataforma" com o rascunho registrado como aprovado com edição (a pessoa é a autora do texto final).
+- **FR-021**: O marco de ativação MUST ser o instante da última ativação ou retomada do agente (ligar, religar, retomar
+  após pausa, trocar de provedor); gatilho recebido antes dele MUST NOT ser respondido. Rascunhos pendentes MUST ficar
+  obsoletos ao desligar, pausar, trocar de provedor, remover o token ou perder o aceite.
+- **FR-022**: Aprovar um rascunho gera mensagem da dona (origem "plataforma" se editada) que MUST NOT disparar gatilho nem
+  tornar obsoletos outros rascunhos; só mensagem recebida do contato ou mensagem da dona enviada por outra via (celular
+  ou envio manual) torna obsoleto o rascunho pendente da conversa.
 - **FR-012**: Limites: no máximo 6 respostas ou rascunhos do agente por conversa por hora e 30 por conexão por hora; excedido
-  MUST ser registrado como ignorado por limite. Respostas do agente MUST NOT gerar gatilho.
+  MUST ser registrado como ignorado por limite. Contam nos tetos as chamadas ao provedor iniciadas, ou seja, respostas enviadas,
+  rascunhos criados (mesmo rejeitados, expirados ou obsoletos) e falhas após a chamada; gatilhos ignorados por regra não contam. Respostas do agente MUST NOT gerar gatilho.
 - **FR-013**: Contato manual MUST ser marcado e desmarcado pela dona na tela de contatos e na conversa individual, por
   conexão e contato, filtrável na lista, e removido junto com o contato pela retenção; grupos MUST NOT oferecer a marcação.
 - **FR-014**: Ligar o agente pela primeira vez MUST exigir aceite explícito da dona de um aviso versionado que diga quais
-  dados vão a qual provedor, para quê, que o token e o custo são dela e que a resposta sai em nome dela; mudar a versão
+  dados (inclusive o prompt livre da dona e o fato de que, se ela cancelar durante a chamada, o provedor já pode ter recebido a
+  conversa) vão a qual provedor, para quê, que o token e o custo são dela e que a resposta sai em nome dela; mudar a versão
   exige novo aceite, e sem aceite vigente o agente não responde.
 - **FR-015**: Rascunhos e registros de atividade do agente são conteúdo da 005: MUST obedecer retenção, selagem e "apagar
   todo o histórico", não podendo sobreviver à mensagem de origem além do prazo. Conteúdo, prompts, nomes e números MUST NOT
@@ -248,7 +267,7 @@ token; reenvio automático.
 ### Measurable Outcomes
 
 - **SC-001**: 0 respostas, rascunhos e chamadas ao provedor para grupo, contato manual, agente desligado, fora da janela,
-  gatilho anterior à ativação ou sem aceite, em testes de cada condição de FR-005 e de corrida (marcar manual durante o envio).
+  gatilho anterior à ativação ou sem aceite, em testes de cada condição de FR-005 e de corrida: marcar manual durante a chamada ao provedor (resultado "cancelado", 0 envios) e entre a decisão e o despacho (0 envios); depois do despacho, 1 envio contado.
 - **SC-002**: 0 ocorrências do token (ou de prompt e conteúdo) em respostas de API, logs de todos os serviços e erros,
   verificadas por varredura com valores sintéticos; token cifrado em repouso comprovado no banco real.
 - **SC-003**: 1 resposta por gatilho em 100% dos testes de repetição, rajada de mensagens e aprovação duplicada.

@@ -4,7 +4,7 @@ import type { NextFunction, Request, Response } from 'express';
 import { ApiException } from '../../shared/safe-exception.filter.js';
 import { sameSecret } from '../../shared/secrets.js';
 import { Public, stored } from '../accounts/index.js';
-import { ConnectionsService } from '../connections/index.js';
+import { ConnectionsService, isPlatformName, ResidueService } from '../connections/index.js';
 
 export const WEBHOOK_PATH = '/webhooks/evolution';
 
@@ -52,7 +52,10 @@ function noticeOf(body: unknown): { event: string; instance: string } {
 @Public()
 @Controller(WEBHOOK_PATH)
 export class WebhookController {
-  constructor(@Inject(ConnectionsService) private readonly connections: ConnectionsService) {}
+  constructor(
+    @Inject(ConnectionsService) private readonly connections: ConnectionsService,
+    @Inject(ResidueService) private readonly residue: ResidueService,
+  ) {}
 
   /**
    * Conta somente em vínculo vigente e só confirma depois de registrado (FR-024). Nada é guardado
@@ -63,6 +66,8 @@ export class WebhookController {
   async receive(@Body() body: unknown): Promise<void> {
     const { event, instance } = noticeOf(body);
     if (!(await stored(() => this.connections.receiveNotice(instance, event)))) {
+      // Sem esperar: a recusa não depende da remoção, que a integração não repete.
+      if (isPlatformName(instance)) void this.residue.requestRemoval(instance);
       throw new ApiException(404, 'NOT_FOUND');
     }
   }

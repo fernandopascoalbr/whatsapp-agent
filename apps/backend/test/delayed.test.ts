@@ -53,8 +53,8 @@ describe('efeito atrasado na integração', () => {
   }
 
   function call(method: 'get' | 'post' | 'put' | 'delete', path: string, cookie: string, body?: object) {
-    return request(app.getHttpServer())
-      [method](path)
+    const server = request(app.getHttpServer());
+    return server[method](path)
       .set(...HEADER)
       .set('cookie', cookie)
       .send(body)

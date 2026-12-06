@@ -3,6 +3,7 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { type Config, CONFIG } from '../../shared/config.js';
 import { ApiException } from '../../shared/safe-exception.filter.js';
+import { ConnectionsService, type Requester } from '../connections/index.js';
 import { STORAGE, type Storage } from '../../storage/index.js';
 import { hashPassword } from './passwords.js';
 import { isValidName, passwordProblem } from './rules.js';
@@ -22,6 +23,7 @@ export class ManagementService {
   constructor(
     @Inject(STORAGE) private readonly storage: Storage,
     @Inject(CONFIG) private readonly config: Config,
+    @Inject(ConnectionsService) private readonly connections: ConnectionsService,
   ) {}
 
   /** Somente estes campos saem em resposta. */
@@ -61,17 +63,20 @@ export class ManagementService {
     });
   }
 
-  /** Encerra os acessos e remove o bloqueio; o estado da conta não muda. */
-  resetPassword(name: unknown, password: unknown): Promise<void> {
+  /**
+   * Encerra o vínculo de WhatsApp, os acessos e o bloqueio; o estado da conta não muda. A conexão
+   * fica trancada até a senha ser gravada.
+   */
+  resetPassword(requester: Requester, name: unknown, password: unknown): Promise<void> {
     if (typeof name !== 'string') throw invalid();
     return stored(async () => {
       const account = await this.managed(name);
       const provisional = newPassword(password, account.name);
-      await this.storage.accounts.replacePassword(
+      await this.connections.replacePassword(
         account.id,
         await hashPassword(provisional),
-        true,
         attemptKey(account.name, this.config.appDbPassword),
+        requester,
       );
     });
   }

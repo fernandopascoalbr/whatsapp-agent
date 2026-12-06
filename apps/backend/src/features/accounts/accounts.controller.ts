@@ -1,4 +1,6 @@
 import { Body, Controller, Get, HttpCode, Inject, Post, Put } from '@nestjs/common';
+import { CurrentAccess } from './access.guard.js';
+import type { Access } from './access.service.js';
 import { ManagementService } from './management.service.js';
 
 const fields = (body: unknown) => (body ?? {}) as Record<string, unknown>;
@@ -29,8 +31,8 @@ export class AccountsController {
 
   @Put('password')
   @HttpCode(204)
-  async resetPassword(@Body() body: unknown) {
+  async resetPassword(@CurrentAccess() access: Access, @Body() body: unknown) {
     const { name, password } = fields(body);
-    await this.accounts.resetPassword(name, password);
+    await this.accounts.resetPassword(access, name, password);
   }
 }

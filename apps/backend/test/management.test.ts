@@ -1,18 +1,22 @@
 // Gestão de contas pelo administrador (US4, US2.5; contracts/http-api.md, /api/accounts).
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import request from 'supertest';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createApp } from '../src/app.js';
 import { StorageUnavailableError } from '../src/storage/storage.js';
 import { ADMIN, COMMON, HEADER, login, PASSWORD, seedAccount, signedIn, signIn } from './accounts.js';
 import { captureOutput, type Capture } from './capture-output.js';
+import { FakeEvolution } from './fake-evolution.js';
 import { FakeStorage } from './fake-storage.js';
-import { testEnv } from './test-env.js';
+import { TEST_SECRETS, testEnv } from './test-env.js';
 
 const TARGET = 'Sentinela.Alvo';
 const PROVISIONAL = 'SENTINELA-senha-provisoria';
 const RESET = 'SENTINELA-senha-redefinida';
 const WRONG = 'SENTINELA-senha-errada';
+const LINK = `wa-${'ab'.repeat(16)}`;
+
+const evolution = new FakeEvolution(TEST_SECRETS.EVOLUTION_API_KEY);
 
 /** Operações protegidas, para provar que um acesso encerrado não vale em nenhuma (SC-006). */
 const OPERATIONS = [
@@ -35,10 +39,13 @@ describe('gestão de contas', () => {
   let capture: Capture;
   let administrator: string;
 
+  beforeAll(() => evolution.start());
+  afterAll(() => evolution.stop());
+
   beforeEach(async () => {
+    evolution.reset();
     storage = new FakeStorage();
-    // Nada responde na porta 1: a gestão não depende da integração de WhatsApp.
-    app = await createApp(testEnv({ EVOLUTION_BASE_URL: 'http://127.0.0.1:1' }), storage);
+    app = await createApp(testEnv({ EVOLUTION_BASE_URL: evolution.url }), storage);
     await app.init();
     capture = captureOutput();
     administrator = await signedIn(app, storage);
@@ -282,5 +289,199 @@ describe('gestão de contas', () => {
         await expectError(attempt(), 503, 'STORAGE_UNAVAILABLE');
       });
     }
+  });
+  describe('vínculo de WhatsApp (US4, FR-010, FR-011)', () => {
+    const tools = (name = TARGET) => named(name);
+    const linkOfTarget = () =>
+      storage.connections.list.find((item) => item.accountId === tools().id)?.link;
+
+    /** Conta alvo com vínculo vigente e a instância dele na integração. */
+    async function linkedTarget(options: { active?: boolean; instance?: string | null } = {}) {
+      const { id } = await target({ active: options.active });
+      storage.connections.list.push({
+        accountId: id,
+        link: { name: LINK, state: 'linked' },
+        notices: { total: 2, lastReceivedAt: null, types: {} },
+      });
+      if (options.instance !== null) evolution.instances.set(LINK, options.instance ?? 'open');
+      return id;
+    }
+
+    const unchanged = (hash: string) => {
+      expect(named(TARGET).passwordHash).toBe(hash);
+      expect(named(TARGET).mustChangePassword).toBe(false);
+    };
+
+    it('US4.1: encerra o vínculo, preserva os avisos e depois da troca a conta vê não conectado', async () => {
+      const id = await linkedTarget();
+      expect((await reset()).status).toBe(204);
+      expect(evolution.triggers()).toEqual([
+        `DELETE /instance/logout/${LINK}`,
+        `DELETE /instance/delete/${LINK}`,
+      ]);
+      expect(evolution.instances.size).toBe(0);
+      expect(linkOfTarget()).toBeUndefined();
+      expect(storage.connections.read(id).total).toBe(2);
+      expect(named(TARGET).mustChangePassword).toBe(true);
+      const cookie = await signIn(app, TARGET, RESET);
+      expect((await request(app.getHttpServer()).put('/api/session/password').set(...HEADER).set('cookie', cookie).send({ currentPassword: RESET, newPassword: 'SENTINELA-nova-definitiva' })).status).toBe(204);
+      const view = await request(app.getHttpServer())
+        .get('/api/whatsapp/session')
+        .set('cookie', await signIn(app, TARGET, 'SENTINELA-nova-definitiva'));
+      expect(view.body).toEqual({ state: 'disconnected' });
+      expect(storage.connections.read(id).total).toBe(2);
+    });
+
+    it('US4.12: conta desativada com vínculo segue desativada, sem vínculo e com avisos', async () => {
+      const id = await linkedTarget({ active: false });
+      expect((await reset()).status).toBe(204);
+      expect(named(TARGET)).toMatchObject({ active: false, mustChangePassword: true });
+      expect(linkOfTarget()).toBeUndefined();
+      expect(storage.connections.read(id).total).toBe(2);
+    });
+
+    it('US4.9: nenhuma recusa determinável aciona a integração, e nada muda', async () => {
+      await linkedTarget();
+      const { passwordHash } = named(TARGET);
+      const common = await signedIn(app, storage, { role: 'common', name: COMMON });
+      const refusals: [string, () => request.Test, number][] = [
+        ['sem acesso', () => send('put', '/api/accounts/password', { name: TARGET, password: RESET }, 'account_session=x'), 401],
+        ['sem ser administrador', () => send('put', '/api/accounts/password', { name: TARGET, password: RESET }, common), 403],
+        ['alvo protegido', () => reset(RESET, ADMIN), 403],
+        ['conta inexistente', () => reset(RESET, 'sentinela.ausente'), 404],
+        ['nome ausente', () => reset(RESET, 7), 400],
+        ['senha fora das regras', () => reset('curta'), 400],
+      ];
+      for (const [, attempt, code] of refusals) expect((await attempt()).status).toBe(code);
+      vi.spyOn(storage.accounts, 'findByName').mockRejectedValueOnce(new StorageUnavailableError());
+      expect((await reset()).status).toBe(503);
+      expect(evolution.calls).toEqual([]);
+      expect(linkOfTarget()).toEqual({ name: LINK, state: 'linked' });
+      unchanged(passwordHash);
+      expect(evolution.instances.get(LINK)).toBe('open');
+    });
+
+    it('vínculo removido pelo celular (logout 400, delete 200) conclui a redefinição (O7)', async () => {
+      await linkedTarget({ instance: 'close' });
+      expect((await reset()).status).toBe(204);
+      expect(linkOfTarget()).toBeUndefined();
+      expect(evolution.instances.size).toBe(0);
+    });
+
+    it('instância perdida (404 em tudo) conclui a redefinição (O7)', async () => {
+      await linkedTarget({ instance: null });
+      expect((await reset()).status).toBe(204);
+      expect(linkOfTarget()).toBeUndefined();
+    });
+
+    describe('sem vínculo, a integração precisa responder', () => {
+      it('disponível: conclui, sem acionar', async () => {
+        await target();
+        expect((await reset()).status).toBe(204);
+        expect(evolution.triggers()).toEqual([]);
+        expect(named(TARGET).mustChangePassword).toBe(true);
+      });
+
+      it.each([
+        ['indisponível', 503],
+        ['com chave recusada', 401],
+      ])('%s: 503 e nada muda', async (_label, status) => {
+        await target();
+        const { passwordHash } = named(TARGET);
+        evolution.forcedStatus = status;
+        await expectError(reset(), 503, 'INTEGRATION_UNAVAILABLE');
+        unchanged(passwordHash);
+      });
+
+      it('com a integração parada: 503 e nada muda', async () => {
+        await target();
+        const { passwordHash } = named(TARGET);
+        await evolution.stop();
+        try {
+          await expectError(reset(), 503, 'INTEGRATION_UNAVAILABLE');
+        } finally {
+          await evolution.start();
+        }
+        unchanged(passwordHash);
+      });
+    });
+
+    it('O8: status e corpo iguais com e sem vínculo, no sucesso e em cada recusa', async () => {
+      const answers = async () => {
+        const out: unknown[] = [];
+        for (const attempt of [
+          () => reset(),
+          () => reset(RESET, ADMIN),
+          () => reset(RESET, 'sentinela.ausente'),
+          () => reset('curta'),
+        ]) {
+          const response = await attempt();
+          out.push([response.status, response.body]);
+        }
+        evolution.forcedStatus = 503;
+        const down = await reset();
+        evolution.forcedStatus = undefined;
+        out.push([down.status, down.body]);
+        return out;
+      };
+      await target();
+      const without = await answers();
+      await storage.accounts.accounts.splice(storage.accounts.accounts.findIndex((a) => a.name === TARGET), 1);
+      await linkedTarget();
+      const withLink = await answers();
+      expect(withLink).toEqual(without);
+    });
+
+    it('encerramento não confirmado: 503, vínculo em encerramento, e repetir conclui', async () => {
+      await linkedTarget();
+      const { passwordHash } = named(TARGET);
+      evolution.routeStatus.set(`DELETE /instance/delete/${LINK}`, 500);
+      await expectError(reset(), 503, 'INTEGRATION_UNAVAILABLE');
+      unchanged(passwordHash);
+      expect(linkOfTarget()).toEqual({ name: LINK, state: 'ending' });
+      evolution.routeStatus.clear();
+      expect((await reset()).status).toBe(204);
+      expect(linkOfTarget()).toBeUndefined();
+    });
+
+    it('armazenamento caindo depois do encerramento: vínculo encerrado, senha intacta, repetir conclui', async () => {
+      await linkedTarget();
+      const { passwordHash } = named(TARGET);
+      vi.spyOn(storage.accounts, 'replacePassword').mockRejectedValueOnce(new StorageUnavailableError());
+      await expectError(reset(), 503, 'STORAGE_UNAVAILABLE');
+      unchanged(passwordHash);
+      expect(linkOfTarget()).toBeUndefined();
+      expect(evolution.instances.size).toBe(0);
+      expect((await reset()).status).toBe(204);
+      expect(named(TARGET).mustChangePassword).toBe(true);
+    });
+
+    it('US4.5, US4.8, FR-010, FR-011: desativar, reativar e trocar a própria senha não mudam a conexão', async () => {
+      const id = await linkedTarget();
+      const cookie = await signIn(app, TARGET, PROVISIONAL);
+      await status('disabled');
+      await status('active');
+      expect(linkOfTarget()).toEqual({ name: LINK, state: 'linked' });
+      const fresh = await signIn(app, TARGET, PROVISIONAL);
+      const changed = await request(app.getHttpServer())
+        .put('/api/session/password')
+        .set(...HEADER)
+        .set('cookie', fresh)
+        .send({ currentPassword: PROVISIONAL, newPassword: 'SENTINELA-nova-definitiva' });
+      expect(changed.status).toBe(204);
+      expect(linkOfTarget()).toEqual({ name: LINK, state: 'linked' });
+      expect(evolution.instances.get(LINK)).toBe('open');
+      expect(evolution.triggers()).toEqual([]);
+      expect(storage.connections.read(id).total).toBe(2);
+      void cookie;
+    });
+
+    it('recuperar o administrador não muda a conexão dele', async () => {
+      const before = structuredClone(storage.connections.list);
+      const admin = tools(ADMIN);
+      await storage.accounts.replacePassword(admin.id, admin.passwordHash, false, Buffer.from('k'));
+      expect(storage.connections.list).toEqual(before);
+      expect(evolution.calls).toEqual([]);
+    });
   });
 });

@@ -22,6 +22,8 @@ const CONNECT = 'GET /instance/connect/';
 const LOGOUT = 'DELETE /instance/logout/';
 const STATE = 'GET /instance/connectionState/';
 const AVAILABILITY = 'GET /instance/fetchInstances';
+const DELETE = 'DELETE /instance/delete/';
+const NEW_PASSWORD = 'SENTINELA-senha-redefinida';
 const WAIT = LOCK_LIMITS.waitMs;
 
 const evolution = new FakeEvolution(TEST_SECRETS.EVOLUTION_API_KEY);
@@ -429,6 +431,177 @@ describe('intercalações sobre a conexão', () => {
       expect(linkOf(a)).toEqual({ name, state: 'ending' });
       expect((await disconnect(a)).status).toBe(204);
       expect(linkOf(a)).toBeUndefined();
+    });
+  });
+
+  describe('redefinição de senha da conta (US4.4, US4.7, US4.10, US4.16, O1, O9)', () => {
+    async function administrator(): Promise<Member> {
+      const { id, name } = await seedAccount(storage);
+      return { id, name, cookie: await signIn(app, name) };
+    }
+
+    const reset = (target: Member, admin: Member) =>
+      request(app.getHttpServer())
+        .put('/api/accounts/password')
+        .set(...HEADER)
+        .set('cookie', admin.cookie)
+        .send({ name: target.name, password: NEW_PASSWORD })
+        .then((response) => response);
+
+    const passwordOf = ({ id }: Member) =>
+      storage.accounts.accounts.find((account) => account.id === id)!.passwordHash;
+
+    /** Retém a gravação da senha: o encerramento já foi confirmado, a trava segue ocupada. */
+    function holdPassword() {
+      let release = () => {};
+      const gate = new Promise<void>((resolve) => (release = resolve));
+      const write = storage.accounts.replacePassword.bind(storage.accounts);
+      const spy = vi
+        .spyOn(storage.accounts, 'replacePassword')
+        .mockImplementationOnce(async (...args) => {
+          await gate;
+          return write(...args);
+        });
+      return { release, reached: () => vi.waitFor(() => expect(spy).toHaveBeenCalled()) };
+    }
+
+    it('US4.4: pareamento retido na integração: a redefinição espera, e a conta fica sem vínculo', async () => {
+      const a = await member();
+      const admin = await administrator();
+      const held = evolution.hold(CREATE);
+      const pairing = pair(a);
+      await held.arrived;
+      const { name } = linkOf(a)!;
+      const resetting = reset(a, admin);
+      await queued(a);
+      expect(evolution.triggers()).toEqual([CREATE]);
+      await held.respond();
+      expect((await pairing).status).toBe(200);
+      expect((await resetting).status).toBe(204);
+      expect(linkOf(a)).toBeUndefined();
+      expect(evolution.instances.size).toBe(0);
+      expect((await notify(name)).status).toBe(404);
+      expectUnauthorized(await pair(a));
+    });
+
+    it('US4.4: pareamento abandonado: a redefinição conclui, e o efeito atrasado não liga nada', async () => {
+      const a = await member();
+      const admin = await administrator();
+      const held = evolution.hold(CREATE);
+      const pairing = pair(a);
+      await held.arrived;
+      const { name } = linkOf(a)!;
+      const resetting = reset(a, admin);
+      await queued(a);
+      await held.drop();
+      expect((await pairing).status).toBe(503);
+      expect((await resetting).status).toBe(204);
+      await held.execute();
+      expect(linkOf(a)).toBeUndefined();
+      expect((await notify(name)).status).toBe(404);
+    });
+
+    it('O1: com a gravação da senha retida, nenhum pareamento da conta aciona e todos recebem 401', async () => {
+      const a = await member();
+      await linked(a);
+      const old = await again(a);
+      const admin = await administrator();
+      const writing = holdPassword();
+      const resetting = reset(a, admin);
+      await writing.reached();
+      // Acesso aberto durante o intervalo: a senha ainda é a antiga.
+      const opened = await again(a);
+      const calls = evolution.calls.length;
+      const pairings = [pair(a), pair(old), pair(opened)];
+      await queued(a, 3);
+      writing.release();
+      expect((await resetting).status).toBe(204);
+      for (const response of await Promise.all(pairings)) expectUnauthorized(response);
+      expect(evolution.calls).toHaveLength(calls);
+      expect(linkOf(a)).toBeUndefined();
+    });
+
+    it('O9, US4.10: acesso do administrador encerrado durante a espera: 401, sem acionar', async () => {
+      const a = await member();
+      const name = await linked(a);
+      const admin = await administrator();
+      const held = evolution.hold(CONNECT);
+      const ahead = pair(a);
+      await held.arrived;
+      const { passwordHash } = storage.accounts.accounts.find(({ id }) => id === a.id)!;
+      const resetting = reset(a, admin);
+      await queued(a);
+      await call('delete', '/api/session', admin);
+      const calls = evolution.calls.length;
+      await held.respond();
+      await ahead;
+      expectUnauthorized(await resetting);
+      expect(evolution.calls).toHaveLength(calls);
+      expect(linkOf(a)).toEqual({ name, state: 'linked' });
+      expect(passwordOf(a)).toBe(passwordHash);
+    });
+
+    it('US4.7, FR-012: acesso do administrador encerrado depois do acionamento: encerra até o fim, senha intacta', async () => {
+      const a = await member();
+      const name = await linked(a);
+      const admin = await administrator();
+      const before = passwordOf(a);
+      const held = evolution.hold(LOGOUT);
+      const resetting = reset(a, admin);
+      await held.arrived;
+      await call('delete', '/api/session', admin);
+      await held.respond();
+      expectUnauthorized(await resetting);
+      expect(linkOf(a)).toBeUndefined();
+      expect(evolution.instances.has(name)).toBe(false);
+      expect(passwordOf(a)).toBe(before);
+    });
+
+    it('US4.16: encerramento sem resposta: 503, senha intacta; a execução atrasada só alcança aquele vínculo e repetir conclui', async () => {
+      const a = await member();
+      const name = await linked(a);
+      const admin = await administrator();
+      const before = passwordOf(a);
+      const held = evolution.hold(LOGOUT);
+      const resetting = reset(a, admin);
+      await held.arrived;
+      await held.drop();
+      const refused = await resetting;
+      expect(refused.status).toBe(503);
+      expect(refused.body).toEqual({ error: { code: 'INTEGRATION_UNAVAILABLE' } });
+      expect(passwordOf(a)).toBe(before);
+      expect(linkOf(a)).toEqual({ name, state: 'ending' });
+      await held.execute();
+      expect(locks.waiting(a.id)).toBe(0);
+      expect((await reset(a, admin)).status).toBe(204);
+      expect(linkOf(a)).toBeUndefined();
+      expect(passwordOf(a)).not.toBe(before);
+      expect(evolution.routes().filter((route) => route.startsWith(DELETE))).toHaveLength(1);
+    });
+
+    it('prazo da redefinição: ocupação da conexão de 52,5 s no pior caso', async () => {
+      const a = await member();
+      const name = await linked(a);
+      const admin = await administrator();
+      evolution.routeStatus.set(`${DELETE}${name}`, 400);
+      storage.calls = [];
+      storage.accounts.calls = [];
+      evolution.calls = [];
+      const logout = evolution.hold(LOGOUT);
+      const resetting = reset(a, admin);
+      await logout.arrived;
+      evolution.instances.delete(name);
+      await logout.respond();
+      expect((await resetting).status).toBe(204);
+      // Antes da trava: a conferência da guarda e a busca da conta alvo.
+      const stored = storage.calls.length + storage.accounts.calls.length - 2;
+      const total = evolution.routes().reduce((sum, route) => {
+        if (route.startsWith(STATE)) return sum + TIMEOUTS.state;
+        if (route.startsWith(LOGOUT)) return sum + TIMEOUTS.logout;
+        return sum + TIMEOUTS.delete;
+      }, stored * OPERATION_MS);
+      expect(evolution.routes()).toHaveLength(3);
+      expect(total).toBe(52_500);
     });
   });
 

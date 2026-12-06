@@ -89,6 +89,34 @@ export class ConnectionsService {
   }
 
   /**
+   * Redefinição de senha da conta alvo: com a trava até a senha gravada. O vínculo vigente é
+   * encerrado; sem vínculo, a integração precisa estar disponível. Tudo a pedido (e condicionado ao
+   * acesso) de quem pede, que não é a conta alvo.
+   */
+  replacePassword(
+    accountId: string,
+    hash: string,
+    attemptKey: Buffer,
+    requester: Requester,
+  ): Promise<void> {
+    return this.locked(accountId, requester, async () => {
+      const link = this.current(await this.storage.connections.findLink(accountId));
+      if (link) await this.end(accountId, link.name, requester);
+      else if ((await this.evolution.checkAvailability()) !== 'available') throw unavailable();
+      const done = await this.storage.accounts.replacePassword(accountId, hash, true, attemptKey, {
+        token: requester.token,
+        now: new Date(),
+      });
+      if (!done) throw unauthorized();
+    });
+  }
+
+  /** Nomes de criações em curso, para a conferência de resíduo. */
+  pendingNames(): string[] {
+    return [...this.pending];
+  }
+
+  /**
    * Conta o aviso somente em vínculo vigente. `false`: nenhum com esse nome, nada guardado. O
    * conjunto pendente é lido antes da soma.
    */

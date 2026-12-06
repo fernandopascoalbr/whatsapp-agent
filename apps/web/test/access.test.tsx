@@ -268,7 +268,6 @@ describe('acesso por conta', () => {
       expect(screen.getByText('Your password is provisional. Change it to continue.')).toBeTruthy();
       expect(screen.getByRole('button', { name: 'Sign out' })).toBeTruthy();
       expect(screen.queryByTestId('session-state')).toBeNull();
-      expect(screen.queryByText(/WhatsApp is not available/)).toBeNull();
       await advance(30_000);
       expect(backend.routes().filter((route) => WHATSAPP.test(route))).toEqual([]);
     });
@@ -276,7 +275,7 @@ describe('acesso por conta', () => {
     it('trocada a senha, chega à área da conta com o mesmo acesso', async () => {
       await provisional();
       await changePassword();
-      expect(screen.getByText('WhatsApp is not available for your account yet.')).toBeTruthy();
+      expect(screen.getByRole('region', { name: 'WhatsApp' })).toBeTruthy();
       expect(screen.queryByText(/provisional/)).toBeNull();
       expect(backend.count('POST /api/session')).toBe(1);
     });
@@ -367,22 +366,24 @@ describe('acesso por conta', () => {
   });
 
   describe('papéis', () => {
-    it('conta comum: sem WhatsApp, sem gestão e sem pedidos a essas rotas', async () => {
+    it('conta comum: com a área de WhatsApp, sem gestão e sem pedidos a ela (US1.7)', async () => {
       await show();
       await signIn(COMMON);
-      expect(screen.getByText('WhatsApp is not available for your account yet.')).toBeTruthy();
-      expect(screen.queryByTestId('session-state')).toBeNull();
-      expect(screen.queryByRole('button', { name: 'Pair' })).toBeNull();
-      expect(screen.queryByRole('heading', { name: 'Notifications received' })).toBeNull();
+      expect(screen.getByTestId('session-state')).toBeTruthy();
+      expect(screen.getByRole('button', { name: 'Pair' })).toBeTruthy();
+      expect(screen.getByRole('heading', { name: 'Notifications received' })).toBeTruthy();
+      expect(screen.queryByRole('region', { name: 'Account management' })).toBeNull();
       await advance(30_000);
-      expect(backend.routes().filter((route) => WHATSAPP.test(route))).toEqual([]);
+      const routes = backend.routes();
+      expect(routes.filter((route) => /\/api\/accounts/.test(route))).toEqual([]);
+      expect(routes).toContain('GET /api/whatsapp/session');
     });
 
     it('papel que a interface não conhece é tratado como conta comum', async () => {
       Object.assign(backend.accounts.get(COMMON) as object, { role: 'SENTINELA' });
       await show();
       await signIn(COMMON);
-      expect(screen.queryByTestId('session-state')).toBeNull();
+      expect(screen.queryByRole('region', { name: 'Account management' })).toBeNull();
     });
 
     it('duas contas em sequência: nada da primeira aparece para a segunda (US2.8)', async () => {
@@ -404,7 +405,7 @@ describe('acesso por conta', () => {
       expect(screen.queryByRole('table')).toBeNull();
       expect(alertText()).toBeNull();
       await advance(30_000);
-      expect(backend.routes().slice(calls).filter((route) => WHATSAPP.test(route))).toEqual([]);
+      expect(backend.routes().slice(calls).filter((route) => /\/api\/accounts/.test(route))).toEqual([]);
     });
 
     it('outra conta no mesmo navegador (outra aba): a árvore é refeita', async () => {
@@ -414,7 +415,7 @@ describe('acesso por conta', () => {
       await advance(10_000);
       expect(accountName()).toBe(`Signed in as ${COMMON}`);
       expect(qrImage()).toBeNull();
-      expect(screen.queryByTestId('session-state')).toBeNull();
+      expect(screen.queryByRole('region', { name: 'Account management' })).toBeNull();
     });
   });
 

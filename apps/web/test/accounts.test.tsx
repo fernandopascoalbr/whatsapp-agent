@@ -100,12 +100,14 @@ describe('gestão de contas', () => {
     await click('Create account');
   }
 
-  async function reset(name: string, password = PROVISIONAL_PASSWORD) {
+  /** Define a senha; a redefinição só age depois da confirmação (FR-010). */
+  async function reset(name: string, password = PROVISIONAL_PASSWORD, confirm = true) {
     if (!screen.queryByLabelText('New provisional password')) {
       await press(row(name).getByRole('button', { name: 'New provisional password' }));
     }
     fill('New provisional password', password);
     await press(row(name).getByRole('button', { name: 'Save provisional password' }));
+    if (confirm) await press(row(name).getByRole('button', { name: 'Confirm and set password' }));
   }
 
   it('lista nome, papel, estado e criação, sem ações na linha do administrador', async () => {
@@ -276,10 +278,10 @@ describe('gestão de contas', () => {
     fill('Confirm new password', NEW_PASSWORD);
     await click('Change password');
     expect(screen.getByTestId('account-name').textContent).toBe(`Signed in as ${CREATED}`);
-    expect(screen.getByText('WhatsApp is not available for your account yet.')).toBeTruthy();
+    expect(screen.getByRole('region', { name: 'WhatsApp' })).toBeTruthy();
     expect(screen.queryByRole('region', { name: 'Account management' })).toBeNull();
     await click('Sign out');
     await signIn(CREATED, NEW_PASSWORD);
-    expect(screen.getByText('WhatsApp is not available for your account yet.')).toBeTruthy();
+    expect(screen.getByRole('region', { name: 'WhatsApp' })).toBeTruthy();
   });
 });

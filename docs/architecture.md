@@ -40,13 +40,13 @@ O nome do projeto compose é `whatsapp-agent`. Todas as partes usam `restart: un
 | Quem inicia → destino | Finalidade | Protocolo | Autenticação |
 |---|---|---|---|
 | navegador → `web` | obter a interface e chamar `/api/` | HTTP em loopback | nenhuma para a interface |
-| `web` → `backend` | repasse de `/api/`: login, conta, gestão de contas e WhatsApp | HTTP, rede `edge` | a do navegador: cookie `account_session` e cabeçalho `x-account-name` (a conta que a tela mostra) nas rotas protegidas; públicos: `GET /api/health` e `POST /api/session` |
-| `backend` → `evolution` | por instância (`operator` ou `wa-` e 32 hexadecimais): estado, criação, renovação do QR code, sair e remover; listar as instâncias para a conferência de resíduo | HTTP, rede `integration`, com prazo por operação | cabeçalho `apikey` |
-| `evolution` → `backend` | avisos, com o nome da instância, contados somente se há vínculo vigente com esse nome | HTTP POST, rede `integration` | cabeçalho `x-webhook-secret` |
+| `web` → `backend` | repasse de `/api/`: login, conta, gestão de contas, WhatsApp e caixa de entrada (ler, aceitar, ajustar a retenção, responder, buscar imagem) | HTTP, rede `edge` | a do navegador: cookie `account_session` e cabeçalho `x-account-name` (a conta que a tela mostra) nas rotas protegidas; públicos: `GET /api/health` e `POST /api/session` |
+| `backend` → `evolution` | por instância (`operator` ou `wa-` e 32 hexadecimais): estado, criação, renovação do QR code, sair e remover; listar as instâncias para a conferência de resíduo; **enviar texto a um contato** (resposta manual: o conteúdo sai para o WhatsApp) e obter o nome de um grupo (`findGroupInfos`, 3 s, falha ignorada) | HTTP, rede `integration`, com prazo por operação | cabeçalho `apikey` |
+| `evolution` → `backend` | avisos **com conteúdo** (texto, nome e número do contato; em instâncias novas, imagem em base64, até 24 MB), com o nome da instância, contados somente se há vínculo vigente com esse nome; sem aceite da conta, nada é guardado | HTTP POST, rede `integration` | cabeçalho `x-webhook-secret` |
 | pessoa na máquina → Docker (`pnpm admin:create` e `pnpm admin:recover`: `docker compose exec backend node dist/admin.js`) | criar o administrador e redefinir a senha dele | API local do Docker; entrada e saída pelo terminal | acesso ao Docker da máquina (quem o tem já controla os dados) |
 | processo do comando (dentro do `backend`) → `appdb` | ler e gravar a conta do administrador, os acessos e as tentativas | protocolo do PostgreSQL, rede `storage` | a mesma do backend, vinda do ambiente do contêiner |
 | `evolution` → `postgres` | persistência | protocolo do PostgreSQL, rede `data` | usuário e senha |
-| `backend` → `appdb` | preparar a estrutura, importar o registro antigo, gravar e consultar avisos, contas, acessos e tentativas, conferir disponibilidade | protocolo do PostgreSQL (TCP 5432), rede `storage` interna, sem TLS | usuário `app_backend` e senha `APP_DB_PASSWORD` (SCRAM-SHA-256) |
+| `backend` → `appdb` | preparar a estrutura, importar o registro antigo, gravar e consultar avisos, contas, acessos e tentativas; na caixa de entrada, mensagens, contatos, conversas, imagens (`image_file`) e configuração de retenção; conferir disponibilidade | protocolo do PostgreSQL (TCP 5432), rede `storage` interna, sem TLS | usuário `app_backend` e senha `APP_DB_PASSWORD` (SCRAM-SHA-256) |
 | `evolution` → WhatsApp (externo) | manter a sessão e receber avisos | TLS/WebSocket | credenciais da sessão |
 | `evolution` → `web.whatsapp.com` e GitHub (externo) | descobrir a versão do protocolo, sem dados de mensagem | HTTPS | nenhuma |
 
@@ -207,15 +207,49 @@ contexto na raiz do repositório e não recebem segredos no build.
 |---|---|
 | `postgres_data` | nome e token da instância; número, identificador, nome de perfil e URL da foto do próprio número pareado; estado e motivo de desconexão; credenciais da sessão; opções e o endereço e segredo do aviso |
 | `evolution_instances` | chaves do protocolo, cujos nomes e conteúdo **incluem identificadores (números) de contatos**; indispensáveis à sessão, não cifrados, somente nesta máquina |
-| `appdb_data` | o registro de avisos por conexão (tipo do conjunto fechado, horário e quantidade); a conexão de cada conta (identificador, conta, nome da instância e situação do vínculo); contas (nome de acesso, senha somente como `scrypt` com sal, papel, estado, criação); acessos em vigor (somente o hash do token, até 8 horas); controle de tentativas (chave não legível derivada do nome, instantes, até 15 minutos); versões da estrutura |
+| `appdb_data` | o registro de avisos por conexão (tipo do conjunto fechado, horário e quantidade); na caixa de entrada, mensagens (texto, nome e número), contatos, conversas, imagens em `image_file` e a retenção, até o prazo e o selo (ver abaixo); a conexão de cada conta (identificador, conta, nome da instância e situação do vínculo); contas (nome de acesso, senha somente como `scrypt` com sal, papel, estado, criação); acessos em vigor (somente o hash do token, até 8 horas); controle de tentativas (chave não legível derivada do nome, instantes, até 15 minutos); versões da estrutura |
 | `backend_data` | o `notices.json` anterior à atualização, preservado e somente para leitura (vazio em ambiente novo) |
 
 Acesso encerrado é apagado na hora. O backend apaga a cada 60 s os acessos expirados e os controles
 de tentativas sem efeito: em até 24 horas, e em até 5 minutos depois de uma parada ou da volta do
 armazenamento. Nada de autenticação fica na memória do backend.
 
-Mensagens, mídias, contatos, conversas, etiquetas e histórico não são gravados em banco algum
-(`pnpm check:retention`, que no armazenamento da aplicação reprova qualquer dado além do declarado).
+### Caixa de entrada: retenção, selagem e apagamento (FR-012, FR-013, FR-022, FR-023)
+
+- **Coleta**: só para conexões com aceite vigente (`collect_from`, `accepted_*`). A transação de coleta
+  grava a mensagem, o contato, a conversa e a imagem, e só então o webhook responde `200`. Repetição
+  do aviso não conta de novo.
+- **Retenção**: 30 dias por padrão; a conta ajusta de 1 a 180 dias. A leitura filtra por prazo e por
+  selo (`seal`): o que passou do prazo ou é anterior à selagem é ilegível na hora, sem esperar o
+  descarte.
+- **Selagem**: redefinir a senha de uma conta incrementa o `seal` na mesma transação que grava a senha
+  (`replacePassword` recebe `sealAt`). Falhou, nada selou. A resposta é igual com e sem conteúdo;
+  nenhuma contagem sai. `admin:recover` e a troca da própria senha não selam.
+- **Apagar tudo** (`DELETE history`) e **mudar a retenção** (`PUT retention`) exigem confirmação no
+  corpo e valem a partir do `COMMIT`.
+- **Descarte**: a cada 60 s o backend apaga o que venceu, o que foi selado e as chaves de envio com
+  mais de 24 horas (anuladas, não a linha). Sem armazenamento, a leitura responde `503` e o descarte
+  tenta de novo.
+- **Sem backup nem exportação**. A plataforma não compacta nem reescreve o armazenamento: o espaço é
+  reaproveitado pela limpeza automática do banco.
+
+### O que `pnpm check:retention` NÃO prova
+
+`pnpm check:retention` comprova, no armazenamento da aplicação, que não há linha vencida nem
+conteúdo fora do declarado (reprova qualquer dado além disso; linha vencida há mais de 1 hora é falha).
+Não comprova:
+
+- **Resíduo físico** (FR-022): páginas ainda não reaproveitadas e o registro de transações do banco
+  podem guardar o conteúdo apagado até a limpeza automática ou até `pnpm env:clean`.
+- **`evolution_instances`**: chaves do protocolo, com identificadores (números) de contatos, seguem a
+  vida da conexão. Só saem com `pnpm env:clean` ou ao remover a instância (redefinir a senha de uma
+  conta pareada remove a instância).
+- **Celular e WhatsApp**: o que está no aparelho pareado ou no WhatsApp da pessoa não é apagado pela
+  plataforma.
+
+A promessa de retenção mostrada na tela declara esse limite. Revisão jurídica e de base legal estão em
+[validação final](validacao-final.md).
+
 `pnpm env:down` preserva os volumes; `pnpm env:clean` os apaga.
 
 ## Logs

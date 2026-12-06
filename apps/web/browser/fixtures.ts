@@ -105,7 +105,7 @@ const conversation = (id: string, extra: object = {}) => ({
 });
 
 const filledInbox = (): Partial<FakeInbox> => ({
-  conversations: [conversation('c1'), conversation('g1', { kind: 'group', name: 'G'.repeat(32) })],
+  conversations: [conversation('c1', { contactId: 'k1', manual: false }), conversation('g1', { kind: 'group', name: 'G'.repeat(32) })],
   messages: {
     c1: [
       message('m1', { origin: 'platform', text: '2', send: { state: 'sending' } }),
@@ -119,14 +119,24 @@ const filledInbox = (): Partial<FakeInbox> => ({
     ],
     g1: [message('gm', { authorName: 'A'.repeat(32), text: '8' })],
   },
-  contacts: [{ id: 'k1', conversationId: 'c1', name: 'K'.repeat(32), number: null }],
+  contacts: [{ id: 'k1', conversationId: 'c1', name: 'K'.repeat(32), number: null, manual: false }],
   media: [
     { messageId: 'kaudio', conversationId: 'c1', kind: 'audio', bytes: 2048, caption: '7', at: AT, imageState: null },
   ],
 });
 
+/** Agente de IA simulado (spec 006): estado, tokens (nunca devolvidos), rascunhos e registro. */
+export interface FakeAgent {
+  overview: Record<string, unknown>;
+  tokens: Map<string, string>;
+  drafts: { id: string; conversationId: string; text: string; createdAt: string; expiresAt: string }[];
+  runs: object[];
+  approved: { id: string; text?: string }[];
+}
+
 export interface FakeApi {
   inbox: FakeInbox;
+  agent: FakeAgent;
   /** Preenche a caixa de entrada com conversas, mensagens, contatos e mídias. */
   fillInbox(): void;
   /** `null`: o backend não responde. */
@@ -171,6 +181,27 @@ async function install(page: Page): Promise<FakeApi> {
       sent: [],
       retentionPuts: [],
       erased: 0,
+    },
+    agent: {
+      overview: {
+        noticeVersion: 1,
+        accepted: false,
+        enabled: false,
+        pausedReason: null,
+        provider: null,
+        model: null,
+        mode: 'approval',
+        prompt: null,
+        usingDefaultPrompt: true,
+        timezone: 'UTC',
+        windows: Array.from({ length: 7 }, () => [{ start: 0, end: 1440 }]),
+        defaults: { model: { anthropic: 'claude-test', openai: 'gpt-test' } },
+        pendingCount: 0,
+      },
+      tokens: new Map(),
+      drafts: [],
+      runs: [],
+      approved: [],
     },
     fillInbox() {
       Object.assign(api.inbox, filledInbox());
@@ -223,7 +254,52 @@ async function install(page: Page): Promise<FakeApi> {
     if (path.startsWith('/api/accounts') && account.role !== 'administrator') {
       return refuse(403, 'FORBIDDEN');
     }
-    const { inbox } = api;
+    const { inbox, agent } = api;
+    const agentPath = /^\/api\/agent\/credentials\/(anthropic|openai)$/.exec(path);
+    const draftPath = /^\/api\/agent\/drafts\/([^/]+)\/(approve|reject)$/.exec(path);
+    const markPath = /^\/api\/inbox\/contacts\/([^/]+)\/manual$/.exec(path);
+    if (path.startsWith('/api/agent') || markPath) {
+      if (key === 'GET /api/agent') return json(agent.overview);
+      if (key === 'PUT /api/agent') {
+        Object.assign(agent.overview, request.postDataJSON() as object);
+        return empty();
+      }
+      if (key === 'POST /api/agent/accept') {
+        agent.overview.accepted = true;
+        return empty();
+      }
+      if (key === 'GET /api/agent/credentials') {
+        return json({
+          available: true,
+          items: [...agent.tokens.keys()].map((provider) => ({ provider, mask: '••••1234', state: 'ok' })),
+        });
+      }
+      if (agentPath && request.method() === 'PUT') {
+        agent.tokens.set(agentPath[1] as string, (request.postDataJSON() as { token: string }).token);
+        return empty();
+      }
+      if (key === 'GET /api/agent/drafts') return json({ items: agent.drafts, next: null });
+      if (key === 'GET /api/agent/runs') return json({ items: agent.runs, next: null });
+      if (draftPath && request.method() === 'POST') {
+        const id = draftPath[1] as string;
+        const found = agent.drafts.find((draft) => draft.id === id);
+        if (!found) return refuse(409, 'DRAFT_NOT_AVAILABLE');
+        agent.drafts = agent.drafts.filter((draft) => draft.id !== id);
+        if (draftPath[2] === 'reject') return empty();
+        const text = (request.postDataJSON() as { text?: string } | null)?.text;
+        agent.approved.push({ id, ...(text !== undefined && { text }) });
+        return json(message('sent-agent', { origin: 'agent', text: text ?? found.text }));
+      }
+      if (markPath) {
+        const id = markPath[1] as string;
+        const flag = request.method() === 'PUT';
+        for (const list of [inbox.contacts, inbox.conversations] as { id: string; contactId?: string; manual?: boolean }[][]) {
+          for (const item of list) if (item.id === id || item.contactId === id) item.manual = flag;
+        }
+        return empty();
+      }
+      return refuse(404, 'NOT_FOUND');
+    }
     const page = (items: object[]) => json({ items, next: null });
     const thread = /^\/api\/inbox\/conversations\/([^/]+)\/messages$/.exec(path);
     if (key === 'GET /api/inbox') {
@@ -434,7 +510,7 @@ function INBOX_SCREENS(): Screen[] {
       async open(page, api, locale) {
         await inboxOpen(page, api, locale);
         await tab(page, locale, 'contacts').click();
-        await expect(page.getByRole('button', { name: /K{32}/ })).toBeVisible();
+        await expect(page.getByRole('button', { name: /^K{32}/ })).toBeVisible();
       },
     },
     {
@@ -455,6 +531,59 @@ function INBOX_SCREENS(): Screen[] {
         await page.getByLabel(text(locale, 'inbox.settings.days'), { exact: true }).fill('5');
         await button(page, locale, 'inbox.settings.save').click();
         await expect(page.getByRole('group', { name: text(locale, 'inbox.settings.confirmRegion') })).toBeVisible();
+      },
+    },
+  ];
+}
+
+const LONG = 'W'.repeat(200);
+
+/** Agente de IA com rascunho e registro de pior caso (textos longos, motivo mais comprido). */
+async function agentOpen(page: Page, api: FakeApi, locale: Locale, view: 'drafts' | 'runs') {
+  await authenticated('connected', (fake) => {
+    fake.fillInbox();
+    fake.agent.overview.accepted = true;
+    fake.agent.drafts = [{ id: 'd1', conversationId: 'c1', text: LONG, createdAt: AT, expiresAt: AT }];
+    fake.agent.runs = [
+      { id: 'r1', conversationId: 'c1', state: 'dispatching', reason: 'before_activation', mode: 'automatic', at: AT },
+    ];
+  })(page, api, locale);
+  await button(page, locale, `agent.tab.${view}`).click();
+}
+
+function AGENT_SCREENS(): Screen[] {
+  return [
+    {
+      name: 'agente: aviso e aceite',
+      async open(page, api, locale) {
+        await authenticated('connected')(page, api, locale);
+        await expect(button(page, locale, 'agent.notice.accept')).toBeVisible();
+      },
+    },
+    {
+      name: 'agente: pendentes',
+      async open(page, api, locale) {
+        await agentOpen(page, api, locale, 'drafts');
+        await expect(button(page, locale, 'agent.drafts.approve')).toBeVisible();
+      },
+    },
+    {
+      name: 'agente: registro',
+      async open(page, api, locale) {
+        await agentOpen(page, api, locale, 'runs');
+        await expect(page.getByRole('region', { name: text(locale, 'agent.runs.region') })).toBeVisible();
+      },
+    },
+    {
+      name: 'contatos com marca de resposta manual',
+      async open(page, api, locale) {
+        await inboxOpen(page, api, locale, (fake) => {
+          fake.inbox.contacts = [
+            { id: 'k1', conversationId: 'c1', name: 'K'.repeat(32), number: null, manual: true },
+          ];
+        });
+        await tab(page, locale, 'contacts').click();
+        await expect(page.getByText(text(locale, 'inbox.manual'), { exact: true })).toBeVisible();
       },
     },
   ];
@@ -513,6 +642,7 @@ export const SCREENS: Screen[] = [
   },
   { name: 'conta comum', open: signedIn(ACCOUNTS.common) },
   ...INBOX_SCREENS(),
+  ...AGENT_SCREENS(),
   {
     name: 'conta comum com QR code e aviso de privacidade',
     async open(page, api, locale) {

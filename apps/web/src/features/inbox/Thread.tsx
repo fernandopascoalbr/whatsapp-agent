@@ -2,11 +2,12 @@ import { useCallback, useMemo, useState } from 'react';
 import { RequestError, useAccountName } from '../../shared/api';
 import { useI18n } from '../../shared/i18n';
 import { Badge, Button } from '../../shared/ui';
-import { fetchMessages, type MessageItem } from './api';
+import { fetchMessages, type MessageItem, setManual } from './api';
 import { Composer } from './Composer';
+import type { ContactRef } from './Contacts';
 import { kindKey, reasonKey, sendCauseKey } from './labels';
 import { StoredImage } from './StoredImage';
-import { usePaged } from './usePaged';
+import { usePaged } from '../../shared/paging';
 
 const keyOf = (item: MessageItem) => item.id;
 
@@ -48,6 +49,7 @@ function Body({ message, onFailure }: { message: MessageItem; onFailure: (f: unk
 export function Thread({
   id,
   group,
+  contact,
   connected,
   onBack,
   onFailure,
@@ -55,6 +57,8 @@ export function Thread({
 }: {
   id: string;
   group: boolean | undefined;
+  /** Contato da conversa individual, quando a origem o informa (marca de resposta manual). */
+  contact: ContactRef | undefined;
   connected: boolean;
   onBack: () => void;
   onFailure: (failure: unknown) => void;
@@ -63,6 +67,7 @@ export function Thread({
   const { t, formatDate } = useI18n();
   const account = useAccountName();
   const [gone, setGone] = useState(false);
+  const [manual, setManualMark] = useState(contact?.manual === true);
   const load = useCallback((before?: string) => fetchMessages(account, id, before), [account, id]);
   const fail = useCallback(
     (failure: unknown) => {
@@ -82,6 +87,16 @@ export function Thread({
   // Grupo: o da lista, ou, vindo de contatos e mídias, o que as mensagens revelam (autor).
   const isGroup = group ?? items?.some((m) => m.authorName !== null || m.authorNumber !== null);
 
+  async function toggleManual() {
+    if (!contact) return;
+    try {
+      await setManual(account, contact.id, !manual);
+      setManualMark(!manual);
+    } catch (failure) {
+      onFailure(failure);
+    }
+  }
+
   return (
     <section className="flex flex-col gap-2">
       <Button variant="secondary" className="self-start" onClick={onBack}>
@@ -93,6 +108,14 @@ export function Thread({
         items && (
           <>
             {isGroup && <p className="text-sm text-muted-foreground">{t('inbox.readOnly')}</p>}
+            {!isGroup && contact && (
+              <span className="flex flex-wrap items-center gap-2">
+                {manual && <Badge>{t('inbox.manual')}</Badge>}
+                <Button variant="secondary" onClick={() => void toggleManual()}>
+                  {t(manual ? 'inbox.manual.unmark' : 'inbox.manual.mark')}
+                </Button>
+              </span>
+            )}
             {hasMore && (
               <Button variant="secondary" className="self-start" onClick={() => void more()}>
                 {t('inbox.older')}

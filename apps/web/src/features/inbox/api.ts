@@ -1,6 +1,7 @@
 import { authorized, authorizedBlob } from '../../shared/api';
+import { type Page, PAGE_SIZE } from '../../shared/paging';
 
-export const PAGE_SIZE = 30;
+export type { Page };
 
 export type MessageKind =
   | 'text'
@@ -32,17 +33,13 @@ export interface Overview {
   linkState: string | null;
 }
 
-export interface Page<T> {
-  items: T[];
-  next: string | null;
-}
-
 export interface ConversationItem {
   id: string;
   kind: 'direct' | 'group';
   name: string | null;
   number: string | null;
   /** Só nas conversas individuais (006). */
+  contactId?: string;
   manual?: boolean;
   lastAt: string | null;
   last: { kind: MessageKind; text: string | null; origin: string } | null;
@@ -107,8 +104,14 @@ export const fetchMessages = (account: string, id: string, before?: string) =>
     account,
   );
 
-export const fetchContacts = (account: string, before?: string) =>
-  get<Page<ContactItem>>(`/api/inbox/contacts?${query(before)}`, account);
+export const fetchContacts = (account: string, before?: string, manualOnly = false) =>
+  get<Page<ContactItem>>(`/api/inbox/contacts?${query(before, manualOnly ? { manual: 'true' } : {})}`, account);
+
+export const setManual = (account: string, contactId: string, manual: boolean) =>
+  authorized(`/api/inbox/contacts/${encodeURIComponent(contactId)}/manual`, {
+    account,
+    method: manual ? 'PUT' : 'DELETE',
+  });
 
 export const fetchMedia = (account: string, kind: MediaKind | '', before?: string) =>
   get<Page<MediaItem>>(`/api/inbox/media?${query(before, kind ? { kind } : {})}`, account);

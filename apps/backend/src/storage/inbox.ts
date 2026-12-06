@@ -84,7 +84,8 @@ export interface ConversationItem {
   kind: 'direct' | 'group';
   name: string | null;
   number: string | null;
-  /** Contato manual (006); só nas conversas individuais. */
+  /** Contato e marca manual (006); só nas conversas individuais. */
+  contactId?: string;
   manual?: boolean;
   lastAt: Date;
   last: { kind: MessageKind; text: string | null; origin: string } | null;

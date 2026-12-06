@@ -112,6 +112,7 @@ export function AgentSettings({
       <label className="flex items-center gap-2 text-sm">
         <input
           type="checkbox"
+          className="size-11 shrink-0 md:size-5"
           checked={enabled}
           disabled={!overview.accepted && !overview.enabled}
           onChange={(event) => {

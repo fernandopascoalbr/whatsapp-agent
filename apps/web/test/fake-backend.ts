@@ -129,6 +129,10 @@ export function fakeBackend() {
       unreadable: new Set<string>(),
       tokenFailure: undefined as Response | undefined,
       saveFailure: undefined as Response | undefined,
+      drafts: [] as { id: string; conversationId: string; text: string; createdAt: string; expiresAt: string }[],
+      runs: [] as object[],
+      /** Resultado da próxima aprovação (nulo = enviada). */
+      approveFailure: undefined as Response | undefined,
     },
     calls: [] as {
       url: string;
@@ -183,6 +187,16 @@ export function fakeBackend() {
       if (credential && method === 'DELETE') {
         agent.tokens.delete(credential[1] as string);
         return noContent();
+      }
+      if (method === 'GET' && path === '/api/agent/drafts') return json(paginate(agent.drafts, url));
+      if (method === 'GET' && path === '/api/agent/runs') return json(paginate(agent.runs, url));
+      const draft = /^\/api\/agent\/drafts\/([^/]+)\/(approve|reject)$/.exec(path);
+      if (method === 'POST' && draft) {
+        const index = agent.drafts.findIndex((d) => d.id === draft[1]);
+        if (index < 0) return failure(409, 'DRAFT_NOT_AVAILABLE');
+        if (draft[2] === 'approve' && agent.approveFailure) return agent.approveFailure.clone();
+        agent.drafts.splice(index, 1);
+        return draft[2] === 'reject' ? noContent() : json(message('sent1', { origin: 'agent' }));
       }
       return failure(404, 'NOT_FOUND');
     },
@@ -250,7 +264,23 @@ export function fakeBackend() {
         const found = inbox.messages.get(decodeURIComponent(thread[1] as string));
         return found ? json(paginate(found, url)) : failure(404, 'NOT_FOUND');
       }
-      if (method === 'GET' && path === '/api/inbox/contacts') return json(paginate(inbox.contacts, url));
+      if (method === 'GET' && path === '/api/inbox/contacts') {
+        const only = new URL(url, 'http://x').searchParams.get('manual') === 'true';
+        const all = inbox.contacts as { id: string; manual?: boolean }[];
+        return json(paginate(only ? all.filter((c) => c.manual) : all, url));
+      }
+      const mark = /^\/api\/inbox\/contacts\/([^/]+)\/manual$/.exec(path);
+      if (mark && (method === 'PUT' || method === 'DELETE')) {
+        const id = decodeURIComponent(mark[1] as string);
+        const known = (inbox.contacts as { id: string; manual?: boolean }[]).find((c) => c.id === id);
+        const direct = (inbox.conversations as { contactId?: string; manual?: boolean }[]).find(
+          (c) => c.contactId === id,
+        );
+        if (!known && !direct) return failure(404, 'NOT_FOUND');
+        if (known) known.manual = method === 'PUT';
+        if (direct) direct.manual = method === 'PUT';
+        return noContent();
+      }
       if (method === 'GET' && path === '/api/inbox/media') {
         const kind = new URL(url, 'http://x').searchParams.get('kind');
         return json(paginate(inbox.media.filter((item) => !kind || item.kind === kind), url));

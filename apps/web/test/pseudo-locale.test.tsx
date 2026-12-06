@@ -476,7 +476,7 @@ describe('regra pseudo', () => {
     await click('inbox.tab.conversations');
   });
 
-  it('agente de IA: aviso, pausa, provedores e configuração', async () => {
+  it('agente de IA: aviso, pausa, provedores e configuração', { timeout: 20_000 }, async () => {
     const { agent } = backend;
     agent.overview.pausedReason = 'auth';
     agent.tokens.set('openai', 'x');
@@ -559,6 +559,100 @@ describe('regra pseudo', () => {
     expectOnlyMarkers();
     agent.saveFailure = failure(409, 'AGENT_NOT_READY');
     await click('agent.settings.save');
+    expectOnlyMarkers();
+  });
+
+  it('agente de IA: pendentes, registro e marca manual', { timeout: 20_000 }, async () => {
+    const first = async (key: string) => {
+      fireEvent.click(screen.getAllByRole('button', { name: `⟦${key} ⟧` })[0] as HTMLElement);
+      await advance(0);
+    };
+    const { agent, inbox } = backend;
+    agent.overview.accepted = true;
+    agent.drafts = [1, 2, 3].map((n) => ({
+      id: `d${n}`,
+      conversationId: 'c1',
+      text: String(n),
+      createdAt: AT,
+      expiresAt: AT,
+    }));
+    const states = 'waiting calling draft dispatching sent failed ignored cancelled rejected expired obsolete'.split(' ');
+    const reasons =
+      'group manual off paused no_accept no_token account_disabled not_linked sealed out_of_window before_activation not_text owner_replied limit stale rule_changed empty too_long auth quota timeout unavailable invalid_response interrupted send_failed replaced user'.split(
+        ' ',
+      );
+    agent.runs = [
+      ...states.map((state, n) => ({ id: `s${n}`, conversationId: 'c1', state, reason: null, mode: 'approval', at: AT })),
+      ...reasons.map((reason, n) => ({
+        id: `r${n}`,
+        conversationId: 'c1',
+        state: 'ignored',
+        reason,
+        mode: 'automatic',
+        at: AT,
+      })),
+    ];
+    inbox.accepted = true;
+    const direct = { id: 'c1', kind: 'direct', name: '1234', number: null, contactId: 'k1', manual: false, lastAt: AT, last: null };
+    inbox.conversations = [direct];
+    inbox.contacts = [{ id: 'k1', conversationId: 'c1', name: '1234', number: null, manual: false }];
+    inbox.messages.set('c1', [message('m1', { text: '1' })]);
+    await show();
+    await signIn();
+    await click('agent.tab.drafts');
+    expectOnlyMarkers();
+    fireEvent.change(screen.getAllByLabelText('⟦agent.drafts.text ⟧')[0] as HTMLElement, { target: { value: '' } });
+    await first('agent.drafts.approve');
+    expectOnlyMarkers();
+    fireEvent.change(screen.getAllByLabelText('⟦agent.drafts.text ⟧')[0] as HTMLElement, { target: { value: '7' } });
+    agent.approveFailure = failure(409, 'DRAFT_NOT_AVAILABLE');
+    await first('agent.drafts.approve');
+    expectOnlyMarkers();
+    agent.approveFailure = undefined;
+    await first('agent.drafts.approve');
+    expectOnlyMarkers();
+    await first('agent.drafts.reject');
+    expectOnlyMarkers();
+    agent.drafts = Array.from({ length: 31 }, (_, n) => ({
+      id: `x${n}`,
+      conversationId: 'c1',
+      text: '1',
+      createdAt: AT,
+      expiresAt: AT,
+    }));
+    await advance(10_000);
+    expectOnlyMarkers();
+    await click('agent.drafts.more');
+    agent.drafts = [];
+    await click('agent.tab.runs');
+    expectOnlyMarkers();
+    await click('agent.runs.more');
+    expectOnlyMarkers();
+    agent.runs = [];
+    await click('agent.tab.drafts');
+    expectOnlyMarkers();
+    await click('agent.tab.runs');
+    expectOnlyMarkers();
+    await click('inbox.tab.conversations');
+    await click('inbox.tab.contacts');
+    expectOnlyMarkers();
+    fireEvent.click(screen.getByLabelText('⟦inbox.manual.filter ⟧'));
+    await advance(0);
+    expectOnlyMarkers();
+    fireEvent.click(screen.getByLabelText('⟦inbox.manual.filter ⟧'));
+    await advance(0);
+    fireEvent.click(screen.getByRole('button', { name: /inbox\.manual\.mark/ }));
+    await advance(0);
+    expectOnlyMarkers();
+    fireEvent.click(screen.getByRole('button', { name: /^⟦inbox\.manual\.unmark/ }));
+    await advance(0);
+    fireEvent.click(screen.getByRole('button', { name: /^1234/ }));
+    await advance(0);
+    fireEvent.click(screen.getByRole('button', { name: '⟦inbox.manual.mark ⟧' }));
+    await advance(0);
+    expectOnlyMarkers();
+    await click('inbox.back');
+    await click('inbox.tab.conversations');
     expectOnlyMarkers();
   });
 

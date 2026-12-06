@@ -6,10 +6,12 @@ import { usePolling } from '../../shared/polling';
 import { Button } from '../../shared/ui';
 import { AgentNotice, PauseBanner } from './AgentNotice';
 import { type AgentOverview, fetchAgent } from './api';
+import { Drafts } from './Drafts';
 import { Providers } from './Providers';
+import { Runs } from './Runs';
 import { AgentSettings } from './Settings';
 
-const VIEWS = ['settings', 'providers'] as const;
+const VIEWS = ['settings', 'providers', 'drafts', 'runs'] as const;
 type View = (typeof VIEWS)[number];
 const REFRESH_MS = 10_000;
 
@@ -59,8 +61,12 @@ export function AgentPanel({ alerts }: { alerts: Alerts }) {
           </div>
           {view === 'settings' ? (
             <AgentSettings overview={overview} alerts={alerts} onChanged={changed} />
-          ) : (
+          ) : view === 'providers' ? (
             <Providers onFailure={onFailure} onChanged={changed} />
+          ) : view === 'drafts' ? (
+            <Drafts onFailure={onFailure} onChanged={changed} />
+          ) : (
+            <Runs onFailure={onFailure} />
           )}
         </>
       )}

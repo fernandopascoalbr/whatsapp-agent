@@ -1,4 +1,5 @@
 import { authorized } from '../../shared/api';
+import { type Page, PAGE_SIZE } from '../../shared/paging';
 
 export const PROVIDERS = ['anthropic', 'openai'] as const;
 export type Provider = (typeof PROVIDERS)[number];
@@ -9,6 +10,9 @@ export const TOKEN_MIN = 8;
 export const TOKEN_MAX = 512;
 export const DAY_MINUTES = 1440;
 export const MAX_RANGES = 3;
+export const DRAFT_MAX = 4096;
+/** Prazo total da aprovação (o envio pela integração pode levar até 20 s por tentativa). */
+const APPROVE_TIMEOUT_MS = 39_000;
 
 export interface Range {
   start: number;
@@ -80,3 +84,43 @@ export const putCredential = (account: string, provider: Provider, token: string
 
 export const deleteCredential = (account: string, provider: Provider) =>
   authorized(`/api/agent/credentials/${provider}`, { account, method: 'DELETE' });
+
+export interface DraftItem {
+  id: string;
+  conversationId: string;
+  text: string;
+  createdAt: string;
+  expiresAt: string;
+}
+
+export interface RunItem {
+  id: string;
+  conversationId: string;
+  state: string;
+  reason: string | null;
+  mode: Mode;
+  at: string;
+}
+
+const paged = (before?: string) => {
+  const params = new URLSearchParams({ limit: String(PAGE_SIZE) });
+  if (before) params.set('before', before);
+  return params.toString();
+};
+
+export const fetchDrafts = (account: string, before?: string) =>
+  authorized(`/api/agent/drafts?${paged(before)}`, { account }) as Promise<Page<DraftItem>>;
+
+export const approveDraft = (account: string, id: string, text?: string) =>
+  authorized(`/api/agent/drafts/${encodeURIComponent(id)}/approve`, {
+    account,
+    method: 'POST',
+    body: text === undefined ? {} : { text },
+    timeoutMs: APPROVE_TIMEOUT_MS,
+  });
+
+export const rejectDraft = (account: string, id: string) =>
+  authorized(`/api/agent/drafts/${encodeURIComponent(id)}/reject`, { account, method: 'POST' });
+
+export const fetchRuns = (account: string, before?: string) =>
+  authorized(`/api/agent/runs?${paged(before)}`, { account }) as Promise<Page<RunItem>>;

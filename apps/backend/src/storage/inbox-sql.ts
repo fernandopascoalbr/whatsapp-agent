@@ -133,7 +133,7 @@ export async function readConversations(query: Query, accountId: string, page: P
   const args = params(accountId, now);
   const cursor = after(page, args, 'cv.last_at', 'cv.id');
   const { rows } = await query(
-    `SELECT cv.id, cv.kind, cv.group_name, ct.name AS contact_name, ct.number, cv.last_at,
+    `SELECT cv.id, cv.contact_id, cv.kind, cv.group_name, ct.name AS contact_name, ct.number, cv.last_at,
             lm.kind AS last_kind, lm.text AS last_text, lm.origin AS last_origin,
             (mk.number IS NOT NULL) AS manual
      FROM connection c
@@ -153,7 +153,7 @@ export async function readConversations(query: Query, accountId: string, page: P
     kind: row.kind as ConversationItem['kind'],
     name: (row.kind === 'group' ? row.group_name : row.contact_name) as string | null,
     number: row.number as string | null,
-    ...(row.kind === 'direct' ? { manual: row.manual === true } : {}),
+    ...(row.kind === 'direct' ? { contactId: row.contact_id as string, manual: row.manual === true } : {}),
     lastAt: row.last_at as Date,
     last: row.last_kind
       ? { kind: row.last_kind as MessageKind, text: row.last_text as string | null, origin: row.last_origin as string }

@@ -1,8 +1,9 @@
 import { Controller, Delete, Get, HttpCode, Inject, Post } from '@nestjs/common';
-import { type Access, CurrentAccess, stored } from '../accounts/index.js';
+import { type Access, CurrentAccess, OwnAccount, stored } from '../accounts/index.js';
 import { ConnectionsService } from '../connections/index.js';
 
 /** Sessão de WhatsApp da conta do acesso; nenhuma rota recebe conta ou conexão. */
+@OwnAccount()
 @Controller('api/whatsapp/session')
 export class WhatsappController {
   constructor(@Inject(ConnectionsService) private readonly connections: ConnectionsService) {}

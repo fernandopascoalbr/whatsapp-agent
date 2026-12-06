@@ -1,4 +1,4 @@
-export { CurrentAccess, Public, requireOwnRequest } from './access.guard.js';
+export { CurrentAccess, OwnAccount, Public, requireOwnRequest } from './access.guard.js';
 export type { Access } from './access.service.js';
 export { AccountsModule } from './accounts.module.js';
 export { type AdminAction, runAdminCommand } from './admin-command.js';

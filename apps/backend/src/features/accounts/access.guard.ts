@@ -16,12 +16,14 @@ import { type Access, AccessService } from './access.service.js';
 export const COOKIE = 'account_session';
 
 const LEVEL = 'access-level';
-type Level = 'public' | 'signed-in';
+type Level = 'public' | 'signed-in' | 'own';
 
 /** Sem login. */
 export const Public = () => SetMetadata(LEVEL, 'public' satisfies Level);
 /** Qualquer conta autenticada, inclusive com senha provisória. */
 export const SignedIn = () => SetMetadata(LEVEL, 'signed-in' satisfies Level);
+/** Toda conta ativa com senha definitiva, somente sobre o que é dela: a rota usa o acesso. */
+export const OwnAccount = () => SetMetadata(LEVEL, 'own' satisfies Level);
 
 type Authenticated = Request & { access?: Access };
 
@@ -61,6 +63,7 @@ export class AccessGuard implements CanActivate {
     if (access.account.mustChangePassword) {
       throw new ApiException(403, 'PASSWORD_CHANGE_REQUIRED');
     }
+    if (level === 'own') return true;
     // A recusa por papel vem antes de qualquer busca: não revela o que existe.
     if (access.account.role !== 'administrator') throw new ApiException(403, 'FORBIDDEN');
     return true;

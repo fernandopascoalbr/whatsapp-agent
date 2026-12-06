@@ -10,8 +10,11 @@ import { FakeStorage } from './fake-storage.js';
 import { TEST_SECRETS, testEnv } from './test-env.js';
 
 type Method = 'get' | 'post' | 'put' | 'delete';
-/** `webhook`: sem conta; o aviso é autenticado pela origem. */
-type Level = 'public' | 'webhook' | 'signed-in' | 'administrator';
+/**
+ * `webhook`: sem conta; o aviso é autenticado pela origem. `account`: toda conta ativa com senha
+ * definitiva, somente sobre o que é dela.
+ */
+type Level = 'public' | 'webhook' | 'signed-in' | 'account' | 'administrator';
 
 /** Todas as rotas do backend. Rota nova precisa entrar aqui, com o nível de acesso (SC-002). */
 const ROUTES: readonly (readonly [Method, string, Level])[] = [
@@ -22,17 +25,18 @@ const ROUTES: readonly (readonly [Method, string, Level])[] = [
   ['get', '/api/session', 'signed-in'],
   ['delete', '/api/session', 'signed-in'],
   ['put', '/api/session/password', 'signed-in'],
-  ['get', '/api/whatsapp/session', 'administrator'],
-  ['post', '/api/whatsapp/session/pairing', 'administrator'],
-  ['delete', '/api/whatsapp/session', 'administrator'],
-  ['get', '/api/whatsapp/notices', 'administrator'],
+  ['get', '/api/whatsapp/session', 'account'],
+  ['post', '/api/whatsapp/session/pairing', 'account'],
+  ['delete', '/api/whatsapp/session', 'account'],
+  ['get', '/api/whatsapp/notices', 'account'],
   ['get', '/api/accounts', 'administrator'],
   ['post', '/api/accounts', 'administrator'],
   ['put', '/api/accounts/status', 'administrator'],
   ['put', '/api/accounts/password', 'administrator'],
 ];
 
-const PROTECTED = ROUTES.filter(([, , level]) => level === 'signed-in' || level === 'administrator');
+const PROTECTED = ROUTES.filter(([, , level]) => level !== 'public' && level !== 'webhook');
+const ACCOUNT = ROUTES.filter(([, , level]) => level === 'account');
 const ADMINISTRATOR = ROUTES.filter(([, , level]) => level === 'administrator');
 const CHANGES = ROUTES.filter(([method, , level]) => method !== 'get' && level !== 'webhook');
 const EIGHT_HOURS = 8 * 60 * 60 * 1000;
@@ -189,6 +193,23 @@ describe('autorização', () => {
       it('administrador é aceito', async () => {
         await expectAccepted(method, path, await enter());
       });
+    });
+  }
+
+  for (const [method, path] of ACCOUNT) {
+    describe(`${title(method, path)}: conta`, () => {
+      for (const role of ['common', 'administrator'] as const) {
+        it(`${role} com senha definitiva é aceita`, async () => {
+          await expectAccepted(method, path, await enter({ role }));
+        });
+
+        it(`${role} com senha provisória → 403 PASSWORD_CHANGE_REQUIRED, sem efeito`, async () => {
+          const cookie = await enter({ role, mustChangePassword: true });
+          await expectRefused(call(method, path, cookie), 403, 'PASSWORD_CHANGE_REQUIRED', [
+            'findAccess',
+          ]);
+        });
+      }
     });
   }
 

@@ -14,8 +14,6 @@ const QR_1 = 'data:image/png;base64,SENTINELAQR1';
 const LINK_NAME = /^wa-[0-9a-f]{32}$/;
 const CREATE = 'POST /instance/create';
 const EMPTY = { total: 0, lastReceivedAt: null, types: {} };
-/** Papel das contas que operam a própria conexão. */
-const ROLE = 'administrator' as const;
 const A = 'sentinela.ana';
 const B = 'sentinela.bia';
 
@@ -47,8 +45,8 @@ describe('conexão por conta', () => {
   });
 
   /** Conta sem conexão alguma: o que a semente do administrador preserva é descartado. */
-  async function member(name: string = A) {
-    const { id } = await seedAccount(storage, { name, role: ROLE });
+  async function member(name: string = A, role: 'common' | 'administrator' = 'common') {
+    const { id } = await seedAccount(storage, { name, role });
     storage.connections.list = storage.connections.list.filter(
       (connection) => connection.accountId !== id && connection.accountId !== null,
     );
@@ -57,7 +55,7 @@ describe('conexão por conta', () => {
 
   /** Conta com a sessão preservada da 003. */
   async function preserved(state?: string) {
-    const account = await member();
+    const account = await member(A, 'administrator');
     storage.connections.administratorCreated(account.id);
     if (state) evolution.instances.set('operator', state);
     return account;

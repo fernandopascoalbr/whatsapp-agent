@@ -17,7 +17,7 @@ const createBody = (instanceName: string) => ({
   instanceName,
   integration: 'WHATSAPP-BAILEYS',
   qrcode: true,
-  groupsIgnore: true,
+  groupsIgnore: false,
   alwaysOnline: false,
   readMessages: false,
   readStatus: false,
@@ -25,11 +25,13 @@ const createBody = (instanceName: string) => ({
   webhook: {
     url: 'http://backend:3000/webhooks/evolution',
     byEvents: false,
-    base64: false,
+    base64: true,
     headers: { 'x-webhook-secret': TEST_SECRETS.WEBHOOK_SECRET },
     events: ['MESSAGES_UPSERT', 'CONNECTION_UPDATE'],
   },
 });
+
+const GROUP = '120363000000000001@g.us';
 
 const ORIGINAL = { ...TIMEOUTS };
 
@@ -171,6 +173,7 @@ describe('cliente da Evolution: instâncias', () => {
       connect: 20_000,
       logout: 15_000,
       delete: 15_000,
+      group: 3000,
     });
     const timeout = vi.spyOn(AbortSignal, 'timeout');
     await client.checkAvailability();
@@ -180,9 +183,63 @@ describe('cliente da Evolution: instâncias', () => {
     await client.connectInstance(NAME);
     await client.logoutInstance(NAME);
     await client.deleteInstance(NAME);
+    await client.groupSubject(NAME, GROUP);
     expect(timeout.mock.calls.map(([ms]) => ms)).toEqual([
-      3000, 5000, 20000, 5000, 20000, 15000, 15000,
+      3000, 5000, 20000, 5000, 20000, 15000, 15000, 3000,
     ]);
+  });
+
+  it('criação pede grupos e imagens em base64, como no contrato', async () => {
+    await client.createInstance(NAME);
+    expect(evolution.createBody).toMatchObject({
+      groupsIgnore: false,
+      webhook: { base64: true },
+    });
+  });
+
+  describe('nome do grupo', () => {
+    const route = `GET /group/findGroupInfos/${NAME}?groupJid=${encodeURIComponent(GROUP)}`;
+
+    it('lê somente o subject', async () => {
+      evolution.groups.set(GROUP, 'SENTINELA-GRUPO');
+      expect(await client.groupSubject(NAME, GROUP)).toBe('SENTINELA-GRUPO');
+      expect(evolution.routes()).toEqual([route]);
+    });
+
+    it.each([
+      ['grupo desconhecido (404)', () => {}],
+      ['subject que não é texto', () => evolution.groups.set(GROUP, { x: 1 })],
+      ['subject vazio', () => evolution.groups.set(GROUP, '  ')],
+      ['erro do servidor', () => evolution.routeStatus.set('GET /group/', 500)],
+    ])('%s: sem nome e sem repassar a resposta', async (_name, arrange) => {
+      arrange();
+      expect(await client.groupSubject(NAME, GROUP)).toBeNull();
+    });
+
+    it('prazo de 3 s esgotado: sem nome', async () => {
+      TIMEOUTS.group = 50;
+      evolution.groups.set(GROUP, 'SENTINELA-GRUPO');
+      evolution.hold(route);
+      expect(await client.groupSubject(NAME, GROUP)).toBeNull();
+    });
+
+    it('integração fora: sem nome', async () => {
+      await evolution.stop();
+      try {
+        expect(await client.groupSubject(NAME, GROUP)).toBeNull();
+      } finally {
+        await evolution.start();
+      }
+    });
+  });
+
+  it('envio de texto falso responde com key.id', async () => {
+    const response = await fetch(`${evolution.url}/message/sendText/${NAME}`, {
+      method: 'POST',
+      headers: { apikey: TEST_SECRETS.EVOLUTION_API_KEY, 'content-type': 'application/json' },
+      body: JSON.stringify({ number: '5511900000001', text: 'oi' }),
+    });
+    expect(((await response.json()) as { key: { id: string } }).key.id).toMatch(/^SENTINELA-ENVIO-/);
   });
 
   it('prazo esgotado: o pedido fica sem confirmação e ainda pode ser executado depois', async () => {

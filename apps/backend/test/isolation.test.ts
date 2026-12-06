@@ -183,6 +183,23 @@ describe('isolamento entre contas', () => {
     }
   });
 
+  it('US2.7: o acesso de A com o nome de B não lê nem altera nada de B', async () => {
+    const { a, b } = await everyone();
+    const name = await connected(b);
+    await notify(name);
+    const before = snapshot(b);
+    storage.calls = [];
+    evolution.calls = [];
+    for (const [method, path] of OPERATIONS) {
+      const response = await call(method, path, a).set('x-account-name', b.name);
+      expect(response.status).toBe(409);
+      expect(response.body).toEqual({ error: { code: 'ACCOUNT_CHANGED' } });
+    }
+    expect(snapshot(b)).toEqual(before);
+    expect(evolution.calls).toEqual([]);
+    expect((await call('get', '/api/whatsapp/session', b)).body).toEqual({ state: 'connected' });
+  });
+
   it('US2.3: a gestão de contas não traz informação alguma sobre conexões', async () => {
     const { admin, a } = await everyone();
     const name = await connected(a);

@@ -1,6 +1,6 @@
 import { Body, Controller, Delete, Get, HttpCode, Inject, Post, Put, Res } from '@nestjs/common';
 import type { Response } from 'express';
-import { COOKIE, CurrentAccess, Public, SignedIn } from './access.guard.js';
+import { COOKIE, CurrentAccess, Public, SignedIn, WithoutScreenAccount } from './access.guard.js';
 import { type Access, ACCESS_SECONDS, AccessService, identity } from './access.service.js';
 
 // Sem `Secure`: o acesso é HTTP, somente em loopback (research R10 da 001).
@@ -23,6 +23,7 @@ export class SessionController {
 
   @Get()
   @SignedIn()
+  @WithoutScreenAccount()
   current(@CurrentAccess() access: Access) {
     return identity(access.account);
   }

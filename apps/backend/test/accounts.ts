@@ -1,12 +1,14 @@
 /** Contas sintéticas semeadas no armazenamento falso, e o login delas pela API. */
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import request from 'supertest';
+import Test from 'supertest/lib/test.js';
 import { expect } from 'vitest';
 import { hashPassword } from '../src/features/accounts/index.js';
 import type { Role, StoredAccount } from '../src/storage/accounts.js';
 import type { FakeStorage } from './fake-storage.js';
 
 export const HEADER = ['x-requested-with', 'whatsapp-agent'] as const;
+export const NAME_HEADER = 'x-account-name';
 export const PASSWORD = 'SENTINELA-senha-sintetica';
 export const ADMIN = 'sentinela.admin';
 export const COMMON = 'sentinela.comum';
@@ -43,6 +45,22 @@ export async function seedAccount(storage: FakeStorage, seed: Seed = {}): Promis
   return account;
 }
 
+/**
+ * Cada cookie obtido por `signIn` carrega o nome da conta: o pedido que o envia leva também
+ * `x-account-name`, como a tela. Um teste que quer outro valor, ou nenhum, o troca ou o remove
+ * (`.set(NAME_HEADER, ...)`, `.unset(NAME_HEADER)`) depois de enviar o cookie.
+ */
+const namesByCookie = new Map<string, string>();
+const originalSet = Test.prototype.set as (...args: unknown[]) => Test;
+Test.prototype.set = function (this: Test, ...args: unknown[]) {
+  const result = originalSet.apply(this, args);
+  const name = typeof args[0] === 'string' && args[0].toLowerCase() === 'cookie'
+    ? namesByCookie.get(String(args[1]))
+    : undefined;
+  if (name !== undefined) originalSet.call(this, NAME_HEADER, name);
+  return result;
+} as typeof Test.prototype.set;
+
 export const login = (app: NestExpressApplication, body: unknown) =>
   request(app.getHttpServer())
     .post('/api/session')
@@ -57,7 +75,9 @@ export async function signIn(
 ): Promise<string> {
   const response = await login(app, { name, password });
   expect(response.status).toBe(200);
-  return String(response.headers['set-cookie']).split(';')[0] as string;
+  const cookie = String(response.headers['set-cookie']).split(';')[0] as string;
+  namesByCookie.set(cookie, String(response.body.name));
+  return cookie;
 }
 
 /** Semeia a conta e entra com ela. */

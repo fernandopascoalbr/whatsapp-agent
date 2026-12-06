@@ -3,7 +3,7 @@ import type { NestExpressApplication } from '@nestjs/platform-express';
 import request from 'supertest';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createApp } from '../src/app.js';
-import { COMMON, HEADER, login, PASSWORD, seedAccount, type Seed, signedIn } from './accounts.js';
+import { COMMON, HEADER, login, NAME_HEADER, PASSWORD, seedAccount, type Seed, signedIn } from './accounts.js';
 import { captureOutput, type Capture } from './capture-output.js';
 import { FakeEvolution } from './fake-evolution.js';
 import { FakeStorage } from './fake-storage.js';
@@ -175,6 +175,42 @@ describe('autorização', () => {
       });
     });
   }
+
+  describe('nome da conta da tela (US2.7)', () => {
+    const SCREEN = PROTECTED.filter(([method, path]) => title(method, path) !== 'GET /api/session');
+
+    it('GET /api/session dispensa o nome, e o devolve', async () => {
+      const cookie = await enter();
+      const response = await call('get', '/api/session', cookie).unset(NAME_HEADER);
+      expect(response.status).toBe(200);
+    });
+
+    for (const [method, path] of SCREEN) {
+      it(`${title(method, path)} sem o nome, ou com outro → 409 ACCOUNT_CHANGED, sem efeito`, async () => {
+        const cookie = await enter({ role: 'administrator' });
+        const absent = call(method, path, cookie).unset(NAME_HEADER).send(BODIES[title(method, path)]);
+        await expectRefused(absent, 409, 'ACCOUNT_CHANGED', ['findAccess']);
+        for (const other of ['outra.conta', COMMON.toUpperCase(), '']) {
+          const wrong = call(method, path, cookie)
+            .set(NAME_HEADER, other)
+            .send(BODIES[title(method, path)]);
+          storage.accounts.calls = [];
+          await expectRefused(wrong, 409, 'ACCOUNT_CHANGED', ['findAccess']);
+        }
+      });
+
+      it(`${title(method, path)}: a recusa do nome vem antes da senha provisória e do papel`, async () => {
+        const cookie = await enter({ role: 'common', mustChangePassword: true });
+        const wrong = call(method, path, cookie).set(NAME_HEADER, 'outra.conta');
+        await expectRefused(wrong, 409, 'ACCOUNT_CHANGED', ['findAccess']);
+      });
+
+      it(`${title(method, path)}: sem acesso, a recusa continua 401`, async () => {
+        const wrong = call(method, path).set(NAME_HEADER, 'outra.conta');
+        await expectRefused(wrong, 401, 'UNAUTHORIZED', []);
+      });
+    }
+  });
 
   for (const [method, path] of ADMINISTRATOR) {
     describe(`${title(method, path)}: papel`, () => {

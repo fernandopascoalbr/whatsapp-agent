@@ -181,12 +181,21 @@ export async function notices(context, cookie, account) {
 const SENDER = `
 const events = JSON.parse(process.argv[1]);
 const instance = process.argv[2];
-const results = await Promise.all(events.map(async (event) => {
+const results = await Promise.all(events.map(async (event, index) => {
   const started = Date.now();
+  // Aviso de mensagem válido e sintético: só conta, pois ninguém aceitou a coleta.
+  const data = event === 'messages.upsert'
+    ? {
+        key: { id: 'AV-' + Date.now() + '-' + index, remoteJid: '5500000000000@s.whatsapp.net', fromMe: false },
+        messageType: 'conversation',
+        messageTimestamp: Math.floor(Date.now() / 1000),
+        message: { conversation: 'SENTINELA-CONTEUDO' },
+      }
+    : { texto: 'SENTINELA-CONTEUDO' };
   const response = await fetch('http://127.0.0.1:3000/webhooks/evolution', {
     method: 'POST',
     headers: { 'content-type': 'application/json', 'x-webhook-secret': process.env.WEBHOOK_SECRET },
-    body: JSON.stringify({ event, instance, data: { texto: 'SENTINELA-CONTEUDO' }, date_time: 'x' }),
+    body: JSON.stringify({ event, instance, data, date_time: 'x' }),
     signal: AbortSignal.timeout(20000),
   });
   const body = await response.text();

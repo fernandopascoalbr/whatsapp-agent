@@ -11,6 +11,7 @@ export const SCENARIOS = [
   'atualizacao',
   'atualizacao-002',
   'atualizacao-003',
+  'atualizacao-004',
   'novo',
   'indisponibilidade',
   'prazo',

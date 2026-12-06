@@ -10,7 +10,9 @@ export const rows = (...list: Record<string, unknown>[]): Promise<Answer> =>
 
 /** Armazenamento já na versão esperada: nada a aplicar. */
 export const upToDate: Responder = (sql) =>
-  /FROM schema_migration/.test(sql) ? rows({ version: 1 }, { version: 2 }, { version: 3 }) : rows();
+  /FROM schema_migration/.test(sql)
+    ? rows({ version: 1 }, { version: 2 }, { version: 3 }, { version: 4 })
+    : rows();
 
 export class FakeClient extends EventEmitter {
   sent: string[] = [];

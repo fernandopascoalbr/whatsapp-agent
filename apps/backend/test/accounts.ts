@@ -38,6 +38,8 @@ export async function seedAccount(storage: FakeStorage, seed: Seed = {}): Promis
     createdAt: new Date(),
   };
   storage.accounts.accounts.push(account);
+  // Como na criação pelo comando: o administrador nasce com a conexão `operator`.
+  if (role === 'administrator') storage.connections.administratorCreated(account.id);
   return account;
 }
 

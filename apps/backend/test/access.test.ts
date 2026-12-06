@@ -291,4 +291,35 @@ describe('acesso por conta', () => {
       });
     }
   });
+
+  describe('alteração durante a conferência da senha atual (US4.6)', () => {
+    for (const [label, end] of [
+      ['saída', () => storage.accounts.accesses.clear()],
+      [
+        'expiração',
+        () => {
+          for (const access of storage.accounts.accesses.values()) access.expiresAt = new Date(0);
+        },
+      ],
+    ] as const) {
+      it(`${label}: a troca recebe 401 e a senha é mantida`, async () => {
+        const account = await seedAccount(storage, { role: 'common' });
+        const hash = account.passwordHash;
+        const cookie = await session(COMMON);
+        const find = storage.accounts.findByName.bind(storage.accounts);
+        vi.spyOn(storage.accounts, 'findByName').mockImplementation(async (name) => {
+          const found = await find(name);
+          end();
+          return found;
+        });
+        const response = await request(app.getHttpServer())
+          .put('/api/session/password')
+          .set(...HEADER)
+          .set('cookie', cookie)
+          .send({ currentPassword: PASSWORD, newPassword: 'SENTINELA-senha-nova' });
+        expectRefused(response, 401, 'UNAUTHORIZED');
+        expect(account.passwordHash).toBe(hash);
+      });
+    }
+  });
 });

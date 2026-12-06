@@ -141,7 +141,10 @@ intercalação forçada com a chegada de mensagens.
 8. **Dado** uma mensagem chegando enquanto a conta é desativada (intercalação forçada), **Quando**
    terminam, **Então** ou foi guardada antes da desativação ou foi descartada; nunca guardada depois
    dela.
-9. **Dado** a troca da própria senha pela dona, **Quando** concluída, **Então** o conteúdo permanece
+9. **Dado** uma redefinição cuja gravação da senha falha (acesso do administrador vencido ou
+   armazenamento fora, forçado entre os passos), **Quando** termina, **Então** o conteúdo continua
+   legível pela dona com a senha antiga, e nada ficou selado pela metade.
+10. **Dado** a troca da própria senha pela dona, **Quando** concluída, **Então** o conteúdo permanece
    legível (quem troca conhece a senha antiga). A recuperação do administrador pelo terminal
    (`admin:recover`) também não sela: quem a executa já controla os dados (003).
 
@@ -157,8 +160,9 @@ intercalação forçada com a chegada de mensagens.
    aceita inteiros de 1 a 180; outros valores são recusados sem alterar nada.
 2. **Dado** conteúdo com horário mais antigo que o prazo, **Quando** a dona consulta, **Então** ele não
    aparece em nenhuma rota, mesmo antes do apagamento físico; **Quando** passa até 1 hora do
-   vencimento, **Então** já foi apagado do armazenamento (mensagens, imagens, e conversas e contatos
-   que ficaram sem mensagem), o que `pnpm check:retention` confirma.
+   vencimento, **Então** já foi apagado (FR-022: mensagens, imagens, e conversas e contatos que ficaram
+   sem mensagem, removidos das tabelas, sem arquivo à parte), o que `pnpm check:retention` confirma
+   nesse sentido e somente nele.
 3. **Dado** conteúdo selado, **Quando** vence, **Então** é apagado do mesmo modo.
 4. **Dado** a redução do prazo, **Quando** a dona confirma (a tela diz o que será apagado), **Então**
    o que passou do novo prazo é apagado e sai de todas as rotas; aumentar o prazo não traz de volta o
@@ -270,7 +274,8 @@ intercalação forçada com a chegada de mensagens.
   na conexão, no mesmo ato que confere o vínculo (sem intervalo observável).
 - **FR-002**: Cada mensagem MUST ser única por conexão e identificador de mensagem; repetição MUST
   NOT duplicar nem recontar avisos. Contato e conversa MUST ser únicos por conexão sob chegadas
-  simultâneas. A ordem exibida MUST ser a do horário da mensagem.
+  simultâneas. A ordem exibida MUST ser a do horário da mensagem, limitado ao instante da chegada (horário
+  futuro vale como o da chegada); a retenção MUST medir pelo horário limitado assim.
 - **FR-003**: Mensagem com horário anterior ao início do vínculo vigente MUST NOT ser guardada.
   O histórico anterior à conexão MUST NOT ser importado em nenhum caso. Mensagem com a coleta
   inativa (sem aceite, conta desativada) MUST NOT ser guardada nem retida para depois.
@@ -279,7 +284,10 @@ intercalação forçada com a chegada de mensagens.
   individuais e de grupos por N dias; quem administra a máquina alcança tecnicamente os dados; a
   redefinição da senha por outra pessoa sela o histórico; edição e "apagar para todos" não são
   refletidos. Em pareamento novo, a confirmação de 004 FR-009 MUST incluir isso e valer como aceite.
-  O aceite é por conexão, registrado com a data.
+  O aceite é por conexão, registrado com a data e a versão do texto; mudança relevante do texto MUST
+  exigir novo aceite, e até lá a coleta pausa (como sem aceite). Conexão `operator` sem dono (sem
+  administrador) MUST NOT coletar. Desconectar e parear de novo mantém retenção e aceite, e o pareamento
+  novo repete a confirmação ampliada.
 - **FR-005**: Toda rota da caixa de entrada MUST derivar a conexão do acesso autenticado (nenhuma recebe
   conta ou conexão), exigir conta ativa com senha definitiva e `x-account-name` (004), e MUST
   responder igual (404) a item inexistente e a item de outra conta. Nada de uma conta MUST aparecer
@@ -293,10 +301,17 @@ intercalação forçada com a chegada de mensagens.
   enviar texto de 1 a 4.096 caracteres; guardar a mensagem como enviada somente depois da confirmação
   da integração; tratar prazo vencido como "sem confirmação" sem reenviar; ser idempotente por
   chave de envio criada pela tela; aceitar no máximo 20 envios por minuto por conexão; não acionar a
-  integração quando recusada; reconciliar o aviso da própria mensagem sem duplicar.
-- **FR-009**: Redefinir a senha de uma conta (por outra pessoa, 004 FR-010) MUST selar, no mesmo ato
-  que encerra o vínculo e antes de a senha provisória ser gravada, todo o conteúdo já guardado da
-  conta. Conteúdo selado MUST NOT ser legível por rota alguma nem pela nova senha, e MUST ser apagado
+  integração quando recusada; reconciliar o aviso da própria mensagem sem duplicar, casando pelo identificador de mensagem que a
+  integração devolve ao confirmar; o aviso que chegar antes da confirmação MUST ser guardado sem
+  duplicar e a confirmação o reconhece (resulta uma só mensagem). A chave de envio vale 24 horas;
+  a mesma chave com texto diferente MUST ser recusada; envio recusado pelo limite de 20 por minuto
+  conta no limite, e o recusado por validação não conta.
+- **FR-009**: Redefinir a senha de uma conta (por outra pessoa, 004 FR-010) MUST selar todo o conteúdo
+  já guardado da conta, e a selagem, o encerramento do vínculo (na parte que a plataforma controla:
+  vínculo deixa de ser vigente) e a gravação da senha provisória MUST valer como um efeito único,
+  tudo ou nada: se a gravação da senha falhar (acesso do administrador vencido, armazenamento fora),
+  nada é selado e o vínculo vigente não é alterado por esta parte; o que a 004 faz na integração
+  segue as regras dela. Conteúdo selado MUST NOT ser legível por rota alguma nem pela nova senha, e MUST ser apagado
   no prazo normal. Mensagem concorrente MUST ficar selada ou ser recusada. A redefinição que a 004
   recusa MUST NOT selar. A resposta MUST NOT revelar se havia conteúdo. Troca da própria senha e
   `admin:recover` MUST NOT selar. A caixa de entrada MUST mostrar a data da última redefinição.
@@ -309,10 +324,14 @@ intercalação forçada com a chegada de mensagens.
   mensagem. Conteúdo vencido MUST deixar de ser legível imediatamente e MUST ser apagado em até 1
   hora, e em até 5 minutos depois de o armazenamento voltar. Conversas e contatos sem mensagem MUST
   ser removidos. Redução MUST exigir confirmação. Só a dona altera.
-- **FR-013**: A dona MUST poder apagar todo o histórico da conexão, com confirmação; isso apaga também o
+- **FR-013**: (Retenção alterada ou "apagar tudo" durante uma varredura vale a partir da confirmação:
+  mensagens que chegam depois seguem o novo prazo.) A dona MUST poder apagar todo o histórico da conexão, com confirmação; isso apaga também o
   conteúdo selado e preserva conexão, retenção, aceite e avisos.
-- **FR-014**: Mídia: guarda-se o arquivo somente de imagens (JPEG, PNG, WebP verificadas pelo
-  conteúdo) de até 2 MB, até 200 MB por conexão; demais mídias guardam só tipo, tamanho e legenda.
+- **FR-014**: Mídia: guarda-se o arquivo, dentro do armazenamento da aplicação (sem volume, pasta ou
+  serviço novo; o arquivo sai junto com a mensagem, como parte do prazo de FR-012), somente de imagens (JPEG, PNG, WebP verificadas pelo
+  conteúdo; WebP animado ou enviado como figurinha é figurinha, sem arquivo) de até 2 MB
+  medidos sobre o arquivo recebido, antes de decodificar, e de no máximo 4.096 por 4.096 pixels
+  conferidos sem decodificar a imagem inteira, até 200 MB por conexão; demais mídias guardam só tipo, tamanho e legenda.
   Imagem não guardada MUST manter a mensagem e indicar o motivo por código. A entrega da imagem MUST
   exigir acesso válido da dona, nunca ser executável pelo navegador e nunca ser servida de um
   endereço público. Nenhuma mídia é enviada pela plataforma.
@@ -323,7 +342,8 @@ intercalação forçada com a chegada de mensagens.
   atributos próprios depois (como "resposta manual"). Nenhuma tela, rota ou configuração do agente
   existe nesta feature.
 - **FR-017**: Conteúdo, nomes e números MUST NOT aparecer em logs, mensagens de erro, URLs, títulos de
-  página ou respostas de erro. Testes, fixtures e documentação MUST usar dados sintéticos. Dados de
+  página ou respostas de erro. A proteção do log do `postgres` e do `appdb` (001 T059) MUST continuar valendo com conteúdo
+  real, inclusive em instruções que falham. Testes, fixtures e documentação MUST usar dados sintéticos. Dados de
   mensagens MUST NOT sair para serviço externo; a única comunicação externa com mensagens continua a
   da Evolution com o WhatsApp. O que o aviso traz além do necessário MUST ser descartado.
 - **FR-018**: Armazenamento fora MUST responder 503 em até 4 s, sem guardar nem contar nada e sem
@@ -336,7 +356,18 @@ intercalação forçada com a chegada de mensagens.
   gravadas", quem chama o quê, comunicações com conteúdo, selagem, apagamento); `docs/glossary.md`
   (termos e textos novos); `docs/validacao-final.md` (pendências humanas); `docs/decisoes.md`;
   `docs/roadmap.md`; `docs/organization.md` se a área nova exigir; e `pnpm check:retention` (declarar
-  o conteúdo permitido, reprovar o resto, e verificar o apagamento por prazo).
+  o conteúdo permitido, reprovar o resto, e verificar o apagamento por prazo). Em
+  `docs/validacao-final.md` e `docs/architecture.md` MUST constar o que `check:retention` NÃO prova:
+  resíduo físico no armazenamento (FR-022), cópias fora do prazo da 005 (identificadores de contatos
+  em `evolution_instances`, que seguem a vida da conexão e só saem com `pnpm env:clean` ou ao
+  remover a instância) e conteúdo no celular ou no WhatsApp. A promessa de retenção mostrada na tela
+  MUST declarar esse limite dos identificadores.
+- **FR-022**: **Apagado** significa removido das tabelas do armazenamento da aplicação (mensagens,
+  imagens, conversas, contatos) e ausente de toda rota. A plataforma não compacta nem reescreve o
+  armazenamento: o espaço é reaproveitado e a limpeza automática rotineira do banco o recupera; restos
+  físicos (páginas ainda não reaproveitadas, registro de transações) podem existir até lá e somem com
+  `pnpm env:clean`, risco declarado. Não há backup nem exportação fora dos volumes locais, e
+  nenhum volume novo é criado: `check:env` continua reprovando volume fora do desenho.
 
 ### Substituições de requisitos anteriores
 
@@ -377,15 +408,21 @@ imagens; separar conversas por número; notificações.
 - **SC-003**: Depois de qualquer redefinição, 0 itens anteriores legíveis em todas as rotas, inclusive
   com intercalação forçada de chegada de mensagem.
 - **SC-004**: Com conta desativada ou sem aceite, 0 mensagens guardadas.
-- **SC-005**: Conteúdo vencido ilegível imediatamente e apagado em até 1 hora; `pnpm check:retention`
-  comprova; prazo de 1 a 180 aceito, fora disso recusado.
+- **SC-005**: Conteúdo vencido ilegível imediatamente e apagado (definição de FR-022) em até 1 hora;
+  `pnpm check:retention` comprova a ausência de linhas vencidas, e não o resíduo físico (FR-022);
+  prazo de 1 a 180 aceito, fora disso recusado.
 - **SC-006**: Resposta manual: 0 envios em grupo, 1 mensagem por chave de envio, 0 mensagens "enviadas"
   sem confirmação.
-- **SC-007**: Varredura dos logs de testes encontra 0 ocorrências de conteúdo, nome ou número sintético.
+- **SC-007**: Durante o `verify:real` e em erros forçados (violação de unicidade, 503, aviso
+  malformado), a varredura dos logs de todos os serviços (appdb, backend, nginx, Evolution, postgres)
+  encontra 0 ocorrências de conteúdo, nome ou número sintético, com conteúdo real passando pelo
+  ambiente.
 - **SC-008**: Textos novos em inglês e espanhol, revisão humana registrada como pendência.
 - **SC-009**: `pnpm verify` e `pnpm verify:real` (cenário de caixa de entrada com a Evolution real e
   dados sintéticos) passam.
-- **SC-010**: Primeira página de conversas ou mensagens em até 2 s com 50.000 mensagens.
+- **SC-010**: Teste automatizado no `pnpm verify`, com 50.000 mensagens sintéticas em uma conexão no
+  armazenamento real do `test:storage` (ambiente descartável, máquina de desenvolvimento), mede a
+  primeira página de conversas e de mensagens em até 2 s.
 
 ## Assumptions
 
@@ -398,6 +435,8 @@ imagens; separar conversas por número; notificações.
 - Conta nova não tem conteúdo; a selagem a atinge só se houver.
 - A dona que esquece a senha perde o acesso ao histórico (selado) mas mantém as mensagens no celular;
   é custo aceito pelo ganho em privacidade.
+- Fica como pendência humana, para a 008, a revisão jurídica e da base legal (por exemplo LGPD) de
+  guardar conteúdo de terceiros; consta em `docs/validacao-final.md` e não bloqueia o merge.
 - Pendências humanas, que não bloqueiam o merge: receber e responder mensagens com número real em
   uma conta; conferir no uso real a retenção; revisar textos em inglês e espanhol; conferir que o
   histórico selado não aparece depois de redefinir a senha de uma conta real.

@@ -18,6 +18,7 @@ import {
 
 const browserLocale = (locale: Locale) => (locale === 'es' ? 'es-ES' : 'en-US');
 const other = (locale: Locale): Locale => (locale === 'en' ? 'es' : 'en');
+const INBOX_TABS = ['conversations', 'contacts', 'media', 'settings'] as const;
 const NAMES = { en: 'English', es: 'Español' };
 
 /** O controle com foco: nome acessível e se o foco aparece. */
@@ -89,12 +90,13 @@ for (const locale of LOCALES) {
         text(locale, row === 2 ? 'accounts.reactivate' : 'accounts.deactivate'),
         text(locale, 'accounts.newPassword'),
       ]);
-      expect(await tabThrough(page, 18)).toEqual([
+      expect(await tabThrough(page, 22)).toEqual([
         NAMES.en,
         NAMES.es,
         text(locale, 'account.signOut'),
         text(locale, 'session.pair'),
         text(locale, 'session.disconnect'),
+        ...INBOX_TABS.map((name) => text(locale, `inbox.tab.${name}`)),
         text(locale, 'accounts.name'),
         text(locale, 'accounts.password'),
         text(locale, 'accounts.create'),
@@ -182,12 +184,13 @@ for (const locale of LOCALES) {
       await page.goto('/');
       await signIn(page, locale, ACCOUNTS.common.name);
       await expect(page.getByTestId('session-state')).toBeVisible();
-      expect(await tabThrough(page, 9)).toEqual([
+      expect(await tabThrough(page, 13)).toEqual([
         NAMES.en,
         NAMES.es,
         text(locale, 'account.signOut'),
         text(locale, 'session.pair'),
         text(locale, 'session.disconnect'),
+        ...INBOX_TABS.map((name) => text(locale, `inbox.tab.${name}`)),
         ...passwordForm,
       ]);
       await button(page, locale, 'session.pair').focus();
@@ -206,6 +209,41 @@ for (const locale of LOCALES) {
       await row.getByRole('button', { name: text(locale, 'accounts.cancel') }).click();
       await expect(row.getByText(text(locale, 'accounts.confirmReset'))).toHaveCount(0);
       expect(api.requests.some((url) => url.endsWith('/api/accounts/password'))).toBe(false);
+    });
+
+    test('caixa de entrada só com o teclado: responder e reduzir a retenção com confirmação', async ({
+      page,
+      api,
+    }) => {
+      api.account = { ...ACCOUNTS.administrator };
+      api.session = 'connected';
+      api.fillInbox();
+      await page.goto('/');
+      await page.getByRole('button', { name: /C{32}/ }).focus();
+      await page.keyboard.press('Enter');
+      const reply = page.getByLabel(text(locale, 'inbox.compose.label'), { exact: true });
+      await reply.focus();
+      await page.keyboard.type('1234');
+      await page.keyboard.press('Tab');
+      expect((await focused(page))?.visible).toBe(true);
+      await page.keyboard.press('Enter');
+      await expect.poll(() => api.inbox.sent.length).toBe(1);
+      expect(api.inbox.sent[0]?.key).toMatch(/^[0-9a-f-]{36}$/);
+
+      await button(page, locale, 'inbox.tab.settings').focus();
+      await page.keyboard.press('Enter');
+      const days = page.getByLabel(text(locale, 'inbox.settings.days'), { exact: true });
+      await days.fill('5');
+      await page.keyboard.press('Enter');
+      const cancel = button(page, locale, 'inbox.settings.cancel');
+      await expect(cancel).toBeFocused();
+      await page.keyboard.press('Enter');
+      expect(api.inbox.retentionPuts).toEqual([]);
+      await days.fill('5');
+      await page.keyboard.press('Enter');
+      await page.keyboard.press('Shift+Tab');
+      await page.keyboard.press('Enter');
+      await expect.poll(() => api.inbox.retentionPuts).toEqual([{ days: 5, confirm: true }]);
     });
 
     test('alertas e orientação são anunciados', async ({ page, api }) => {

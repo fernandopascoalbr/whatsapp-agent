@@ -3,7 +3,13 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
-import { findNoticesProblems, MIGRATIONS, runCheckRetention } from '../scripts/check-retention.mjs';
+import {
+  findNoticesProblems,
+  inventoryProblems,
+  MIGRATIONS,
+  rowProblems,
+  runCheckRetention,
+} from '../scripts/check-retention.mjs';
 
 const TABLES = ['Message', 'MessageUpdate', 'Media', 'Contact', 'Chat', 'Label', 'IsOnWhatsapp'];
 
@@ -15,6 +21,41 @@ const NOTICES = {
 };
 
 const DATABASES = ['app', 'postgres'];
+const ts = 'timestamp(3) with time zone';
+const NEW_TABLES = {
+  contact: [
+    ['contact_pkey', 'contact_key'],
+    { id: 'uuid', connection_id: 'uuid', seal: 'integer', number: 'text', name: 'text', created_at: ts },
+  ],
+  conversation: [
+    ['conversation_pkey', 'conversation_contact_key', 'conversation_group_key', 'conversation_list'],
+    {
+      id: 'uuid', connection_id: 'uuid', seal: 'integer', kind: 'text', contact_id: 'uuid',
+      group_jid: 'text', group_name: 'text', group_name_at: ts, last_at: ts,
+    },
+  ],
+  message: [
+    ['message_pkey', 'message_external_key', 'message_send_key', 'message_thread', 'message_media', 'message_expiry', 'message_quota'],
+    {
+      id: 'uuid', connection_id: 'uuid', conversation_id: 'uuid', seal: 'integer', external_id: 'text',
+      at: ts, origin: 'text', kind: 'text', text: 'text', text_truncated: 'boolean', author_name: 'text',
+      author_number: 'text', media_bytes: 'bigint', media_state: 'text', media_reason: 'text',
+      image_mime: 'text', image_bytes: 'integer', image_width: 'integer', image_height: 'integer',
+      send_state: 'text', send_error: 'text', send_key: 'uuid', send_key_at: ts,
+    },
+  ],
+  image_file: [['image_file_pkey'], { message_id: 'uuid', data: 'bytea' }],
+};
+const INBOX_INVENTORY = [
+  ...Object.entries({ retention_days: 'smallint', accepted_version: 'smallint', accepted_at: ts, collect_from: ts, seal: 'integer', erase_seal: 'integer', sealed_at: ts }).map(
+    ([column, type]) => `column|public.connection.${column}|${type}`,
+  ),
+  ...Object.entries(NEW_TABLES).flatMap(([name, [indexes, columns]]) => [
+    `relation|public.${name}|r`,
+    ...indexes.map((index) => `relation|public.${index}|i`),
+    ...Object.entries(columns).map(([column, type]) => `column|public.${name}.${column}|${type}`),
+  ]),
+];
 const INVENTORY = [
   'schema|public',
   'relation|public.notice|r',
@@ -61,11 +102,16 @@ const INVENTORY = [
   'column|public.login_attempt.pending_at|timestamp(3) with time zone[]',
   'column|public.login_attempt.locked_until|timestamp(3) with time zone',
   'column|public.login_attempt.expires_at|timestamp(3) with time zone',
+  ...INBOX_INVENTORY,
   'largeobjects|0',
 ];
 const ROWS = {
   'public.notice': 2,
-  'public.schema_migration': 4,
+  'public.schema_migration': 5,
+  'public.contact': 6,
+  'public.conversation': 7,
+  'public.message': 8,
+  'public.image_file': 1,
   'public.connection': 3,
   'invalid|public.connection.link_name': 0,
   'invalid|public.connection.link_state': 0,
@@ -82,6 +128,12 @@ const ROWS = {
   'invalid|public.notice.type': 0,
   'invalid|public.notice.count': 0,
   'invalid|public.schema_migration': 0,
+  'invalid|public.connection.retention_days': 0,
+  'invalid|public.message.origin': 0,
+  'invalid|public.message.kind': 0,
+  'invalid|public.message.at': 0,
+  'invalid|public.conversation.messages': 0,
+  'invalid|public.contact.conversations': 0,
 };
 
 /** Respostas do `psql` do appdb, pelo soquete local. */
@@ -197,11 +249,15 @@ describe('check:retention no armazenamento da aplicação', () => {
     const { code, text } = await run();
     assert.equal(code, 0, text);
     assert.match(text, /appdb: app\.public\.notice: 2 linha/);
-    assert.match(text, /appdb: app\.public\.schema_migration: 4 linha/);
+    assert.match(text, /appdb: app\.public\.schema_migration: 5 linha/);
     assert.match(text, /appdb: app\.public\.connection: 3 linha/);
     assert.match(text, /appdb: app\.public\.account: 4 linha/);
     assert.match(text, /appdb: app\.public\.access: 5 linha/);
     assert.match(text, /appdb: app\.public\.login_attempt: 6 linha/);
+    assert.match(text, /appdb: app\.public\.contact: 6 linha/);
+    assert.match(text, /appdb: app\.public\.conversation: 7 linha/);
+    assert.match(text, /appdb: app\.public\.message: 8 linha/);
+    assert.match(text, /appdb: app\.public\.image_file: 1 linha/);
   });
 
   const extra = (line) => ({ inventory: [...INVENTORY, line] });
@@ -248,6 +304,21 @@ describe('check:retention no armazenamento da aplicação', () => {
     ['nome de vínculo fora do formato', rows({ 'invalid|public.connection.link_name': 2 }), /app\.public\.connection\.link_name: 2/],
     ['situação de vínculo não declarada', rows({ 'invalid|public.connection.link_state': 1 }), /app\.public\.connection\.link_state: 1/],
     ['vínculo com nome sem situação ou o contrário', rows({ 'invalid|public.connection.link': 1 }), /app\.public\.connection\.link: 1/],
+    ['tabela fora do declarado (message_body)', extra('relation|public.message_body|r'), /app\.public\.message_body/],
+    ['coluna fora do declarado na mensagem', extra('column|public.message.extra|text'), /app\.public\.message\.extra/],
+    ['coluna fora do declarado na conexão', extra('column|public.connection.telefone|text'), /app\.public\.connection\.telefone/],
+    ['índice extra na mensagem', extra('relation|public.message_texto|i'), /app\.public\.message_texto/],
+    ['coluna da mensagem com outro tipo', replaced('column|public.message.text|text', 'column|public.message.text|bytea'), /app\.public\.message\.text/],
+    ['tabela de mensagens ausente', without('relation|public.message|r'), /app\.public\.message/],
+    ['tabela de imagens ausente', without('relation|public.image_file|r'), /app\.public\.image_file/],
+    ['índice da mensagem ausente', without('relation|public.message_expiry|i'), /app\.public\.message_expiry/],
+    ['origem da mensagem inválida', rows({ 'invalid|public.message.origin': 2 }), /app\.public\.message\.origin: 2/],
+    ['tipo da mensagem inválido', rows({ 'invalid|public.message.kind': 1 }), /app\.public\.message\.kind: 1/],
+    ['retenção fora de 1 a 180', rows({ 'invalid|public.connection.retention_days': 1 }), /app\.public\.connection\.retention_days: 1/],
+    ['mensagem mais antiga que o prazo mais 1 hora', rows({ 'invalid|public.message.at': 3 }), /app\.public\.message\.at: 3 .*prazo/],
+    ['conversa sem mensagem', rows({ 'invalid|public.conversation.messages': 1 }), /app\.public\.conversation\.messages: 1 .*sem mensagem/],
+    ['contato sem conversa', rows({ 'invalid|public.contact.conversations': 1 }), /app\.public\.contact\.conversations: 1 .*sem conversa/],
+    ['contagem de mensagens ausente', { rows: Object.fromEntries(Object.entries(ROWS).filter(([key]) => key !== 'public.message')) }, /app\.public\.message: sem contagem/],
     ['mais de uma conexão sem dono', rows({ 'invalid|public.connection.account_id': 1 }), /app\.public\.connection\.account_id: 1/],
   ]) {
     it(`reprova indicando o local: ${name}`, async () => {
@@ -309,6 +380,44 @@ describe('check:retention no armazenamento da aplicação', () => {
     assert.match(values, /link_state NOT IN \('creating', 'linked', 'ending'\)/);
     assert.match(values, /\(link_name IS NULL\) <> \(link_state IS NULL\)/);
     assert.match(values, /GREATEST\(count\(\*\) - 1, 0\) FROM public\.connection\s+WHERE account_id IS NULL/);
+  });
+
+  it('versão de etapa desconhecida → reprova (a etapa 6 não está declarada)', async () => {
+    const { code, text } = await run({ storage: { rows: { ...ROWS, 'invalid|public.schema_migration': 1 } } });
+    assert.equal(code, 1, text);
+    assert.match(text, /app\.public\.schema_migration: 1/);
+  });
+
+  it('consulta o prazo da conexão mais 1 hora, conversa sem mensagem e contato sem conversa', async () => {
+    const queries = [];
+    const base = environment();
+    await runCheckRetention({
+      exec: async (args) => {
+        if (args.includes('appdb')) queries.push(args.at(-1));
+        return base(args);
+      },
+      log: () => {},
+    });
+    const values = queries.find((query) => query.includes('public.message'));
+    assert.match(values, /m\.at < now\(\) - c\.retention_days \* interval '1 day' - interval '1 hour'/);
+    assert.match(values, /retention_days NOT BETWEEN 1 AND 180/);
+    assert.match(values, /origin NOT IN \('received', 'phone', 'platform'\)/);
+    assert.match(values, /kind NOT IN \('text', 'image', 'audio', 'video', 'document', 'sticker', 'location', 'contact', 'unsupported'\)/);
+    assert.match(values, /NOT EXISTS \(SELECT 1 FROM public\.message/);
+    assert.match(values, /NOT EXISTS \(SELECT 1 FROM public\.conversation/);
+    for (const select of values.split(/UNION ALL/i)) assert.match(select, /count\(\*\)/i);
+  });
+
+  it('funções puras: inventoryProblems e rowProblems', () => {
+    assert.deepEqual(inventoryProblems(INVENTORY), []);
+    assert.deepEqual(inventoryProblems([...INVENTORY, 'relation|public.message_body|r']), [
+      'app.public.message_body: relação não declarado',
+    ]);
+    const lines = (rows) => Object.entries(rows).map(([key, value]) => `${key}|${value}`);
+    assert.deepEqual(rowProblems(lines(ROWS)), []);
+    assert.deepEqual(rowProblems(lines({ ...ROWS, 'invalid|public.message.at': 1 })), [
+      'app.public.message.at: 1 linha(s) com horário além do prazo da conexão mais 1 hora',
+    ]);
   });
 
   it('declara as mesmas etapas que o backend aplica', () => {

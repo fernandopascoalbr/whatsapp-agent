@@ -14,6 +14,7 @@ As duas aplicações são organizadas por **área funcional**: um assunto, com t
 | `connections` | conexão de WhatsApp de cada conta: vínculo, trava, redefinição de senha e conferência de resíduo (backend) |
 | `session` | sessão de WhatsApp e pareamento da conta |
 | `notices` | avisos recebidos |
+| `inbox` | caixa de entrada de cada conta: aceite, conversas, contatos, mídias, nomes de grupos, resposta manual e retenção (backend e web) |
 
 Cada área tem um `index.ts`, sua única entrada pública. O que serve a mais de uma área e não é de
 nenhuma fica em `shared/`. Não se cria pasta vazia nem abstração para o que ainda não existe.
@@ -60,7 +61,7 @@ dos tokens (`colors`) e os pares de texto e fundo têm contraste de ao menos 4,5
 | `admin.ts` | entrada dos comandos do administrador, executados na máquina (`pnpm admin:create` e `pnpm admin:recover`); composição, como `main.ts` |
 | `features/<área>/` | módulo, controladores, guardas e regras da área; `index.ts` |
 | `integrations/evolution/` | **intermediário do serviço externo**: único ponto que chama a integração de WhatsApp e que usa a chave dela; `index.ts` |
-| `storage/` | armazenamento da aplicação: única parte que usa `pg` e SQL; interface, prazos, etapas em `migrations/`; `index.ts` |
+| `storage/` | armazenamento da aplicação: única parte que usa `pg` e SQL; interface, prazos, etapas em `migrations/`; `index.ts`. O SQL de conteúdo da caixa de entrada (`inbox-*.ts`) fica só aqui e toda leitura dele filtra por prazo e selo |
 | `shared/` | configuração, log de mensagens constantes, falhas com código estável e comparação de segredos |
 
 Fora de `src/`: `test/` (Vitest sem Docker, com integração e armazenamento falsos) e

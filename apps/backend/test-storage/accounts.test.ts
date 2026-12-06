@@ -63,7 +63,7 @@ describe('contas sobre o PostgreSQL real', () => {
   afterAll(() => admin.end());
 
   beforeEach(async () => {
-    await admin.query('DROP TABLE IF EXISTS access, login_attempt, notice, connection, account, schema_migration, sentinel');
+    await admin.query('DROP TABLE IF EXISTS image_file, message, conversation, contact, access, login_attempt, notice, connection, account, schema_migration, sentinel');
     folder = await mkdtemp(join(tmpdir(), 'accounts-'));
     capture = captureOutput();
   });
@@ -135,7 +135,11 @@ describe('contas sobre o PostgreSQL real', () => {
         'access',
         'account',
         'connection',
+        'contact',
+        'conversation',
+        'image_file',
         'login_attempt',
+        'message',
         'notice',
         'schema_migration',
       ]);
@@ -279,6 +283,23 @@ describe('contas sobre o PostgreSQL real', () => {
       await accounts.endAccess(token('um'));
       expect(await accounts.findAccess(token('um'), NOW)).toBeUndefined();
       expect(await accounts.findAccess(token('dois'), NOW)).toEqual(owner);
+    });
+
+    it('reativar grava o início da coleta; desativar e reativar sem mudar não o move (FR-011)', async () => {
+      const storage = await prepared();
+      const owner = await created(storage.accounts, account());
+      const access = token('coleta');
+      await opened(storage.accounts, owner, 'coleta');
+      expect(await storage.connections.beginLink(owner.id, `wa-${'c'.repeat(32)}`, access, NOW)).toBe(true);
+      const from = async () =>
+        (await admin.query('SELECT collect_from FROM connection')).rows[0]?.collect_from as Date;
+      expect(await from()).toEqual(NOW);
+      await storage.accounts.setActive(owner.id, true, later(HOUR));
+      expect(await from()).toEqual(NOW);
+      await storage.accounts.setActive(owner.id, false, later(2 * HOUR));
+      expect(await from()).toEqual(NOW);
+      await storage.accounts.setActive(owner.id, true, later(3 * HOUR));
+      expect(await from()).toEqual(later(3 * HOUR));
     });
 
     it('desativar apaga os acessos; reativar não os devolve', async () => {

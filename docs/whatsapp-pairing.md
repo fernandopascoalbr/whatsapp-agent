@@ -6,8 +6,14 @@ número real; todo o restante é testado com dados sintéticos.
 ## Antes de começar: leia
 
 - **Mensagens reais passam por este ambiente.** Depois do pareamento, as mensagens recebidas no
-  número chegam à integração de WhatsApp (Evolution API) nesta máquina. A plataforma não as mostra,
-  não as guarda e não as escreve em log, mas elas são processadas aqui.
+  número chegam à integração de WhatsApp (Evolution API) nesta máquina. Elas são guardadas somente
+  depois do **aceite** da caixa de entrada pela conta, pelo prazo de retenção (30 dias por padrão),
+  e nunca são escritas em log. Sem aceite, a plataforma não guarda nenhum conteúdo.
+- **Aceite antes de receber.** O pareamento mostra o aviso de privacidade da caixa de entrada: o que
+  é guardado, por quanto tempo e o limite dos identificadores de contatos. Sem aceite, a conta vê a
+  informação e o botão de aceite, e nada é coletado.
+- **Conexões da 004 têm limite.** Um número pareado antes da 005 não recebe imagens nem nomes de
+  grupos até ser desconectado e pareado de novo (novo pareamento).
 - **Cada conta tem a própria conexão.** Toda conta ativa, com a senha definitiva, pareia o próprio
   número; ninguém vê a conexão, o QR code ou os avisos de outra conta, nem o administrador. A
   interface mostra um **aviso de privacidade** antes do pareamento: o QR code dá a quem o ler acesso
@@ -36,11 +42,14 @@ número real; todo o restante é testado com dados sintéticos.
 | volume `evolution_instances` | chaves do protocolo (sessões por contato, chaves de grupo, mapeamento de identificadores, lista de dispositivos). **Os nomes e o conteúdo desses arquivos incluem identificadores (números) de contatos**: são indispensáveis para manter a sessão, **não são cifrados** e ficam somente nesta máquina |
 | armazenamento da aplicação (volume `appdb_data`) | tipo, horário e quantidade de avisos por conexão, sem conteúdo nem contato; por conexão, só o identificador, a conta, o nome da instância e a situação do vínculo |
 | volume `backend_data` | o `notices.json` anterior à atualização, preservado e somente para leitura (vazio em ambiente novo) |
+| armazenamento da aplicação (volume `appdb_data`) | caixa de entrada de contas com aceite: mensagens (texto, nome e número), contatos, conversas, imagens e o prazo de retenção, até o prazo e o selo da redefinição de senha |
 | armazenamento da aplicação (volume `appdb_data`) | contas (nome de acesso, senha somente como `scrypt` com sal), acessos em vigor (somente o hash do token, por no máximo 8 horas) e controle de tentativas (sem o nome legível) |
 
-Mensagens, mídias, contatos, conversas, etiquetas e histórico **não** são gravados em banco algum
-(`pnpm check:retention` confere isso, nos dois bancos). Os logs da integração passam por um filtro que descarta todo o
-texto original.
+O conteúdo da caixa de entrada (mensagens, contatos, conversas e imagens) fica somente no armazenamento
+da aplicação, de contas com aceite, e some pelo prazo de retenção. `pnpm check:retention` confere que
+não há linha vencida. Ele **não** prova o resíduo físico no banco, os identificadores de contatos em
+`evolution_instances` (que só saem com `pnpm env:clean` ou ao remover a instância) nem o que está no
+celular ou no WhatsApp. Os logs da integração passam por um filtro que descarta todo o texto original.
 
 ## Comunicação externa
 
@@ -71,10 +80,10 @@ Marque passa ou falha em cada passo.
 | 2 | Na página, informar o nome do administrador em "Access name" e uma senha errada em "Password" e clicar em "Sign in" | "Access denied.", sem detalhes |
 | 3 | Informar a senha certa e clicar em "Sign in" | área da conta, com "Session: not connected" |
 | 4 | Clicar em "Pair" e ler o QR code com o celular (WhatsApp, em Aparelhos conectados) | "Session: connected" em até 3 minutos contados do passo 3 |
-| 5 | Do outro aparelho, enviar ao número o texto sintético `TESTE-SINTETICO-001` | a linha "New messages" dos avisos sobe em até 30 segundos; a tela não mostra conteúdo, nome nem número |
+| 5 | Do outro aparelho, enviar ao número o texto sintético `TESTE-SINTETICO-001` | a linha "New messages" dos avisos sobe em até 30 segundos; o texto só aparece na caixa de entrada depois do aceite, e a tela de avisos não mostra conteúdo, nome nem número |
 | 6 | Tentar parear de novo | o botão "Pair" fica desabilitado; a sessão não é substituída |
 | 7 | `pnpm env:down` e `pnpm env:up` | na página (entrando de novo, se o acesso tiver vencido), a sessão volta a "Session: connected" sem QR code, e os avisos continuam contados |
-| 8 | `pnpm check:retention` | as tabelas da integração com 0; o armazenamento da aplicação somente com avisos, contas, acessos, tentativas e versões da estrutura; resultado `ok` |
+| 8 | `pnpm check:retention` | as tabelas da integração com 0; o armazenamento da aplicação com avisos, contas, acessos, tentativas, versões da estrutura e, para contas aceitas, a caixa de entrada dentro do prazo; resultado `ok` |
 | 9 | `pnpm env:logs` filtrado por `TESTE-SINTETICO-001`: `pnpm env:logs \| grep -c TESTE-SINTETICO-001` | `0` |
 | 10 | `pnpm check:secrets` | zero ocorrências |
 | 11 | Ler os logs de todas as partes (`pnpm env:logs`) | sem conteúdo de mensagem, nomes, números, QR code ou segredos; os da `evolution` só têm linhas `evolution-guard:` |
@@ -86,6 +95,26 @@ Marque passa ou falha em cada passo.
 | 17 | Na aba da conta A, entrar com outra conta no outro navegador e, voltando à aba da A, agir | a interface descarta a tela e confere o acesso (`ACCOUNT_CHANGED`), sem agir em nome da conta errada |
 | 18 | Como administrador, definir nova senha provisória para a conta B, confirmando a redefinição, e conferir o celular 2 | B passa a "Session: not connected" com a senha nova provisória; o aparelho 2 deixa de aparecer em Aparelhos conectados (se ainda aparecer, remova pelo celular); a conta A segue conectada |
 | 19 | Remover o dispositivo da conta A pelo celular 1 | A mostra "Session: not connected" e pode parear de novo; B não é afetada |
+
+## Caixa de entrada com mensagens reais
+
+Use os dois números de teste, com mensagens sintéticas (nada de dados de pessoas). Marque passa ou falha
+em cada passo; não copie o conteúdo nem os números para o PR.
+
+1. Com a conta A pareada e sem aceite, abrir a caixa de entrada: vê a informação e o botão de aceite,
+   e nenhuma conversa. Aceitar com `Accept and continue`.
+2. Do outro aparelho, enviar `TESTE-SINTETICO-002` ao número 1: a conversa aparece na caixa de entrada
+   em até 30 segundos, com o texto, o nome e o número de teste.
+3. Enviar uma imagem sintética ao número 1: a mídia aparece em Mídias e abre pelo navegador. Em
+   instância da 004 (sem novo pareamento) ela não é guardada.
+4. Num grupo de teste de que o número 1 participa, enviar uma mensagem: o nome do grupo aparece na lista.
+   Em instância da 004, o nome não aparece até novo pareamento.
+5. Na conversa individual, enviar uma resposta manual a um número de teste e conferir o aparelho do
+   destinatário. Se a integração não confirmar o envio, a mensagem fica como não confirmada.
+6. Em Ajustes, mudar a retenção para 1 dia e confirmar. As mensagens mais antigas somem da tela na hora.
+7. Como administrador, redefinir a senha da conta A: o histórico anterior fica selado (não aparece mais)
+   e a data da redefinição aparece nos ajustes.
+8. Apagar tudo em Ajustes, com confirmação, e conferir que a caixa de entrada fica vazia.
 
 ## Se algo não funcionar
 

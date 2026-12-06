@@ -1,10 +1,17 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { Alerts } from '../../shared/alerts';
 import { RequestError, useAccountName } from '../../shared/api';
 import { type MessageKey, useI18n } from '../../shared/i18n';
 import { usePolling } from '../../shared/polling';
 import { Alert, Badge, type BadgeVariant, Button } from '../../shared/ui';
-import { disconnectSession, fetchSession, requestPairing, type SessionState } from './api';
+import {
+  disconnectSession,
+  fetchInboxNotice,
+  fetchSession,
+  type InboxNotice,
+  requestPairing,
+  type SessionState,
+} from './api';
 import { QrCode } from './QrCode';
 
 const STATES: Record<SessionState, MessageKey> = {
@@ -25,9 +32,10 @@ const TONES: Record<SessionState, BadgeVariant> = {
 
 const PRIVACY: MessageKey[] = [
   'privacy.arrive',
-  'privacy.noContent',
+  'privacy.copy',
   'privacy.machine',
   'privacy.reset',
+  'privacy.edits',
   'privacy.notices',
   'privacy.disable',
   'privacy.remove',
@@ -35,7 +43,7 @@ const PRIVACY: MessageKey[] = [
 
 /** Sessão de WhatsApp e pareamento, com as ações sobre ela e o alerta visível. */
 export function SessionPanel({ alerts }: { alerts: Alerts }) {
-  const { t } = useI18n();
+  const { t, formatNumber } = useI18n();
   const { handle, clear } = alerts;
   const account = useAccountName();
   // Um pedido de pareamento (renovação) por vez: a integração pode levar até o prazo da interface.
@@ -44,6 +52,18 @@ export function SessionPanel({ alerts }: { alerts: Alerts }) {
   const [qrCode, setQrCode] = useState<string | null>(null);
   const [hint, setHint] = useState(false);
   const [busy, setBusy] = useState(false);
+  // Versão do texto do aviso e dias de retenção: o aviso mostrado é o que o pareamento aceita.
+  const [notice, setNotice] = useState<InboxNotice>();
+  useEffect(() => {
+    let current = true;
+    fetchInboxNotice(account).then(
+      (next) => current && setNotice(next),
+      () => undefined,
+    );
+    return () => {
+      current = false;
+    };
+  }, [account]);
 
   usePolling(
     async (isCurrent) => {
@@ -109,7 +129,7 @@ export function SessionPanel({ alerts }: { alerts: Alerts }) {
   const pair = () =>
     act(async () => {
       try {
-        showPairing(await requestPairing(account));
+        showPairing(await requestPairing(account, notice?.policyVersion));
       } catch (failure) {
         handle('pair', failure);
       }
@@ -134,7 +154,7 @@ export function SessionPanel({ alerts }: { alerts: Alerts }) {
           <h3 className="text-base font-semibold">{t('privacy.heading')}</h3>
           <ul className="list-disc pl-5 text-sm">
             {PRIVACY.map((key) => (
-              <li key={key}>{t(key)}</li>
+              <li key={key}>{t(key, { days: formatNumber(notice?.retentionDays ?? 30) })}</li>
             ))}
           </ul>
         </section>

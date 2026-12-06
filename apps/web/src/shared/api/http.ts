@@ -89,8 +89,33 @@ interface Options {
  */
 export async function authorized(path: string, options: Options): Promise<unknown> {
   const response = await send(path, options.method, options.body, options.timeoutMs, options.account);
+  refuse(response);
+  return response.body;
+}
+
+/** Recusas comuns às chamadas protegidas. */
+function refuse(response: { status: number; code?: string }): void {
   if (response.status === 401) throw new UnauthorizedError(response.code);
   if (response.status === 409 && response.code === 'ACCOUNT_CHANGED') throw new AccountChangedError();
   if (response.status >= 300) throw new RequestError(response.status, response.code);
-  return response.body;
+}
+
+/** Busca binária protegida (imagem): leva o nome da conta e devolve o conteúdo como `Blob`. */
+export async function authorizedBlob(path: string, account: string): Promise<Blob> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
+  try {
+    const response = await fetch(path, {
+      signal: controller.signal,
+      headers: { 'x-account-name': account },
+    });
+    const { status } = response;
+    if (status !== 200) {
+      refuse({ status, code: status < 400 ? undefined : await errorCode(response) });
+      throw new RequestError(status);
+    }
+    return await response.blob();
+  } finally {
+    clearTimeout(timer);
+  }
 }

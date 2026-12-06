@@ -1,5 +1,6 @@
 // Confere a retenção mínima: tabelas da Evolution que devem ficar vazias, o formato do notices.json
-// preservado e, no armazenamento da aplicação, nada além do declarado nos data-models da 002 à 004.
+// preservado e, no armazenamento da aplicação, nada além do declarado nos data-models da 002 à 005
+// (incluindo conteúdo vencido, conversa sem mensagem e contato sem conversa).
 // Imprime somente locais e contagens, nunca valores.
 import { execFile } from 'node:child_process';
 import { realpathSync } from 'node:fs';
@@ -17,12 +18,16 @@ export const MIGRATIONS = [
   [2, 'import-legacy-notices'],
   [3, 'create-accounts'],
   [4, 'create-connection'],
+  [5, 'create-inbox'],
 ];
 
 const ROLES = ['administrator', 'common'];
 /** Nome de instância aleatório ou o preservado: nada que identifique pessoa ou número. */
 const LINK_FORMAT = '^(operator|wa-[0-9a-f]{32})$';
 const LINK_STATES = ['creating', 'linked', 'ending'];
+/** `origin` aceita novos valores na 006; o que existe hoje é o que se declara aqui. */
+const ORIGINS = ['received', 'phone', 'platform'];
+const KINDS = ['text', 'image', 'audio', 'video', 'document', 'sticker', 'location', 'contact', 'unsupported'];
 const NAME_FORMAT = '^[A-Za-z0-9._-]{3,32}$';
 /** `scrypt$N$r$p$sal$hash`: nada que não seja esse formato cabe na coluna da senha. */
 const HASH_FORMAT = '^scrypt([$][0-9]+){3}[$][A-Za-z0-9_-]{22}[$][A-Za-z0-9_-]{43}$';
@@ -49,8 +54,81 @@ const DECLARED = [
   ...table(
     'connection',
     ['connection_pkey', 'connection_account_key', 'connection_unowned_key', 'connection_link_name_key'],
-    { id: 'uuid', account_id: 'uuid', link_name: 'text', link_state: 'text' },
+    {
+      id: 'uuid',
+      account_id: 'uuid',
+      link_name: 'text',
+      link_state: 'text',
+      retention_days: 'smallint',
+      accepted_version: 'smallint',
+      accepted_at: instant,
+      collect_from: instant,
+      seal: 'integer',
+      erase_seal: 'integer',
+      sealed_at: instant,
+    },
   ),
+  ...table('contact', ['contact_pkey', 'contact_key'], {
+    id: 'uuid',
+    connection_id: 'uuid',
+    seal: 'integer',
+    number: 'text',
+    name: 'text',
+    created_at: instant,
+  }),
+  ...table(
+    'conversation',
+    ['conversation_pkey', 'conversation_contact_key', 'conversation_group_key', 'conversation_list'],
+    {
+      id: 'uuid',
+      connection_id: 'uuid',
+      seal: 'integer',
+      kind: 'text',
+      contact_id: 'uuid',
+      group_jid: 'text',
+      group_name: 'text',
+      group_name_at: instant,
+      last_at: instant,
+    },
+  ),
+  ...table(
+    'message',
+    [
+      'message_pkey',
+      'message_external_key',
+      'message_send_key',
+      'message_thread',
+      'message_media',
+      'message_expiry',
+      'message_quota',
+    ],
+    {
+      id: 'uuid',
+      connection_id: 'uuid',
+      conversation_id: 'uuid',
+      seal: 'integer',
+      external_id: 'text',
+      at: instant,
+      origin: 'text',
+      kind: 'text',
+      text: 'text',
+      text_truncated: 'boolean',
+      author_name: 'text',
+      author_number: 'text',
+      media_bytes: 'bigint',
+      media_state: 'text',
+      media_reason: 'text',
+      image_mime: 'text',
+      image_bytes: 'integer',
+      image_width: 'integer',
+      image_height: 'integer',
+      send_state: 'text',
+      send_error: 'text',
+      send_key: 'uuid',
+      send_key_at: instant,
+    },
+  ),
+  ...table('image_file', ['image_file_pkey'], { message_id: 'uuid', data: 'bytea' }),
   ...table('schema_migration', ['schema_migration_pkey'], { version: 'integer', name: 'text' }),
   ...table('account', ['account_pkey', 'account_name_key', 'account_single_administrator'], {
     id: 'uuid',
@@ -84,7 +162,7 @@ const DATABASES_QUERY = 'SELECT datname FROM pg_database WHERE NOT datistemplate
 const OUTSIDE_QUERY = `SELECT n.nspname || '.' || c.relname FROM pg_class c
   JOIN pg_namespace n ON n.oid = c.relnamespace WHERE ${OWN_SCHEMA}`;
 
-const INVENTORY_QUERY = `SELECT 'schema|' || n.nspname FROM pg_namespace n WHERE ${OWN_SCHEMA}
+export const INVENTORY_QUERY = `SELECT 'schema|' || n.nspname FROM pg_namespace n WHERE ${OWN_SCHEMA}
   UNION ALL SELECT 'relation|' || n.nspname || '.' || c.relname || '|' || c.relkind::text
     FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE ${OWN_SCHEMA}
   UNION ALL SELECT 'column|' || n.nspname || '.' || c.relname || '.' || a.attname || '|'
@@ -101,12 +179,29 @@ const quoted = (value) => `'${value}'`;
 const KNOWN_STEPS = MIGRATIONS.map(([version, name]) => `(${version}, ${quoted(name)})`).join(', ');
 
 /** Cada linha é um local e uma contagem; os valores não saem do banco. */
-const ROWS_QUERY = `SELECT 'public.notice|' || count(*) FROM public.notice
+export const ROWS_QUERY = `SELECT 'public.notice|' || count(*) FROM public.notice
   UNION ALL SELECT 'public.schema_migration|' || count(*) FROM public.schema_migration
   UNION ALL SELECT 'public.account|' || count(*) FROM public.account
   UNION ALL SELECT 'public.access|' || count(*) FROM public.access
   UNION ALL SELECT 'public.login_attempt|' || count(*) FROM public.login_attempt
   UNION ALL SELECT 'public.connection|' || count(*) FROM public.connection
+  UNION ALL SELECT 'public.contact|' || count(*) FROM public.contact
+  UNION ALL SELECT 'public.conversation|' || count(*) FROM public.conversation
+  UNION ALL SELECT 'public.message|' || count(*) FROM public.message
+  UNION ALL SELECT 'public.image_file|' || count(*) FROM public.image_file
+  UNION ALL SELECT 'invalid|public.connection.retention_days|' || count(*) FROM public.connection
+    WHERE retention_days NOT BETWEEN 1 AND 180
+  UNION ALL SELECT 'invalid|public.message.origin|' || count(*) FROM public.message
+    WHERE origin NOT IN (${ORIGINS.map(quoted).join(', ')})
+  UNION ALL SELECT 'invalid|public.message.kind|' || count(*) FROM public.message
+    WHERE kind NOT IN (${KINDS.map(quoted).join(', ')})
+  UNION ALL SELECT 'invalid|public.message.at|' || count(*) FROM public.message m
+    JOIN public.connection c ON c.id = m.connection_id
+    WHERE m.at < now() - c.retention_days * interval '1 day' - interval '1 hour'
+  UNION ALL SELECT 'invalid|public.conversation.messages|' || count(*) FROM public.conversation v
+    WHERE NOT EXISTS (SELECT 1 FROM public.message m WHERE m.conversation_id = v.id)
+  UNION ALL SELECT 'invalid|public.contact.conversations|' || count(*) FROM public.contact t
+    WHERE NOT EXISTS (SELECT 1 FROM public.conversation v WHERE v.contact_id = t.id)
   UNION ALL SELECT 'invalid|public.connection.link_name|' || count(*) FROM public.connection
     WHERE link_name !~ ${quoted(LINK_FORMAT)}
   UNION ALL SELECT 'invalid|public.connection.link_state|' || count(*) FROM public.connection
@@ -139,6 +234,10 @@ const COUNTED = [
   'public.access',
   'public.login_attempt',
   'public.connection',
+  'public.contact',
+  'public.conversation',
+  'public.message',
+  'public.image_file',
 ];
 const INVALID = 'com valor não declarado';
 const OVERDUE = 'vencida(s) há mais de 24 h';
@@ -154,6 +253,12 @@ const VALIDATED = {
   'public.connection.link_name': INVALID,
   'public.connection.link_state': INVALID,
   'public.connection.link': INVALID,
+  'public.connection.retention_days': INVALID,
+  'public.message.origin': INVALID,
+  'public.message.kind': INVALID,
+  'public.message.at': 'com horário além do prazo da conexão mais 1 hora',
+  'public.conversation.messages': 'sem mensagem',
+  'public.contact.conversations': 'sem conversa',
   'public.connection.account_id': 'sem dono além da primeira',
 };
 
@@ -219,7 +324,7 @@ const place = (line) => {
 const LABELS = { schema: 'schema', relation: 'relação', column: 'coluna ou tipo', function: 'função' };
 
 /** Diferenças entre o inventário do banco `app` e o declarado. */
-function inventoryProblems(lines) {
+export function inventoryProblems(lines) {
   const problems = [];
   let largeObjects;
   for (const line of lines) {
@@ -232,6 +337,33 @@ function inventoryProblems(lines) {
     if (!lines.includes(line)) problems.push(`${place(line)}: declarado e ausente ou diferente`);
   }
   if (largeObjects !== '0') problems.push(`app: objetos grandes: ${Number(largeObjects) || '?'}`);
+  return problems;
+}
+
+/** Linhas `chave|contagem` da consulta de valores, em um mapa. */
+function parseRows(lines) {
+  return new Map(
+    lines.map((line) => {
+      const cut = line.lastIndexOf('|');
+      return [line.slice(0, cut), line.slice(cut + 1)];
+    }),
+  );
+}
+const countOf = (counts, key) =>
+  /^\d+$/.test(counts.get(key) ?? '') ? Number(counts.get(key)) : undefined;
+
+/** Contagens ausentes e valores fora do declarado, a partir da saída de `ROWS_QUERY`. */
+export function rowProblems(lines) {
+  const counts = parseRows(lines);
+  const problems = [];
+  for (const table of COUNTED) {
+    if (countOf(counts, table) === undefined) problems.push(`app.${table}: sem contagem`);
+  }
+  for (const [column, reason] of Object.entries(VALIDATED)) {
+    const invalid = countOf(counts, `invalid|${column}`);
+    if (invalid === undefined) problems.push(`app.${column}: sem contagem`);
+    else if (invalid > 0) problems.push(`app.${column}: ${invalid} linha(s) ${reason}`);
+  }
   return problems;
 }
 
@@ -258,23 +390,13 @@ async function checkStorage(run, log) {
   }
   problems.push(...inventoryProblems(await query('app', INVENTORY_QUERY)));
 
-  const counts = new Map(
-    (await query('app', ROWS_QUERY)).map((line) => {
-      const cut = line.lastIndexOf('|');
-      return [line.slice(0, cut), line.slice(cut + 1)];
-    }),
-  );
-  const count = (key) => (/^\d+$/.test(counts.get(key) ?? '') ? Number(counts.get(key)) : undefined);
+  const rowLines = await query('app', ROWS_QUERY);
+  const counts = parseRows(rowLines);
   for (const table of COUNTED) {
-    const rows = count(table);
-    if (rows === undefined) problems.push(`app.${table}: sem contagem`);
-    else log(`check:retention: appdb: app.${table}: ${rows} linha(s)`);
+    const rows = countOf(counts, table);
+    if (rows !== undefined) log(`check:retention: appdb: app.${table}: ${rows} linha(s)`);
   }
-  for (const [column, reason] of Object.entries(VALIDATED)) {
-    const invalid = count(`invalid|${column}`);
-    if (invalid === undefined) problems.push(`app.${column}: sem contagem`);
-    else if (invalid > 0) problems.push(`app.${column}: ${invalid} linha(s) ${reason}`);
-  }
+  problems.push(...rowProblems(rowLines));
 
   for (const problem of problems) log(`check:retention: appdb: ${problem}`);
   return problems.length === 0;

@@ -30,7 +30,7 @@ export async function createApp(
   // O segredo do aviso é conferido antes de interpretar o corpo.
   app.use(WEBHOOK_PATH, requireWebhookSecret(config.webhookSecret));
   // O limite maior vale só para a rota do aviso; o segundo leitor ignora o corpo já lido.
-  app.useBodyParser('json', { limit: '5mb', type: isWebhookJson });
+  app.useBodyParser('json', { limit: '24mb', type: isWebhookJson });
   app.useBodyParser('json', { limit: '16kb' });
   app.useGlobalFilters(new SafeExceptionFilter());
   return app;

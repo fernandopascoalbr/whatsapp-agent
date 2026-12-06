@@ -44,7 +44,7 @@ describe('comandos do administrador sobre o PostgreSQL real', () => {
 
   beforeEach(async () => {
     await database.query(
-      'DROP TABLE IF EXISTS access, login_attempt, notice, connection, account, schema_migration, sentinel',
+      'DROP TABLE IF EXISTS image_file, message, conversation, contact, access, login_attempt, notice, connection, account, schema_migration, sentinel',
     );
     folder = await mkdtemp(join(tmpdir(), 'admin-'));
     env = testEnv({
@@ -127,7 +127,7 @@ describe('comandos do administrador sobre o PostgreSQL real', () => {
       }),
     ).toBe('created');
     const { id } = (await storage.accounts.findAdministrator())!;
-    expect(await storage.recordNotice('operator', 'messages.upsert', false)).toBe(true);
+    expect((await storage.recordNotice('operator', 'messages.upsert', false)).counted).toBe(true);
 
     const old = await signIn(app, ADMIN, SECRET);
     const common = await signIn(app, COMMON, SECRET);

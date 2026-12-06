@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createApp } from '../src/app.js';
 import { ADMIN, signedIn } from './accounts.js';
 import { captureOutput, type Capture } from './capture-output.js';
+import { MESSAGE_DATA } from './notice-data.js';
 import { FakeStorage } from './fake-storage.js';
 import { TEST_SECRETS, testEnv } from './test-env.js';
 
@@ -12,11 +13,7 @@ import { TEST_SECRETS, testEnv } from './test-env.js';
 const notice = (overrides: Record<string, unknown> = {}) => ({
   event: 'messages.upsert',
   instance: 'operator',
-  data: {
-    key: { remoteJid: '00000000000@s.whatsapp.net' },
-    pushName: 'SENTINELA-NOME',
-    message: { conversation: 'SENTINELA-CONTEUDO' },
-  },
+  data: MESSAGE_DATA,
   date_time: 'SENTINELA-HORARIO',
   sender: '00000000000@s.whatsapp.net',
   apikey: 'SENTINELA-APIKEY',
@@ -162,17 +159,17 @@ describe('avisos da Evolution', () => {
     await expectRejected(pending, 400, 'BAD_REQUEST');
   });
 
-  it('aceita corpo grande dentro de 5 MB', async () => {
-    const body = notice({ data: { media: 'x'.repeat(4.9 * 1024 * 1024) } });
+  it('aceita corpo grande dentro de 24 MB', async () => {
+    const body = notice({ data: { ...MESSAGE_DATA, media: 'x'.repeat(23.9 * 1024 * 1024) } });
     expect((await send(body)).status).toBe(200);
   });
 
-  it('acima de 5 MB → 413', async () => {
-    const body = notice({ data: { media: 'x'.repeat(5 * 1024 * 1024) } });
+  it('acima de 24 MB → 413', async () => {
+    const body = notice({ data: { ...MESSAGE_DATA, media: 'x'.repeat(24 * 1024 * 1024) } });
     await expectRejected(send(body), 413, 'PAYLOAD_TOO_LARGE');
   });
 
-  it('o limite de 5 MB vale só para o webhook', async () => {
+  it('o limite de 24 MB vale só para o webhook', async () => {
     const response = await request(app.getHttpServer())
       .post('/api/session')
       .set('x-requested-with', 'whatsapp-agent')

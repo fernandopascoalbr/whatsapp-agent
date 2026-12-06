@@ -58,11 +58,13 @@ describe('seleção de cenários', () => {
       'atualizacao',
       'atualizacao-002',
       'atualizacao-003',
+      'atualizacao-004',
       'novo',
       'indisponibilidade',
       'prazo',
       'credencial',
       'conexoes',
+      'caixa-de-entrada',
     ]);
   });
 

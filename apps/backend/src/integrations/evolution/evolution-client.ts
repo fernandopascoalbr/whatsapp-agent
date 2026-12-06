@@ -16,6 +16,8 @@ export const TIMEOUTS = {
   connect: 20_000,
   logout: 15_000,
   delete: 15_000,
+  group: 3000,
+  send: 20_000,
 };
 
 const WEBHOOK_URL = 'http://backend:3000/webhooks/evolution';
@@ -26,6 +28,21 @@ export class IntegrationError extends Error {
     super('integração indisponível');
     this.name = 'IntegrationError';
   }
+}
+
+/** Resultado de um envio de texto; a causa nunca é a resposta da integração. */
+export type SendResult =
+  | { outcome: 'sent'; id: string }
+  | { outcome: 'failed'; error: 'INTEGRATION_UNAVAILABLE' | 'REJECTED' }
+  /** O pedido pode ter chegado: não se sabe se a mensagem saiu. */
+  | { outcome: 'unconfirmed' };
+
+/** A conexão falhou antes de qualquer resposta e antes de o pedido ser entregue. */
+const NEVER_SENT = new Set(['ECONNREFUSED', 'ENOTFOUND', 'EHOSTUNREACH', 'ENETUNREACH', 'EAI_AGAIN']);
+
+function neverSent(error: unknown): boolean {
+  const code = (error as { cause?: { code?: unknown } } | null)?.cause?.code;
+  return typeof code === 'string' && NEVER_SENT.has(code);
 }
 
 /** Só uma imagem PNG embutida é aceita como QR code. */
@@ -76,7 +93,7 @@ export class EvolutionClient {
       instanceName: name,
       integration: 'WHATSAPP-BAILEYS',
       qrcode: true,
-      groupsIgnore: true,
+      groupsIgnore: false,
       alwaysOnline: false,
       readMessages: false,
       readStatus: false,
@@ -84,12 +101,60 @@ export class EvolutionClient {
       webhook: {
         url: WEBHOOK_URL,
         byEvents: false,
-        base64: false,
+        base64: true,
         headers: { 'x-webhook-secret': this.config.webhookSecret },
         events: ['MESSAGES_UPSERT', 'CONNECTION_UPDATE'],
       },
     });
     return qrImage((body as { qrcode?: { base64?: unknown } } | null)?.qrcode?.base64);
+  }
+
+  /**
+   * Nome do grupo; somente `subject` é lido. Qualquer falha, resposta fora do formato ou nome vazio
+   * resulta em `null`: o nome é opcional e nada da resposta é repassado.
+   */
+  async groupSubject(name: string, groupJid: string): Promise<string | null> {
+    try {
+      const path = `/group/findGroupInfos/${encodeURIComponent(name)}?groupJid=${encodeURIComponent(groupJid)}`;
+      const body = await this.call('GET', path, TIMEOUTS.group);
+      const subject = (body as { subject?: unknown } | null)?.subject;
+      return typeof subject === 'string' && subject.trim() ? subject : null;
+    } catch {
+      return null;
+    }
+  }
+
+  /**
+   * Envia um texto a um número. Somente `key.id` é lido da resposta: `4xx` é recusa; rede, `5xx`,
+   * prazo ou resposta sem identificador deixam o envio sem confirmação, salvo falha antes de o
+   * pedido chegar.
+   */
+  async sendText(name: string, number: string, text: string): Promise<SendResult> {
+    let response: Response;
+    try {
+      response = await this.request('POST', `/message/sendText/${encodeURIComponent(name)}`, TIMEOUTS.send, {
+        number,
+        text,
+      });
+    } catch (error) {
+      return neverSent(error)
+        ? { outcome: 'failed', error: 'INTEGRATION_UNAVAILABLE' }
+        : { outcome: 'unconfirmed' };
+    }
+    try {
+      if (response.ok) {
+        const id = ((await response.json()) as { key?: { id?: unknown } } | null)?.key?.id;
+        return typeof id === 'string' && id.length > 0 && id.length <= 128
+          ? { outcome: 'sent', id }
+          : { outcome: 'unconfirmed' };
+      }
+      await response.body?.cancel();
+    } catch {
+      return { outcome: 'unconfirmed' };
+    }
+    return response.status >= 400 && response.status < 500
+      ? { outcome: 'failed', error: 'REJECTED' }
+      : { outcome: 'unconfirmed' };
   }
 
   /** QR code vigente, ou reconexão de uma sessão existente (sem QR). */

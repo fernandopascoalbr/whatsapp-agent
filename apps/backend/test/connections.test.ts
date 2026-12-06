@@ -7,6 +7,7 @@ import { TIMEOUTS } from '../src/integrations/evolution/index.js';
 import { HEADER, seedAccount, signIn } from './accounts.js';
 import { captureOutput, type Capture } from './capture-output.js';
 import { FakeEvolution } from './fake-evolution.js';
+import { MESSAGE_DATA } from './notice-data.js';
 import { FakeStorage } from './fake-storage.js';
 import { TEST_SECRETS, testEnv } from './test-env.js';
 
@@ -83,7 +84,7 @@ describe('conexão por conta', () => {
     request(app.getHttpServer())
       .post('/webhooks/evolution')
       .set('x-webhook-secret', TEST_SECRETS.WEBHOOK_SECRET)
-      .send({ event: 'messages.upsert', instance, data: {}, date_time: 'SENTINELA-HORARIO' });
+      .send({ event: 'messages.upsert', instance, data: MESSAGE_DATA, date_time: 'SENTINELA-HORARIO' });
 
   const connectionOf = ({ id }: Member) =>
     storage.connections.list.find((connection) => connection.accountId === id);

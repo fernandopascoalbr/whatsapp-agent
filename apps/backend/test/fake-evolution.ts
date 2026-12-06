@@ -57,6 +57,9 @@ export class FakeEvolution {
   /** Status forçado por "MÉTODO /caminho"; uma chave terminada em `/` vale para o prefixo. */
   routeStatus = new Map<string, number>();
   delayMs = 0;
+  /** Nome de grupo por JID, devolvido por `findGroupInfos`; resposta bruta quando não é texto. */
+  groups = new Map<string, unknown>();
+  private sent = 0;
 
   private holds: Hold[] = [];
   private server: Server | undefined;
@@ -91,7 +94,15 @@ export class FakeEvolution {
     this.forcedStatus = undefined;
     this.routeStatus.clear();
     this.delayMs = 0;
+    this.groups.clear();
+    this.sent = 0;
     this.holds = [];
+  }
+
+  /** Corpo do último pedido de criação de instância. */
+  get createBody(): Record<string, unknown> | undefined {
+    const call = this.calls.findLast((item) => item.path === '/instance/create');
+    return call?.body as Record<string, unknown> | undefined;
   }
 
   /** Chamadas no formato "MÉTODO /caminho". */
@@ -175,6 +186,14 @@ export class FakeEvolution {
       if (this.instances.has(name)) return [403, {}];
       this.instances.set(name, 'connecting');
       return [201, { instance: { instanceName: name, state: 'connecting' }, qrcode: qr }];
+    }
+
+    if (route.startsWith('GET /group/findGroupInfos/')) {
+      const jid = new URL(route.slice(4), 'http://x').searchParams.get('groupJid') ?? '';
+      return this.groups.has(jid) ? [200, { id: jid, subject: this.groups.get(jid) }] : [404, {}];
+    }
+    if (/^POST \/message\/sendText\/[^/]+$/.test(route)) {
+      return [201, { key: { id: `SENTINELA-ENVIO-${++this.sent}` } }];
     }
 
     const found = /^(GET|DELETE) \/instance\/(connectionState|connect|logout|delete)\/([^/]+)$/.exec(

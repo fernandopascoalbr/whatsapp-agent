@@ -241,3 +241,82 @@ describe('docs/whatsapp-pairing.md usa os textos da interface em inglês', () =>
     assert.match(guide, /cinco\s+partes/);
   });
 });
+
+describe('documentação da 005 (FR-021)', () => {
+  const pending = read('docs/validacao-final.md');
+  const glossary = read('docs/glossary.md');
+  const organization = read('docs/organization.md');
+  const pairing = read('docs/whatsapp-pairing.md');
+  const decisions = read('docs/decisoes.md');
+  const section = (text, title) => text.split(`\n## ${title}\n`)[1]?.split(/^## /m)[0] ?? '';
+
+  it('README: retenção de 30 dias, aceite, selagem, redefinição e atualização a partir da 004', () => {
+    const upgrade = section(readme, 'Atualizar um ambiente da feature 004');
+    assert.ok(upgrade.length > 100, 'seção de atualização da 004');
+    for (const pattern of [/instâncias da 004/, /sem imagem/, /sem grupo/, /novo pareamento/]) {
+      assert.match(upgrade, pattern);
+    }
+    for (const pattern of [/30 dias/, /aceite/i, /selad|sela/i, /redefin/i, /até 180/, /pnpm test:browser/]) {
+      assert.match(readme, pattern);
+    }
+  });
+
+  it('architecture: substitui "não são gravados" pela retenção e declara a selagem e o apagamento', () => {
+    assert.ok(!architecture.includes('não são gravados'));
+    for (const pattern of [/30 dias/, /selagem|selad/i, /quem chama/i, /apagamento/i, /24 MB/, /com conteúdo/]) {
+      assert.match(architecture, pattern);
+    }
+  });
+
+  it('architecture: declara o que check:retention NÃO prova', () => {
+    const limit = architecture.split(/^## /m).find((part) => /não prova/i.test(part)) ?? '';
+    assert.ok(limit.length > 100, 'seção "não prova"');
+    for (const pattern of [/check:retention/, /resíduo físico/i, /evolution_instances/, /env:clean/, /celular/i, /WhatsApp/]) {
+      assert.match(limit, pattern);
+    }
+  });
+
+  it('organization: área inbox e regra do SQL de conteúdo', () => {
+    assert.match(organization, /`inbox`/);
+    assert.match(organization, /SQL/);
+    assert.match(organization, /conteúdo/);
+  });
+
+  it('glossary: caixa de entrada, selar, coleta, aceite, retenção e chave de envio', () => {
+    for (const pattern of [/Caixa de entrada/, /selar/, /coleta/, /aceite/, /retenção/, /chave de envio/]) {
+      assert.match(glossary, pattern);
+    }
+  });
+
+  it('whatsapp-pairing: aceite no pareamento, limite das instâncias da 004 e roteiro com mensagens reais', () => {
+    for (const pattern of [/aceite/i, /004/, /imagens/, /grupos/, /mensagens reais/]) {
+      assert.match(pairing, pattern);
+    }
+  });
+
+  it('validacao-final: pendências humanas da 005 sem marcar', () => {
+    const items = pending.split(/^(?=- \[)/m).filter((block) => /^- \[[ xX]\] 005 /.test(block));
+    assert.ok(items.length >= 6, String(items.length));
+    assert.ok(items.every((block) => block.startsWith('- [ ] ')));
+    for (const pattern of [/LGPD/, /base legal/, /resíduo físico/, /evolution_instances/, /grupos/, /limpeza|env:clean/, /receber e responder/, /en\/es/]) {
+      assert.ok(items.some((block) => pattern.test(block)), String(pattern));
+    }
+  });
+
+  it('decisoes: registra as decisões da implementação e a lista do plan', () => {
+    for (const term of [
+      'contador',
+      'bytea',
+      'cabeçalho',
+      '24 MB',
+      'base64',
+      'findGroupInfos',
+      'chave',
+      'em memória',
+      '60 s',
+      'unconfirmed',
+    ]) {
+      assert.ok(decisions.includes(term), term);
+    }
+  });
+});

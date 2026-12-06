@@ -1,6 +1,7 @@
 import { createApp } from './app.js';
 import { PurgeService } from './features/accounts/index.js';
 import { ResidueService } from './features/connections/index.js';
+import { InboxPurgeService } from './features/inbox/index.js';
 import { ConfigError } from './shared/config.js';
 import { log, logConfigError } from './shared/log.js';
 import { STORAGE, type Storage } from './storage/index.js';
@@ -22,12 +23,15 @@ try {
   storage.start();
   const purge = app.get(PurgeService);
   purge.start();
+  const inboxPurge = app.get(InboxPurgeService);
+  inboxPurge.start();
   const residue = app.get(ResidueService);
   residue.start();
   for (const signal of ['SIGTERM', 'SIGINT'] as const) {
     process.once(signal, () => {
       log('stopping');
       purge.stop();
+      inboxPurge.stop();
       residue.stop();
       app
         .close()

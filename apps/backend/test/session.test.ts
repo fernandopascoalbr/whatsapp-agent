@@ -17,7 +17,7 @@ const createBody = (instanceName: string) => ({
   instanceName,
   integration: 'WHATSAPP-BAILEYS',
   qrcode: true,
-  groupsIgnore: true,
+  groupsIgnore: false,
   alwaysOnline: false,
   readMessages: false,
   readStatus: false,
@@ -25,11 +25,13 @@ const createBody = (instanceName: string) => ({
   webhook: {
     url: 'http://backend:3000/webhooks/evolution',
     byEvents: false,
-    base64: false,
+    base64: true,
     headers: { 'x-webhook-secret': TEST_SECRETS.WEBHOOK_SECRET },
     events: ['MESSAGES_UPSERT', 'CONNECTION_UPDATE'],
   },
 });
+
+const GROUP = '120363000000000001@g.us';
 
 const ORIGINAL = { ...TIMEOUTS };
 
@@ -171,6 +173,8 @@ describe('cliente da Evolution: instâncias', () => {
       connect: 20_000,
       logout: 15_000,
       delete: 15_000,
+      group: 3000,
+      send: 20_000,
     });
     const timeout = vi.spyOn(AbortSignal, 'timeout');
     await client.checkAvailability();
@@ -180,9 +184,122 @@ describe('cliente da Evolution: instâncias', () => {
     await client.connectInstance(NAME);
     await client.logoutInstance(NAME);
     await client.deleteInstance(NAME);
+    await client.groupSubject(NAME, GROUP);
+    await client.sendText(NAME, '5511900000001', 'oi');
     expect(timeout.mock.calls.map(([ms]) => ms)).toEqual([
-      3000, 5000, 20000, 5000, 20000, 15000, 15000,
+      3000, 5000, 20000, 5000, 20000, 15000, 15000, 3000, 20000,
     ]);
+  });
+
+  it('criação pede grupos e imagens em base64, como no contrato', async () => {
+    await client.createInstance(NAME);
+    expect(evolution.createBody).toMatchObject({
+      groupsIgnore: false,
+      webhook: { base64: true },
+    });
+  });
+
+  describe('nome do grupo', () => {
+    const route = `GET /group/findGroupInfos/${NAME}?groupJid=${encodeURIComponent(GROUP)}`;
+
+    it('lê somente o subject', async () => {
+      evolution.groups.set(GROUP, 'SENTINELA-GRUPO');
+      expect(await client.groupSubject(NAME, GROUP)).toBe('SENTINELA-GRUPO');
+      expect(evolution.routes()).toEqual([route]);
+    });
+
+    it.each([
+      ['grupo desconhecido (404)', () => {}],
+      ['subject que não é texto', () => evolution.groups.set(GROUP, { x: 1 })],
+      ['subject vazio', () => evolution.groups.set(GROUP, '  ')],
+      ['erro do servidor', () => evolution.routeStatus.set('GET /group/', 500)],
+    ])('%s: sem nome e sem repassar a resposta', async (_name, arrange) => {
+      arrange();
+      expect(await client.groupSubject(NAME, GROUP)).toBeNull();
+    });
+
+    it('prazo de 3 s esgotado: sem nome', async () => {
+      TIMEOUTS.group = 50;
+      evolution.groups.set(GROUP, 'SENTINELA-GRUPO');
+      evolution.hold(route);
+      expect(await client.groupSubject(NAME, GROUP)).toBeNull();
+    });
+
+    it('integração fora: sem nome', async () => {
+      await evolution.stop();
+      try {
+        expect(await client.groupSubject(NAME, GROUP)).toBeNull();
+      } finally {
+        await evolution.start();
+      }
+    });
+  });
+
+  describe('envio de texto', () => {
+    const route = `POST /message/sendText/${NAME}`;
+    const NUMBER = '5511900000001';
+
+    it('envia número e texto e lê somente key.id', async () => {
+      expect(await client.sendText(NAME, NUMBER, 'SENTINELA-texto')).toEqual({ outcome: 'sent', id: 'SENTINELA-ENVIO-1' });
+      expect(evolution.calls).toMatchObject([{ method: 'POST', path: `/message/sendText/${NAME}`, body: { number: NUMBER, text: 'SENTINELA-texto' } }]);
+    });
+
+    it('4xx é recusa', async () => {
+      evolution.routeStatus.set('POST /message/', 400);
+      expect(await client.sendText(NAME, NUMBER, 'oi')).toEqual({ outcome: 'failed', error: 'REJECTED' });
+    });
+
+    it('5xx deixa sem confirmação', async () => {
+      evolution.routeStatus.set('POST /message/', 502);
+      expect(await client.sendText(NAME, NUMBER, 'oi')).toEqual({ outcome: 'unconfirmed' });
+    });
+
+    it('prazo esgotado deixa sem confirmação e o pedido ainda pode ser executado', async () => {
+      TIMEOUTS.send = 50;
+      const held = evolution.hold(route);
+      expect(await client.sendText(NAME, NUMBER, 'oi')).toEqual({ outcome: 'unconfirmed' });
+      await held.execute();
+    });
+
+    it('ligação derrubada depois do pedido: sem confirmação', async () => {
+      const held = evolution.hold(route);
+      const result = client.sendText(NAME, NUMBER, 'oi');
+      await held.arrived;
+      await held.drop();
+      expect(await result).toEqual({ outcome: 'unconfirmed' });
+    });
+
+    it.each([
+      ['sem key.id', {}],
+      ['key.id que não é texto', { key: { id: 7 } }],
+      ['key.id com mais de 128 caracteres', { key: { id: 'x'.repeat(129) } }],
+    ])('resposta %s: sem confirmação', async (_name, body) => {
+      const original = globalThis.fetch;
+      vi.spyOn(globalThis, 'fetch').mockImplementation(async () => Response.json(body, { status: 201 }));
+      try {
+        expect(await client.sendText(NAME, NUMBER, 'oi')).toEqual({ outcome: 'unconfirmed' });
+      } finally {
+        globalThis.fetch = original;
+      }
+    });
+
+    it('integração fora antes da resposta: indisponível', async () => {
+      await evolution.stop();
+      try {
+        expect(await client.sendText(NAME, NUMBER, 'oi')).toEqual({ outcome: 'failed', error: 'INTEGRATION_UNAVAILABLE' });
+      } finally {
+        await evolution.start();
+      }
+    });
+  });
+
+  it('envio de texto falso responde com key.id', async () => {
+    const response = await fetch(`${evolution.url}/message/sendText/${NAME}`, {
+      method: 'POST',
+      headers: { apikey: TEST_SECRETS.EVOLUTION_API_KEY, 'content-type': 'application/json' },
+      body: JSON.stringify({ number: '5511900000001', text: 'oi' }),
+    });
+    expect(((await response.json()) as { key: { id: string } }).key.id).toMatch(/^SENTINELA-ENVIO-/);
   });
 
   it('prazo esgotado: o pedido fica sem confirmação e ainda pode ser executado depois', async () => {

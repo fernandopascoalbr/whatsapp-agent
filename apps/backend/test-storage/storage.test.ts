@@ -46,7 +46,7 @@ describe('armazenamento sobre o PostgreSQL real', () => {
   afterAll(() => admin.end());
 
   beforeEach(async () => {
-    await admin.query('DROP TABLE IF EXISTS access, login_attempt, notice, connection, account, schema_migration, sentinel');
+    await admin.query('DROP TABLE IF EXISTS image_file, message, conversation, contact, access, login_attempt, notice, connection, account, schema_migration, sentinel');
     folder = await mkdtemp(join(tmpdir(), 'storage-'));
     capture = captureOutput();
   });
@@ -116,12 +116,17 @@ describe('armazenamento sobre o PostgreSQL real', () => {
     { version: 2, name: 'import-legacy-notices' },
     { version: 3, name: 'create-accounts' },
     { version: 4, name: 'create-connection' },
+    { version: 5, name: 'create-inbox' },
   ];
   const TABLES = [
     'access',
     'account',
     'connection',
+    'contact',
+    'conversation',
+    'image_file',
     'login_attempt',
+    'message',
     'notice',
     'schema_migration',
   ];
@@ -159,7 +164,7 @@ describe('armazenamento sobre o PostgreSQL real', () => {
     const id = await owner(first);
     await record(first, 'other');
     const broken: Migration = {
-      version: 5,
+      version: 6,
       name: 'broken',
       up: async ({ query }) => {
         await query('CREATE TABLE sentinel (value text)');
@@ -168,7 +173,7 @@ describe('armazenamento sobre o PostgreSQL real', () => {
       },
     };
     const second = create({ steps: [...migrations, broken] });
-    await pending('step 5 failed');
+    await pending('step 6 failed');
     expect(second.isPrepared()).toBe(false);
     await expect(second.readNotices(id)).rejects.toBeInstanceOf(StorageUnavailableError);
     expect(await tables()).toEqual(TABLES);

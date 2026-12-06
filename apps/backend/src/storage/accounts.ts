@@ -38,17 +38,19 @@ export interface AccountStore {
   list(): Promise<AccountSummary[]>;
   create(account: NewAccount): Promise<'created' | 'name-in-use' | 'administrator-exists'>;
   /** Desativar apaga os acessos. */
-  setActive(id: string, active: boolean): Promise<void>;
+  setActive(id: string, active: boolean, now?: Date): Promise<void>;
   /**
    * Grava senha e marca; apaga os acessos e o controle de tentativas, em uma transação. Com
-   * `requester`, só se o acesso de quem pede ainda vale. `false`: nada mudou.
+   * `requester`, só se o acesso de quem pede ainda vale. Com `sealAt`, sela o conteúdo guardado da
+   * conta (seu selo avança e fica anotado) na mesma transação; conta sem conexão responde igual.
+   * `false`: nada mudou.
    */
   replacePassword(
     id: string,
     hash: string,
     mustChange: boolean,
     attemptKey: Buffer,
-    requester?: { token: Buffer; now: Date },
+    requester?: { token: Buffer; now: Date; sealAt?: Date },
   ): Promise<boolean>;
   /**
    * Troca pela própria pessoa, só se a conta está ativa, o hash ainda é o conferido e o acesso

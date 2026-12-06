@@ -9,6 +9,7 @@ import { tokenHash } from '../src/features/accounts/index.js';
 import type { NewAccount, StoredAccount } from '../src/storage/accounts.js';
 import { type Migration, migrations } from '../src/storage/migrations/index.js';
 import { PostgresStorage } from '../src/storage/postgres-storage.js';
+import { CURRENT_ACCEPT_VERSION } from '../src/storage/index.js';
 import { StorageUnavailableError } from '../src/storage/storage.js';
 import { loadConfig } from '../src/shared/config.js';
 import { captureOutput, type Capture } from '../test/capture-output.js';
@@ -58,7 +59,7 @@ describe('conexões sobre o PostgreSQL real', () => {
 
   beforeEach(async () => {
     await admin.query(
-      'DROP TABLE IF EXISTS access, login_attempt, notice, connection, account, schema_migration, sentinel',
+      'DROP TABLE IF EXISTS image_file, message, conversation, contact, access, login_attempt, notice, connection, account, schema_migration, sentinel',
     );
     folder = await mkdtemp(join(tmpdir(), 'connections-'));
     capture = captureOutput();
@@ -399,21 +400,21 @@ describe('conexões sobre o PostgreSQL real', () => {
       const total = async () => (await storage.readNotices(owner.id)).total;
 
       // Sem vínculo.
-      expect(await record(true)).toBe(false);
+      expect((await record(true)).counted).toBe(false);
       // `creating`: só enquanto pendente.
       await storage.connections.beginLink(owner.id, FIRST, access, NOW);
-      expect(await record(false)).toBe(false);
+      expect((await record(false)).counted).toBe(false);
       expect(await total()).toBe(0);
-      expect(await record(true)).toBe(true);
+      expect((await record(true)).counted).toBe(true);
       // `linked` e `ending`.
       await storage.connections.confirmLink(FIRST);
-      expect(await record()).toBe(true);
+      expect((await record()).counted).toBe(true);
       await storage.connections.beginEnding(owner.id, FIRST, access, NOW);
-      expect(await record()).toBe(true);
+      expect((await record()).counted).toBe(true);
       expect(await total()).toBe(3);
       // Removido: os avisos ficam, os novos são recusados.
       await storage.connections.clearLink(FIRST);
-      expect(await record(true)).toBe(false);
+      expect((await record(true)).counted).toBe(false);
       expect(await total()).toBe(3);
     });
 
@@ -442,7 +443,7 @@ describe('conexões sobre o PostgreSQL real', () => {
       async (name) => {
         const storage = await prepared();
         await linked(storage, FIRST);
-        expect(await storage.recordNotice(name, 'other', true)).toBe(false);
+        expect((await storage.recordNotice(name, 'other', true)).counted).toBe(false);
         expect(await noticeRows()).toEqual([]);
       },
     );
@@ -459,7 +460,7 @@ describe('conexões sobre o PostgreSQL real', () => {
         const recording = record();
         await delay(500);
         await holder.query('COMMIT');
-        expect(await recording).toBe(false);
+        expect((await recording).counted).toBe(false);
       } finally {
         await holder.end();
       }
@@ -471,9 +472,57 @@ describe('conexões sobre o PostgreSQL real', () => {
         storage.connections.clearLink(FIRST),
         ...Array.from({ length: 20 }, record),
       ]);
-      const accepted = results.filter((result) => result === true).length;
+      const accepted = results.filter((result) => (result as { counted?: boolean } | undefined)?.counted === true).length;
       expect((await storage.readNotices(owner.id)).total).toBe(accepted);
-      expect(await record()).toBe(false);
+      expect((await record()).counted).toBe(false);
+    });
+  });
+
+  describe('início da coleta e aceite junto do vínculo (FR-004, FR-011)', () => {
+    const settings = async () =>
+      (await rows('SELECT collect_from, accepted_version, accepted_at FROM connection'))[0];
+
+    it('o vínculo grava o início da coleta; sem versão, nada é aceito', async () => {
+      const storage = await prepared();
+      const { owner, access } = await signedIn(storage);
+      expect(await storage.connections.beginLink(owner.id, FIRST, access, NOW)).toBe(true);
+      expect(await settings()).toEqual({ collect_from: NOW, accepted_version: null, accepted_at: null });
+    });
+
+    it('a versão vigente é aceita na mesma transação do vínculo', async () => {
+      const storage = await prepared();
+      const { owner, access } = await signedIn(storage);
+      expect(
+        await storage.connections.beginLink(owner.id, FIRST, access, NOW, CURRENT_ACCEPT_VERSION),
+      ).toBe(true);
+      expect(await settings()).toEqual({
+        collect_from: NOW,
+        accepted_version: CURRENT_ACCEPT_VERSION,
+        accepted_at: NOW,
+      });
+    });
+
+    it('versão que não é a vigente não aceita; novo vínculo move o início e mantém o aceite', async () => {
+      const storage = await prepared();
+      const { owner, access } = await signedIn(storage);
+      await storage.connections.beginLink(owner.id, FIRST, access, NOW, CURRENT_ACCEPT_VERSION + 1);
+      expect((await settings())?.accepted_version).toBeNull();
+      await storage.connections.beginLink(owner.id, FIRST, access, NOW, CURRENT_ACCEPT_VERSION);
+      await storage.connections.beginLink(owner.id, SECOND, access, later(HOUR / 2));
+      expect(await settings()).toEqual({
+        collect_from: later(HOUR / 2),
+        accepted_version: CURRENT_ACCEPT_VERSION,
+        accepted_at: NOW,
+      });
+    });
+
+    it('vínculo recusado (acesso vencido) não grava nem aceita', async () => {
+      const storage = await prepared();
+      const { owner, access } = await signedIn(storage);
+      expect(
+        await storage.connections.beginLink(owner.id, FIRST, access, later(2 * HOUR), CURRENT_ACCEPT_VERSION),
+      ).toBe(false);
+      expect(await rows('SELECT 1 FROM connection WHERE account_id IS NOT NULL')).toEqual([]);
     });
   });
 

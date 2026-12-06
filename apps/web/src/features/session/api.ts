@@ -10,11 +10,24 @@ export async function fetchSession(account: string): Promise<SessionState> {
   return STATES.find((state) => state === body?.state) ?? 'unknown';
 }
 
-export const requestPairing = async (account: string) =>
+export interface InboxNotice {
+  policyVersion: number;
+  retentionDays: number;
+}
+
+/** Versão do texto do aviso e retenção da conexão, para o aviso de pareamento. */
+export const fetchInboxNotice = async (account: string): Promise<InboxNotice> => {
+  const body = (await authorized('/api/inbox', { account })) as InboxNotice;
+  return { policyVersion: body.policyVersion, retentionDays: body.retentionDays };
+};
+
+/** `inboxVersion`: a versão do aviso mostrada; no pareamento novo ela vale como aceite da coleta. */
+export const requestPairing = async (account: string, inboxVersion?: number) =>
   (
     (await authorized('/api/whatsapp/session/pairing', {
       method: 'POST',
       account,
+      body: inboxVersion === undefined ? undefined : { inboxVersion },
       timeoutMs: SLOW_TIMEOUT_MS,
     })) as {
       qrCode: string | null;

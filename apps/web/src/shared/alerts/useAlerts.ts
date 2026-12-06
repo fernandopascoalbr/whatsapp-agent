@@ -4,10 +4,10 @@ import type { MessageKey } from '../i18n';
 
 /**
  * Alertas por origem, em ordem de exibição. O de uma ação da pessoa (`pair`, `action`) fica até a
- * próxima ação; o de uma consulta periódica (`access`, `session`, `renewal`, `notices`) sai quando
+ * próxima ação; o de uma consulta periódica (`access`, `session`, `renewal`, `notices`, `inbox`) sai quando
  * ela volta a ter sucesso.
  */
-const SOURCES = ['pair', 'action', 'access', 'session', 'renewal', 'notices', 'accounts'] as const;
+const SOURCES = ['pair', 'action', 'access', 'session', 'renewal', 'notices', 'inbox', 'accounts'] as const;
 export type Source = (typeof SOURCES)[number];
 
 /** Códigos do backend que têm mensagem própria; os demais são falha genérica. */
@@ -23,6 +23,12 @@ const BY_CODE: Record<string, MessageKey> = {
   PASSWORD_UNCHANGED: 'error.passwordUnchanged',
   NAME_INVALID: 'error.nameInvalid',
   NAME_IN_USE: 'error.nameInUse',
+  ACCEPT_VERSION_OUTDATED: 'error.acceptVersionOutdated',
+  CONFIRMATION_REQUIRED: 'error.confirmationRequired',
+  CONVERSATION_READ_ONLY: 'error.conversationReadOnly',
+  SESSION_NOT_CONNECTED: 'error.sessionNotConnected',
+  SEND_KEY_REUSED: 'error.sendKeyReused',
+  SEND_RATE_LIMIT: 'error.sendRateLimit',
 };
 
 /** A mensagem de uma falha: a do código do backend ou a genérica. */

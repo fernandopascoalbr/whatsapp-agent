@@ -34,7 +34,7 @@ describe('acesso por conta', () => {
     expect(output).not.toContain('SENTINELA');
     expect(output).not.toContain('.teste');
     for (const call of backend.calls) {
-      expect(call.url).toMatch(/^\/api\/[a-z/]+$/);
+      expect(call.url).toMatch(/^\/api\/[A-Za-z0-9/?&=_-]+$/);
       if (call.method !== 'GET') expect(call.headers.get('x-requested-with')).toBe('whatsapp-agent');
       if (call.body) expect(call.headers.get('content-type')).toBe('application/json');
       if (!WITH_PASSWORD.includes(call.url)) expect(call.body).not.toContain('SENTINELA');

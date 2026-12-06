@@ -88,8 +88,20 @@ Maiúsculas iniciais e a concordância de gênero e número seguem a frase.
 | imagem não guardada | Image not stored | Imagen no guardada |
 | aceitar e continuar | Accept and continue | Aceptar y continuar |
 | mostrar mais | Show more | Mostrar más |
+| retenção | Retention | Retención |
+| dias de retenção | Retention in days | Retención en días |
+| selar o histórico | Seal the history (redefinição da senha) | Sellar el historial (cambio de contraseña) |
+| aceite (aceitar e continuar) | Accept (Accept and continue) | Aceptar (Aceptar y continuar) |
+| envio não confirmado | Sending not confirmed | Envío no confirmado |
+| apagar tudo | Delete all history | Borrar todo el historial |
 
 ## Fora do catálogo
 
 O nome do produto "WhatsApp Agent", os nomes dos idiomas no seletor ("English" e "Español") e os
 dados exibidos (datas, horas e quantidades, formatados pelo idioma ativo).
+
+Termos internos da caixa de entrada, que a interface não mostra com esse nome: **coleta** (gravar um
+aviso aceito, só para conta com aceite vigente), **selagem** (o `seal` que torna ilegível o histórico
+anterior a uma redefinição de senha: é o "selar o histórico" acima) e **chave de envio** (identificador
+de cada tentativa de resposta manual, único por tentativa, guardado na própria linha da mensagem e
+anulado após 24 horas). Para revisão, o glossário dos textos en e es está em [validação final](validacao-final.md).

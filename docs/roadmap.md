@@ -7,7 +7,7 @@ Status: `pendente`, `em andamento`, `concluída`, `bloqueada`.
 | 001-project-boilerplate | Ambiente, comunicação, comandos e pareamento | - | concluída |
 | 002-app-architecture | Organização do React e do Nest, i18n (en, es), tokens de tema, Tailwind e shadcn/ui, responsividade, acesso ao banco | 001 | concluída |
 | 003-accounts-auth | Contas, login, administrador e isolamento de dados | 002 | concluída |
-| 004-whatsapp-connections | Conexão por conta, uma por enquanto, modelo para várias | 003 | em andamento |
+| 004-whatsapp-connections | Conexão por conta, uma por enquanto, modelo para várias | 003 | concluída |
 | 005-inbox | Conversas, contatos, mídias, grupos para leitura, resposta manual e retenção. Obrigação herdada da 004: antes de guardar conversas ou conteúdo, proteger o histórico contra senha definida pelo administrador e reavaliar a coleta em conta desativada | 004 | pendente |
 | 006-ai-agent | Anthropic e OpenAI com token próprio, prompts, horários, automático ou aprovação, contatos manuais | 005 | pendente |
 | 007-openrouter-prepaid | OpenRouter gerenciado, créditos e consumo | 006 | pendente |

@@ -1,13 +1,19 @@
 /** Conexões e avisos em memória, com as mesmas condições do repositório sobre o PostgreSQL. */
 import type { ConnectionStore, Link } from '../src/storage/connections.js';
+import { CURRENT_ACCEPT_VERSION, type InboundMessage, type RecordResult } from '../src/storage/index.js';
 import { type Notices, NOTICE_TYPES } from '../src/storage/storage.js';
+import { emptySettings, type FakeInbox, type Settings } from './fake-inbox.js';
 
 export interface Connection {
   /** `null`: reservada ao administrador por criar. */
   accountId: string | null;
   link?: Link;
   notices: Notices;
+  /** Aceite, início da coleta e selo; criado quando falta. */
+  settings?: Settings;
 }
+
+const settingsOf = (connection: Connection): Settings => (connection.settings ??= emptySettings());
 
 const empty = (): Notices => ({ total: 0, lastReceivedAt: null, types: {} });
 
@@ -21,6 +27,8 @@ export class FakeConnections implements ConnectionStore {
   constructor(
     private readonly use: (call: string) => void,
     private readonly valid: (access: Buffer, now: Date) => boolean,
+    private readonly inbox: FakeInbox,
+    private readonly active: (accountId: string) => boolean,
   ) {}
 
   async findLink(accountId: string): Promise<Link | undefined> {
@@ -28,11 +36,22 @@ export class FakeConnections implements ConnectionStore {
     return structuredClone(this.of(accountId)?.link);
   }
 
-  async beginLink(accountId: string, name: string, access: Buffer, now: Date): Promise<boolean> {
+  async beginLink(
+    accountId: string,
+    name: string,
+    access: Buffer,
+    now: Date,
+    accept?: number,
+  ): Promise<boolean> {
     this.use('beginLink');
     if (!this.valid(access, now)) return false;
     const connection = this.of(accountId) ?? this.add(accountId);
     connection.link = { name, state: 'creating' };
+    settingsOf(connection).collectFrom = now;
+    if (accept === CURRENT_ACCEPT_VERSION) {
+      settingsOf(connection).acceptedVersion = accept;
+      settingsOf(connection).acceptedAt = now;
+    }
     return true;
   }
 
@@ -78,17 +97,47 @@ export class FakeConnections implements ConnectionStore {
     return structuredClone(this.of(accountId)?.notices ?? empty());
   }
 
-  /** `false`: nenhum vínculo vigente com esse nome. */
-  record(linkName: string, event: string, pending: boolean): boolean {
+  /** O que a reativação da conta faz na conexão dela; não registra operação. */
+  reactivated(accountId: string, now: Date): void {
+    const connection = this.of(accountId);
+    if (connection) settingsOf(connection).collectFrom = now;
+  }
+
+  /** `counted: false`: nenhum vínculo vigente com esse nome ou aviso repetido. */
+  record(
+    linkName: string,
+    event: string,
+    pending: boolean,
+    message?: InboundMessage,
+    now: Date = new Date(),
+  ): RecordResult {
     const connection = this.named(linkName);
-    if (!connection || (connection.link?.state === 'creating' && !pending)) return false;
+    if (!connection || (connection.link?.state === 'creating' && !pending)) {
+      return { counted: false, stored: false };
+    }
+    let result: { stored: boolean; needsGroupName?: string } = { stored: false };
+    if (message) {
+      const owner = connection.accountId;
+      const collected = this.inbox.collect(
+        connection,
+        settingsOf(connection),
+        connection.link?.state === 'linked',
+        owner !== null && this.active(owner),
+        message,
+        now,
+      );
+      if (collected.repeated) return { counted: false, stored: false };
+      result = collected.needsGroupName
+        ? { stored: collected.stored, needsGroupName: collected.needsGroupName }
+        : { stored: collected.stored };
+    }
     const { notices } = connection;
     const type = NOTICE_TYPES.find((known) => known === event) ?? 'other';
     const at = new Date().toISOString();
     notices.total += 1;
     notices.lastReceivedAt = at;
     notices.types[type] = { count: (notices.types[type]?.count ?? 0) + 1, lastReceivedAt: at };
-    return true;
+    return { counted: true, ...result };
   }
 
   /** Avisos guardados em todas as conexões. */

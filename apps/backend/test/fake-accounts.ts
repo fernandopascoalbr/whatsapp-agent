@@ -32,6 +32,7 @@ export class FakeAccounts implements AccountStore {
   constructor(
     private readonly check: () => void,
     private readonly administratorCreated: (id: string) => void,
+    private readonly reactivated: (id: string, now: Date) => void = () => {},
   ) {}
 
   /** Condição de acesso: não expirado e de conta ativa. Não registra operação. */
@@ -75,14 +76,16 @@ export class FakeAccounts implements AccountStore {
     return 'created';
   }
 
-  async setActive(id: string, active: boolean): Promise<void> {
+  async setActive(id: string, active: boolean, now: Date = new Date()): Promise<void> {
     this.use('setActive');
     const account = this.byId(id);
     if (!account) return;
     // O banco recusa desativar o administrador.
     if (!active && account.role === 'administrator') throw new StorageUnavailableError();
+    const was = account.active;
     account.active = active;
     if (!active) this.endAll(id);
+    else if (!was) this.reactivated(id, now);
   }
 
   async replacePassword(

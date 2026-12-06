@@ -2,6 +2,8 @@
 import { setTimeout as delay } from 'node:timers/promises';
 import { FakeAccounts } from './fake-accounts.js';
 import { FakeConnections } from './fake-connections.js';
+import { FakeInbox } from './fake-inbox.js';
+import type { InboundMessage, RecordResult } from '../src/storage/index.js';
 import {
   type Notices,
   type Storage,
@@ -24,11 +26,16 @@ export class FakeStorage implements Storage {
   readonly accounts: FakeAccounts = new FakeAccounts(
     () => this.check(),
     (id) => this.connections.administratorCreated(id),
+    (id, now) => this.connections.reactivated(id, now),
   );
+  /** Conteúdo da caixa de entrada em memória. */
+  readonly inbox = new FakeInbox();
   /** Conexões e avisos em memória. */
   readonly connections: FakeConnections = new FakeConnections(
     (call) => this.use(call),
     (access, now) => this.accounts.isValid(access, now),
+    this.inbox,
+    (id) => this.accounts.accounts.some((account) => account.id === id && account.active),
   );
 
   constructor(state: Partial<Pick<FakeStorage, 'prepared' | 'available'>> = {}) {
@@ -57,10 +64,16 @@ export class FakeStorage implements Storage {
     return this.connections.read(accountId);
   }
 
-  async recordNotice(linkName: string, event: string, pending: boolean): Promise<boolean> {
+  async recordNotice(
+    linkName: string,
+    event: string,
+    pending: boolean,
+    message?: InboundMessage,
+    now?: Date,
+  ): Promise<RecordResult> {
     this.use(`record ${event}`);
     await this.gate;
-    return this.connections.record(linkName, event, pending);
+    return this.connections.record(linkName, event, pending, message, now);
   }
 
   get recorded(): string[] {

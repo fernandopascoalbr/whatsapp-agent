@@ -127,7 +127,7 @@ describe('comandos do administrador sobre o PostgreSQL real', () => {
       }),
     ).toBe('created');
     const { id } = (await storage.accounts.findAdministrator())!;
-    expect(await storage.recordNotice('operator', 'messages.upsert', false)).toBe(true);
+    expect((await storage.recordNotice('operator', 'messages.upsert', false)).counted).toBe(true);
 
     const old = await signIn(app, ADMIN, SECRET);
     const common = await signIn(app, COMMON, SECRET);

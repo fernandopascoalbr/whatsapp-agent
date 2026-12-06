@@ -122,11 +122,11 @@ export class ConnectionsService {
    */
   async receiveNotice(linkName: string, event: string): Promise<boolean> {
     const record = () => this.storage.recordNotice(linkName, event, this.pending.has(linkName));
-    if (await record()) return true;
+    if ((await record()).counted) return true;
     if (linkName !== PRESERVED_LINK) return false;
     // Ambiente com a sessão preservada e sem conexão alguma: ela é adotada, sem dono.
     await this.storage.connections.adoptPreserved();
-    return record();
+    return (await record()).counted;
   }
 
   private current(link: Link | undefined): Link | undefined {

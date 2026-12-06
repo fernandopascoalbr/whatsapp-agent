@@ -1,6 +1,7 @@
 /** Interface do armazenamento da aplicação (contracts/storage.md). */
 import type { AccountStore } from './accounts.js';
 import type { ConnectionStore } from './connections.js';
+import type { InboundMessage, RecordResult } from './inbox.js';
 
 /** Conjunto fechado: nenhum texto vindo do aviso é gravado (data-model). */
 export const NOTICE_TYPES = ['messages.upsert', 'connection.update', 'other'] as const;
@@ -33,10 +34,17 @@ export interface Storage {
   /** Somente da conexão da conta; sem conexão, o registro vazio. */
   readNotices(accountId: string): Promise<Notices>;
   /**
-   * Soma no vínculo vigente com esse nome; `pending` diz se um `creating` dele ainda vale. `false`:
-   * nenhum vínculo vigente, nada gravado.
+   * Soma no vínculo vigente com esse nome; `pending` diz se um `creating` dele ainda vale. Sem
+   * vínculo vigente, nada é gravado (`counted: false`). Com `message`, guarda-a na mesma transação
+   * se a coleta está ativa; repetição não conta o aviso.
    */
-  recordNotice(linkName: string, event: string, pending: boolean): Promise<boolean>;
+  recordNotice(
+    linkName: string,
+    event: string,
+    pending: boolean,
+    message?: InboundMessage,
+    now?: Date,
+  ): Promise<RecordResult>;
   readonly accounts: AccountStore;
   readonly connections: ConnectionStore;
 }

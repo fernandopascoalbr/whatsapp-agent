@@ -29,3 +29,24 @@ export interface InboundMessage {
     | { mime: string; width: number; height: number; data: Buffer }
     | { reason: ImageRefusal };
 }
+
+/** Versão do texto de aceite vigente; subi-la pausa a coleta de todas as conexões até novo aceite. */
+export const CURRENT_ACCEPT_VERSION = 1;
+
+/** Teto de imagens guardadas por conexão (inclusive as seladas): 200 MB. */
+export const IMAGE_QUOTA_BYTES = 200 * 1024 * 1024;
+
+/** Resultado de `recordNotice`. */
+export interface RecordResult {
+  /** O aviso foi somado (vínculo vigente e não repetido). */
+  counted: boolean;
+  /** A mensagem foi guardada. */
+  stored: boolean;
+  /** JID do grupo cujo nome falta ou passou de 1 hora; o serviço o obtém depois da transação. */
+  needsGroupName?: string;
+}
+
+/** Ponto de pausa somente para testes de concorrência (research R9). */
+export interface Hooks {
+  at(point: 'collect:locked' | 'deactivate:locked' | (string & {})): Promise<void> | void;
+}

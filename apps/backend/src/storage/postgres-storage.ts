@@ -4,6 +4,8 @@ import { log, logStorageStepFailure } from '../shared/log.js';
 import { accountStore } from './accounts-repository.js';
 import { connectionStore } from './connections-repository.js';
 import { type PoolLike, withConnection } from './deadline.js';
+import { ingest } from './inbox-ingest.js';
+import type { Hooks, InboundMessage, RecordResult } from './inbox.js';
 import { type Migration, migrations as known, type Query } from './migrations/index.js';
 import { migrate, PreparationError, readVersions } from './migrator.js';
 import * as repository from './notices-repository.js';
@@ -33,6 +35,8 @@ export type PoolOptions = pg.PoolConfig;
 export interface Dependencies {
   createPool?: (options: PoolOptions) => PoolLike;
   migrations?: readonly Migration[];
+  /** Pontos de pausa, somente para testes de concorrência. */
+  hooks?: Hooks;
 }
 
 const ignore = () => {};
@@ -49,7 +53,8 @@ export class PostgresStorage implements Storage {
   private stopped = false;
   private retry: NodeJS.Timeout | undefined;
   private lastReport: string | undefined;
-  readonly accounts = accountStore((work) => this.use(work));
+  private readonly hooks: Hooks | undefined;
+  readonly accounts = accountStore((work) => this.use(work), () => this.hooks);
   readonly connections = connectionStore((work) => this.use(work));
 
   constructor(
@@ -59,6 +64,7 @@ export class PostgresStorage implements Storage {
     const createPool =
       dependencies.createPool ?? ((options) => new pg.Pool(options) as unknown as PoolLike);
     this.steps = dependencies.migrations ?? known;
+    this.hooks = dependencies.hooks;
     this.pool = createPool({
       host: config.appDbHost,
       port: config.appDbPort,
@@ -122,10 +128,21 @@ export class PostgresStorage implements Storage {
     return this.use((query) => repository.readNotices(query, accountId));
   }
 
-  recordNotice(linkName: string, event: string, pending: boolean): Promise<boolean> {
+  recordNotice(
+    linkName: string,
+    event: string,
+    pending: boolean,
+    message?: InboundMessage,
+    now: Date = new Date(),
+  ): Promise<RecordResult> {
     const type = NOTICE_TYPES.find((name) => name === event) ?? 'other';
-    const at = new Date().toISOString();
-    return this.use((query) => repository.recordNotice(query, linkName, type, pending, at));
+    if (message) {
+      return this.use((query) => ingest(query, linkName, type, pending, message, now, this.hooks));
+    }
+    return this.use(async (query) => ({
+      counted: await repository.recordNotice(query, linkName, type, pending, now.toISOString()),
+      stored: false,
+    }));
   }
 
   /** As etapas aplicadas são exatamente as do código. */

@@ -277,10 +277,10 @@ describe('conexões sobre o PostgreSQL (pg falso)', () => {
   const verbs = () => pool.sent.map((sql) => sql.trim().split(/\s+/)[0]);
 
   it('o aviso sem vínculo vigente é recusado; a soma é uma única instrução', async () => {
-    expect(await storage.recordNotice(NAME, 'other', false)).toBe(false);
+    expect((await storage.recordNotice(NAME, 'other', false)).counted).toBe(false);
     expect(verbs()).toEqual(['BEGIN', 'INSERT', 'COMMIT']);
     pool.respond = (sql) => (sql.startsWith('INSERT') ? rows({ type: 'other' }) : rows());
-    expect(await storage.recordNotice(NAME, 'other', false)).toBe(true);
+    expect((await storage.recordNotice(NAME, 'other', false)).counted).toBe(true);
   });
 
   it('o caractere nulo, que o banco recusa, não chega a ele no nome do vínculo', async () => {

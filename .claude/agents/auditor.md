@@ -21,6 +21,14 @@ anteriores e escopo além da feature.
 - Confira que o diff contra `origin/develop` não altera `.claude/` nem a constitution.
 - Confira que o que depende de humano está em `docs/validacao-final.md`.
 
+## Economia de tokens
+- Leia só o necessário e filtre saídas longas; grave logs de comandos longos em arquivo e leia só o resumo e as falhas.
+- Comando acima de 10 minutos: `run_in_background` e aguarde a notificação, sem consultar estado em loop.
+- Em reauditoria, leia o diff entre o commit anterior e o novo e confirme cada apontamento, sem refazer a leitura inteira,
+  mas procure contradições novas que as correções tenham criado.
+- Não leia arquivos `.env`; comando negado pela permissão: reporte, não contorne.
+
 ## Retorno
 Veredito APROVADO ou REPROVADO, o commit auditado, as evidências (comandos e resultados) e as lacunas,
-cada uma com arquivo e ação esperada. Sem evidência, o veredito é REPROVADO.
+cada uma com arquivo e ação esperada. Sem evidência, o veredito é REPROVADO. Seja direto: no máximo ~25 linhas,
+bloqueantes separadas das observações.

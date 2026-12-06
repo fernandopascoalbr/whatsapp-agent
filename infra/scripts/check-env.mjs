@@ -153,6 +153,16 @@ export function findViolations(config) {
     }
   }
 
+  // A chave de cifra dos tokens de IA chega somente ao backend (FR-002).
+  const aiKey = services.backend?.environment?.AI_TOKEN_KEY;
+  if (aiKey === undefined) found.push('backend: sem AI_TOKEN_KEY');
+  for (const [service, definition] of Object.entries(services)) {
+    const text = JSON.stringify(definition);
+    if (service !== 'backend' && (text.includes('AI_TOKEN_KEY') || (aiKey && text.includes(aiKey)))) {
+      found.push(`${service}: não pode receber AI_TOKEN_KEY`);
+    }
+  }
+
   const evolution = services.evolution ?? {};
   if (
     evolution.build?.dockerfile !== 'infra/evolution/Dockerfile' ||

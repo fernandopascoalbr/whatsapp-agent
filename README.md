@@ -100,6 +100,7 @@ O `.env` é ignorado pelo git. Nunca o versione.
 | `POSTGRES_PASSWORD` | sim (segredo) | senha do banco da Evolution; somente `A-Z a-z 0-9 _ -` |
 | `APP_DB_PASSWORD` | sim (segredo) | senha do armazenamento da aplicação, usada pelo backend e pelo `appdb` |
 | `WEB_PORT` | não (padrão `8080`) | porta da máquina, somente em `127.0.0.1`, de 1024 a 65535 |
+| `AI_TOKEN_KEY` | não (sem ela o agente de IA fica indisponível) | chave de cifra dos tokens dos provedores de IA, 64 caracteres hexadecimais; só o `backend` a recebe; não é rotacionada por `env:rotate`, e trocá-la invalida os tokens salvos |
 
 - Valores que começam com `CHANGE_ME` são recusados, e nenhum valor pode conter o caractere cifrão.
 - Variáveis definidas no shell têm precedência sobre o `.env`.

@@ -90,6 +90,15 @@ describe('preflight', () => {
     }
   });
 
+  it('AI_TOKEN_KEY é opcional e, quando presente, deve ter 64 hexadecimais (sem imprimir o valor)', () => {
+    assert.equal(run(envFile({ ...VALID, AI_TOKEN_KEY: '' })).code, 0);
+    assert.equal(run(envFile({ ...VALID, AI_TOKEN_KEY: 'ab'.repeat(32) })).code, 0);
+    for (const value of ['SENTINELA-curta', 'zz'.repeat(32), 'ab'.repeat(33), 'CHANGE_ME_ai_token_key']) {
+      assertRejected(run(envFile({ ...VALID, AI_TOKEN_KEY: value })), ['AI_TOKEN_KEY']);
+    }
+    assertRejected(run(envFile(VALID), { AI_TOKEN_KEY: 'SENTINELA-shell' }), ['AI_TOKEN_KEY']);
+  });
+
   it('reprova WEB_PORT fora de 1024-65535 ou não inteiro', () => {
     for (const value of ['80', '1023', '65536', '8080.5', 'SENTINELA', '$PORT']) {
       assertRejected(run(envFile({ ...VALID, WEB_PORT: value })), ['WEB_PORT']);
@@ -137,7 +146,7 @@ describe('.env.example', () => {
   });
 
   it('declara exatamente os itens do contrato', () => {
-    assert.deepEqual(Object.keys(parseEnv(text())).sort(), [...SECRETS, 'WEB_PORT'].sort());
+    assert.deepEqual(Object.keys(parseEnv(text())).sort(), [...SECRETS, 'AI_TOKEN_KEY', 'WEB_PORT'].sort());
   });
 
   it('todo item tem comentário com descrição e indica se é obrigatório ou opcional', () => {
@@ -150,7 +159,7 @@ describe('.env.example', () => {
       const name = /^([A-Z_]+)=/.exec(line)?.[1];
       if (name) {
         const block = comment.join(' ');
-        const expected = name === 'WEB_PORT' ? /\bopcional\b/i : /\bobrigatório\b/i;
+        const expected = ['WEB_PORT', 'AI_TOKEN_KEY'].includes(name) ? /\bopcional\b/i : /\bobrigatório\b/i;
         assert.match(block, expected, name);
         assert.ok(block.replace(/obrigatório|opcional/gi, '').trim().length > 20, name);
       }

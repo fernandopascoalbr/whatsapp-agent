@@ -62,6 +62,25 @@ describe('configuração do backend', () => {
     });
   }
 
+  it('AI_TOKEN_KEY opcional: válida é lida; ausente ou malformada fica indefinida e o backend sobe', () => {
+    const key = 'ab'.repeat(32);
+    expect(loadConfig({ ...VALID, AI_TOKEN_KEY: key }).aiTokenKey).toBe(key);
+    for (const value of [undefined, '', 'SENTINELA-curta', 'zz'.repeat(32), 'ab'.repeat(31)]) {
+      const config = loadConfig({ ...VALID, AI_TOKEN_KEY: value });
+      expect(config.aiTokenKey).toBeUndefined();
+      expect(JSON.stringify(config)).not.toContain('SENTINELA-curta');
+    }
+  });
+
+  it('URLs dos provedores são opcionais', () => {
+    const config = loadConfig({
+      ...VALID,
+      AI_ANTHROPIC_BASE_URL: 'http://fake-a:9000',
+      AI_OPENAI_BASE_URL: '  ',
+    });
+    expect([config.anthropicBaseUrl, config.openaiBaseUrl]).toEqual(['http://fake-a:9000', undefined]);
+  });
+
   it('um OPERATOR_SECRET que sobrou no ambiente é ignorado (FR-015)', () => {
     const config = loadConfig({ ...VALID, OPERATOR_SECRET: 'CHANGE_ME_x' });
     expect(Object.values(config)).not.toContain('CHANGE_ME_x');

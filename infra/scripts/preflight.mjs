@@ -11,6 +11,9 @@ export const SECRETS = [
   'APP_DB_PASSWORD',
 ];
 
+/** Segredos opcionais: validados somente quando presentes. */
+export const OPTIONAL_SECRETS = ['AI_TOKEN_KEY'];
+
 const DEFAULT_FILE = fileURLToPath(new URL('../../.env', import.meta.url));
 
 function secretProblem(name, value) {
@@ -21,6 +24,12 @@ function secretProblem(name, value) {
   if (name === 'POSTGRES_PASSWORD' && !/^[A-Za-z0-9_-]+$/.test(value)) {
     return 'aceita somente A-Z a-z 0-9 _ -';
   }
+  return undefined;
+}
+
+function aiKeyProblem(value) {
+  if (value === undefined || value === '') return undefined;
+  if (!/^[0-9a-fA-F]{64}$/.test(value)) return 'deve ter 64 caracteres hexadecimais';
   return undefined;
 }
 
@@ -40,7 +49,7 @@ export function loadValues(file, shell) {
     if (error.code !== 'ENOENT') throw error;
   }
   const values = content === undefined ? {} : parseEnv(content);
-  for (const name of [...SECRETS, 'WEB_PORT']) {
+  for (const name of [...SECRETS, ...OPTIONAL_SECRETS, 'WEB_PORT']) {
     if (shell[name] !== undefined) values[name] = shell[name];
   }
   return { values, fileFound: content !== undefined };
@@ -48,6 +57,7 @@ export function loadValues(file, shell) {
 
 export function findProblems(values) {
   const checks = SECRETS.map((name) => [name, secretProblem(name, values[name])]);
+  checks.push(['AI_TOKEN_KEY', aiKeyProblem(values.AI_TOKEN_KEY)]);
   checks.push(['WEB_PORT', portProblem(values.WEB_PORT)]);
   return checks.filter(([, reason]) => reason !== undefined);
 }

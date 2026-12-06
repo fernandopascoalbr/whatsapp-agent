@@ -4,7 +4,7 @@ import { execFile } from 'node:child_process';
 import { realpathSync } from 'node:fs';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
-import { loadValues, SECRETS } from './preflight.mjs';
+import { loadValues, OPTIONAL_SECRETS, SECRETS } from './preflight.mjs';
 
 const ROOT = fileURLToPath(new URL('../../', import.meta.url));
 const SERVICES = ['web', 'backend', 'evolution', 'postgres', 'appdb'];
@@ -32,8 +32,10 @@ export async function runCheckSecrets({
     return 1;
   }
   const found = [];
+  // Os opcionais só são procurados quando definidos.
+  const searched = [...SECRETS, ...OPTIONAL_SECRETS.filter((name) => values[name])];
   const search = (content, location) => {
-    for (const name of SECRETS) {
+    for (const name of searched) {
       if (content.includes(values[name])) found.push(`${name} em ${location}`);
     }
   };

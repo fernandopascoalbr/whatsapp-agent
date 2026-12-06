@@ -23,11 +23,13 @@ export const sendStore = (use: Use): Pick<InboxStore, 'beginSend' | 'finishSend'
         const seal = c.seal as number;
         const cutoff = new Date(input.now.getTime() - (c.retention_days as number) * DAY);
         const thread = await query(
-          'SELECT kind FROM conversation WHERE id = $1 AND connection_id = $2 AND seal = $3 AND last_at > $4',
+          `SELECT cv.kind, ct.number FROM conversation cv LEFT JOIN contact ct ON ct.id = cv.contact_id
+           WHERE cv.id = $1 AND cv.connection_id = $2 AND cv.seal = $3 AND cv.last_at > $4`,
           [input.conversationId, connectionId, seal, cutoff],
         );
         if (thread.rows.length === 0) return { outcome: 'absent' };
         if (thread.rows[0]?.kind !== 'direct') return { outcome: 'read_only' };
+        const number = thread.rows[0].number as string;
 
         const existing = await sendByKey(query, connectionId, seal, input.key);
         if (existing) {
@@ -48,7 +50,7 @@ export const sendStore = (use: Use): Pick<InboxStore, 'beginSend' | 'finishSend'
             input.conversationId,
             input.now,
           ]);
-          return { outcome: 'started', id: item.id, item };
+          return { outcome: 'started', id: item.id, number, item };
         }
 
         if (!input.allow()) return { outcome: 'limited' };
@@ -64,7 +66,7 @@ export const sendStore = (use: Use): Pick<InboxStore, 'beginSend' | 'finishSend'
           input.now,
         ]);
         const item = await itemById(query, id);
-        return item ? { outcome: 'started', id, item } : { outcome: 'absent' };
+        return item ? { outcome: 'started', id, number, item } : { outcome: 'absent' };
       }),
     ),
 

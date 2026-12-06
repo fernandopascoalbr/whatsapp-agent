@@ -137,8 +137,8 @@ export interface BeginSend {
 }
 
 export type SendStart =
-  /** Linha `sending` nova, ou `failed` reaberta: quem recebe isto aciona a integração. */
-  | { outcome: 'started'; id: string; item: MessageItem }
+  /** Linha `sending` nova, ou `failed` reaberta: quem recebe isto aciona a integração, para `number`. */
+  | { outcome: 'started'; id: string; number: string; item: MessageItem }
   /** Mesma chave e mesmo texto: a linha existente, sem acionar a integração. */
   | { outcome: 'existing'; item: MessageItem }
   | { outcome: 'key_reused' | 'absent' | 'read_only' | 'not_connected' | 'limited' };

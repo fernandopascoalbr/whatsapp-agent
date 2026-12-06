@@ -1,8 +1,10 @@
 /** Ingestão da caixa de entrada em memória: as mesmas regras do PostgreSQL, sem as travas. */
 import { randomUUID } from 'node:crypto';
 import {
+  type BeginSend,
   type ContactItem,
   type ConversationItem,
+  type FinishSend,
   CURRENT_ACCEPT_VERSION,
   IMAGE_QUOTA_BYTES,
   type InboundMessage,
@@ -12,10 +14,13 @@ import {
   type MessageKind,
   type Page,
   type Paged,
+  type SendError,
+  type SendStart,
 } from '../src/storage/index.js';
 
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
+const ADOPT_MS = 10 * 60_000;
 
 /** O que a coleta lê e muda em cada conexão. */
 export interface Settings {
@@ -51,9 +56,9 @@ export interface FakeMessage {
   connection: object;
   conversationId: string;
   seal: number;
-  externalId: string;
+  externalId: string | null;
   at: Date;
-  origin: 'received' | 'phone';
+  origin: 'received' | 'phone' | 'platform';
   kind: string;
   text: string | null;
   textTruncated: boolean;
@@ -67,6 +72,10 @@ export interface FakeMessage {
   imageWidth: number | null;
   imageHeight: number | null;
   image: Buffer | null;
+  sendState?: 'sending' | 'sent' | 'failed' | 'unconfirmed';
+  sendError?: SendError | null;
+  sendKey?: string | null;
+  sendKeyAt?: Date | null;
 }
 
 export const emptySettings = (): Settings => ({
@@ -97,6 +106,7 @@ export class FakeInbox implements InboxStore {
 
   /** O descarte é feito na hora, sobre todas as conexões; o falso não tem lotes. */
   purge: InboxStore['purge'] = async (now) => {
+    this.tidy(now);
     const before = this.saved.length + this.threadRows.length + this.people.length;
     this.saved = this.saved.filter((item) => !this.gone(item, now));
     const used = new Set(this.saved.map((item) => item.conversationId));
@@ -183,7 +193,7 @@ export class FakeInbox implements InboxStore {
                 ...(item.imageWidth ? { width: item.imageWidth, height: item.imageHeight ?? 0 } : {}),
               }
             : null,
-          send: null,
+          send: sendOf(item),
         }),
       );
     return slice(items, page, (item) => item.at, (item) => item.id);
@@ -305,6 +315,24 @@ export class FakeInbox implements InboxStore {
         mediaBytes ??= given.data.length;
       }
     }
+    if (message.fromMe && chat.kind === 'direct' && message.kind === 'text' && message.text !== null) {
+      const adopted = this.saved
+        .filter(
+          (item) =>
+            mine(item) &&
+            item.conversationId === conversation.id &&
+            item.origin === 'platform' &&
+            item.sendState === 'unconfirmed' &&
+            item.externalId === null &&
+            item.text === message.text &&
+            item.at.getTime() >= now.getTime() - ADOPT_MS,
+        )
+        .sort((a, b) => a.at.getTime() - b.at.getTime())[0];
+      if (adopted) {
+        Object.assign(adopted, { externalId: message.externalId, sendState: 'sent', sendError: null });
+        return needsGroupName ? { stored: true, repeated: false, needsGroupName } : { stored: true, repeated: false };
+      }
+    }
     this.saved.push({
       id: randomUUID(),
       connection,
@@ -330,6 +358,74 @@ export class FakeInbox implements InboxStore {
     return needsGroupName ? { stored: true, repeated: false, needsGroupName } : { stored: true, repeated: false };
   }
 
+  /** Mesmas regras do PostgreSQL (research R8), sem as travas. */
+  async beginSend(input: BeginSend): Promise<SendStart> {
+    const scope = this.store.scope(input.accountId);
+    const link = (scope?.connection as { link?: { name: string; state: string } } | undefined)?.link;
+    if (!scope || link?.state !== 'linked' || link.name !== input.linkName) return { outcome: 'not_connected' };
+    const thread = this.threads(input.accountId, input.now).find((item) => item.id === input.conversationId);
+    if (!thread) return { outcome: 'absent' };
+    const contact = this.people.find((item) => item.id === thread.contactId);
+    if (!contact) return { outcome: 'read_only' };
+    const { connection, settings } = scope;
+    const existing = this.saved.find(
+      (item) => item.connection === connection && item.seal === settings.seal && item.sendKey === input.key,
+    );
+    if (existing) {
+      if (existing.text !== input.text || existing.conversationId !== input.conversationId) return { outcome: 'key_reused' };
+      if (existing.sendState !== 'failed') return { outcome: 'existing', item: itemOf(existing) };
+      Object.assign(existing, { sendState: 'sending', sendError: null, at: input.now });
+      thread.lastAt = input.now > thread.lastAt ? input.now : thread.lastAt;
+      return { outcome: 'started', id: existing.id, number: contact.number, item: itemOf(existing) };
+    }
+    if (!input.allow()) return { outcome: 'limited' };
+    const row: FakeMessage = {
+      id: randomUUID(), connection, conversationId: thread.id, seal: settings.seal, externalId: null,
+      at: input.now, origin: 'platform', kind: 'text', text: input.text, textTruncated: false,
+      authorName: null, authorNumber: null, mediaBytes: null, mediaState: null, mediaReason: null,
+      imageMime: null, imageBytes: null, imageWidth: null, imageHeight: null, image: null,
+      sendState: 'sending', sendError: null, sendKey: input.key, sendKeyAt: input.now,
+    };
+    this.saved.push(row);
+    thread.lastAt = input.now > thread.lastAt ? input.now : thread.lastAt;
+    return { outcome: 'started', id: row.id, number: contact.number, item: itemOf(row) };
+  }
+
+  async finishSend({ id, linkName, externalId }: FinishSend): Promise<'sent' | 'dropped'> {
+    const row = this.saved.find((item) => item.id === id);
+    if (!row) return 'dropped';
+    const link = (row.connection as { link?: { name: string } }).link;
+    if (row.seal !== this.store.scopeOf(row.connection)?.seal || link?.name !== linkName) {
+      this.saved = this.saved.filter((item) => item !== row);
+      return 'dropped';
+    }
+    this.saved = this.saved.filter(
+      (item) =>
+        item === row ||
+        !(item.connection === row.connection && item.seal === row.seal && item.externalId === externalId && item.origin === 'phone'),
+    );
+    if (row.sendState === 'sending' || row.sendState === 'unconfirmed') {
+      Object.assign(row, { externalId, sendState: 'sent', sendError: null });
+    }
+    return 'sent';
+  }
+
+  async failSend(messageId: string, state: 'failed' | 'unconfirmed', error: SendError | null): Promise<void> {
+    const row = this.saved.find((item) => item.id === messageId);
+    if (row?.sendState === 'sending') Object.assign(row, { sendState: state, sendError: error });
+  }
+
+  /** Estados de envio que o descarte muda: chave com mais de 24 h e `sending` esquecida. */
+  private tidy(now: Date): void {
+    for (const item of this.saved) {
+      if (item.sendKeyAt && item.sendKeyAt.getTime() <= now.getTime() - DAY) {
+        item.sendKey = null;
+        item.sendKeyAt = null;
+      }
+      if (item.sendState === 'sending' && item.at.getTime() <= now.getTime() - 10 * 60_000) item.sendState = 'unconfirmed';
+    }
+  }
+
   private add(input: {
     connection: object;
     seal: number;
@@ -350,6 +446,17 @@ export class FakeInbox implements InboxStore {
     this.threadRows.push(conversation);
     return conversation;
   }
+}
+
+const sendOf = (item: FakeMessage): MessageItem['send'] =>
+  item.sendState ? { state: item.sendState, ...(item.sendError ? { error: item.sendError } : {}) } : null;
+
+function itemOf(item: FakeMessage): MessageItem {
+  return {
+    id: item.id, origin: item.origin, kind: item.kind as MessageKind, text: item.text, truncated: item.textTruncated,
+    at: item.at, authorName: item.authorName, authorNumber: item.authorNumber, bytes: item.mediaBytes,
+    image: null, send: sendOf(item),
+  };
 }
 
 /** Mais recente primeiro; empate pelo identificador. */

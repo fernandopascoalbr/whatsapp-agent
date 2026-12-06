@@ -2,11 +2,15 @@ import { Body, Controller, Delete, Get, HttpCode, Inject, Param, Post, Put, Quer
 import type { Response } from 'express';
 import { type Access, CurrentAccess, OwnAccount, stored } from '../accounts/index.js';
 import { InboxService } from './inbox.service.js';
+import { SendService } from './send.service.js';
 
 @OwnAccount()
 @Controller('api/inbox')
 export class InboxController {
-  constructor(@Inject(InboxService) private readonly inbox: InboxService) {}
+  constructor(
+    @Inject(InboxService) private readonly inbox: InboxService,
+    @Inject(SendService) private readonly sending: SendService,
+  ) {}
 
   @Get()
   overview(@CurrentAccess() { account }: Access) {
@@ -40,6 +44,12 @@ export class InboxController {
   @Get('conversations/:id/messages')
   messages(@CurrentAccess() { account }: Access, @Param('id') id: string, @Query() query: object) {
     return stored(() => this.inbox.messages(account.id, id, query));
+  }
+
+  @Post('conversations/:id/messages')
+  @HttpCode(200)
+  send(@CurrentAccess() access: Access, @Param('id') id: string, @Body() body: unknown) {
+    return stored(() => this.sending.send(access, id, body));
   }
 
   @Get('contacts')

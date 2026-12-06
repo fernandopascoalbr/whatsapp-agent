@@ -157,6 +157,12 @@ const VALIDATED = {
   'public.connection.account_id': 'sem dono além da primeira',
 };
 
+/** Instâncias da integração; os nomes ficam em memória e nunca são impressos. */
+const INSTANCES_QUERY = 'SELECT name FROM "Instance"';
+const LINKS_QUERY = `SELECT 'link|' || link_name FROM public.connection WHERE link_name IS NOT NULL
+  UNION ALL SELECT 'connections|' || count(*) FROM public.connection`;
+const LINK_NAME = new RegExp(LINK_FORMAT);
+
 const QUERY = TABLES.map((table) => `select '${table}', count(*) from "${table}"`).join(
   ' union all ',
 );
@@ -274,6 +280,41 @@ async function checkStorage(run, log) {
   return problems.length === 0;
 }
 
+/**
+ * Instância com nome fora do formato da plataforma reprova (nada de pessoa ou número no nome). Sem
+ * vínculo é resíduo, que a conferência periódica remove: só informa a contagem. `operator` com a
+ * tabela de conexões vazia é a sessão preservada, não resíduo.
+ */
+export function findInstanceProblems(instances, links, connections) {
+  const names = instances.map((name) => name.trim()).filter(Boolean);
+  const invalid = names.filter((name) => !LINK_NAME.test(name)).length;
+  const linked = new Set(links);
+  const residue = names.filter(
+    (name) =>
+      LINK_NAME.test(name) && !linked.has(name) && !(name === 'operator' && connections === 0),
+  ).length;
+  return { total: names.length, invalid, residue };
+}
+
+async function checkInstances(run, log) {
+  const output = await run(
+    'postgres',
+    ...['psql', '-U', 'evolution', '-d', 'evolution', '-v', 'ON_ERROR_STOP=1', '-tAc', INSTANCES_QUERY],
+  );
+  const stored = await run(
+    'appdb',
+    ...['psql', '-U', 'appdb_admin', '-d', 'app', '-v', 'ON_ERROR_STOP=1', '-tAc', LINKS_QUERY],
+  );
+  const lines = stored.split('\n').map((line) => line.trim()).filter(Boolean);
+  const connections = Number(lines.find((line) => line.startsWith('connections|'))?.slice(12));
+  if (!Number.isSafeInteger(connections)) throw new Error('sem contagem');
+  const links = lines.filter((line) => line.startsWith('link|')).map((line) => line.slice(5));
+  const { total, invalid, residue } = findInstanceProblems(output.split('\n'), links, connections);
+  log(`check:retention: Instance: ${total} instância(s), ${residue} sem vínculo (resíduo)`);
+  if (invalid > 0) log(`check:retention: Instance: ${invalid} instância(s) com nome fora do formato`);
+  return invalid === 0;
+}
+
 export async function runCheckRetention({ exec = compose, log = console.log } = {}) {
   let failed = false;
   const run = async (...args) => String(await exec(['compose', 'exec', '-T', ...args]));
@@ -292,6 +333,13 @@ export async function runCheckRetention({ exec = compose, log = console.log } = 
     }
   } catch {
     log('check:retention: não foi possível consultar o banco; o ambiente está no ar?');
+    failed = true;
+  }
+
+  try {
+    failed = !(await checkInstances(run, log)) || failed;
+  } catch {
+    log('check:retention: não foi possível conferir as instâncias da integração.');
     failed = true;
   }
 

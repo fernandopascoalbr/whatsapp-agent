@@ -50,3 +50,22 @@ Itens que dependem de pessoa, conta ou chave reais. Agentes acrescentam itens e 
 - [ ] 004 / limpeza: não há ambiente manual nem projeto compose persistente desta feature; os cenários
   de `pnpm test:environment` removem os projetos `whatsapp-agent-verify-*`. Se algum sobrar por falha da
   limpeza, removê-lo com `docker compose -p whatsapp-agent-verify-<cenário> down --volumes --rmi local`.
+- [ ] 005 / FR-001 a FR-004, 008: revisão jurídica e de base legal, por exemplo LGPD, de guardar conteúdo
+  de terceiros (mensagens, contatos e imagens) antes de qualquer uso real. O aviso de privacidade do
+  aceite e a promessa de retenção precisam dessa revisão. Só a conta com aceite vigente tem coleta.
+- [ ] 005 / SC-008: receber e responder com número real, seguindo a seção "Caixa de entrada com mensagens
+  reais" de `docs/whatsapp-pairing.md` (passos 2 a 5). Nada é marcado sem o teste com aparelho real.
+- [ ] 005 / SC-005: retenção no uso real: com mensagens reais, conferir que o conteúdo vencido some na hora
+  e é apagado em até 1 hora (passos 6 e 8 do roteiro).
+- [ ] 005 / FR-010: histórico selado após redefinir a senha de uma conta real: o histórico anterior não
+  aparece mais e a data da redefinição aparece nos ajustes (passo 7 do roteiro).
+- [ ] 005 / FR-022: resíduo físico e identificadores em `evolution_instances`: conferir, depois de
+  `pnpm env:clean` ou de remover a instância, o que sobra no armazenamento e no volume. O que
+  `pnpm check:retention` não prova está em `docs/architecture.md`.
+- [ ] 005 / FR-020, FR-021: revisão humana dos textos novos em inglês e espanhol, en/es (caixa de entrada, aceite,
+  retenção, selagem, resposta manual, não confirmado) e do glossário (`docs/glossary.md`), incluindo a
+  promessa de retenção mostrada na tela.
+- [ ] 005 / grupos e imagens: após novo pareamento de uma conexão da 004, conferir que nomes de grupos e
+  imagens passam a ser guardados (passos 3 e 4 do roteiro).
+- [ ] 005 / limpeza: `pnpm env:clean` e a remoção de volumes ou imagens desta feature ficam para o humano,
+  com `COMPOSE_PROJECT_NAME` próprio; não tocar nos volumes `whatsapp-agent_*`.

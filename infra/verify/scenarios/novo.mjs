@@ -132,17 +132,17 @@ async function firstAdministrator(context) {
   const state = await health(context);
   expectEqual(state.administrator, 'missing', 'administrador antes de ser criado');
   await expectRefused(context, undefined, 401, 'UNAUTHORIZED');
-  // Sem conexão alguma, nenhum vínculo vigente: o aviso é recusado e nada é guardado (004).
-  const early = await sendNotices(context, repeat(3));
-  expect(early.every((result) => result.status === 404), 'aviso sem vínculo vigente foi aceito');
-  expectEqual(await query(context, 'SELECT count(*) FROM notice'), '0', 'avisos sem vínculo');
+  // Sem conexão alguma, o aviso de `operator` adota a sessão preservada, sem dono (004).
+  await sendConfirmed(context, repeat(100));
+  expectEqual(await ownership(context), 'operator|linked|false', 'conexão adotada sem dono');
+  const unknown = await sendNotices(context, repeat(2), `wa-${'b'.repeat(32)}`);
+  expect(unknown.every((result) => result.status === 404), 'aviso de instância desconhecida aceito');
 
   await createAdministrator(context);
   expectEqual((await health(context)).administrator, 'present', 'administrador depois de criado');
-  expectEqual(await ownership(context), 'operator|linked|true', 'conexão do primeiro administrador');
-  await sendConfirmed(context, repeat(100));
+  expectEqual(await ownership(context), 'operator|linked|true', 'conexão entregue ao administrador');
   const counted = await notices(context);
-  expectEqual(counted.total, 100, '100 avisos simultâneos, ao vínculo do administrador');
+  expectEqual(counted.total, 100, '100 avisos simultâneos, antes do administrador');
   expectEqual(
     Object.fromEntries(Object.entries(counted.types).map(([type, entry]) => [type, entry.count])),
     { 'messages.upsert': 34, 'connection.update': 33, other: 33 },
@@ -156,7 +156,7 @@ async function firstAdministrator(context) {
     `segunda criação: ${repeated.code}`,
   );
   expectEqual(await accountCount(context), '1', 'contas depois da segunda criação');
-  context.log('sem administrador: saudável, sem vínculo; criado uma única vez pela máquina, com a conexão preservada');
+  context.log('sem administrador: saudável e contando; criado uma única vez pela máquina, que recebe a conexão');
   return counted;
 }
 

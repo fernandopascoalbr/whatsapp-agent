@@ -32,7 +32,7 @@ export class WhatsappController {
   @Get()
   async state() {
     try {
-      return { state: STATES[await this.evolution.instanceState()] };
+      return { state: STATES[await this.evolution.instanceState('operator')] };
     } catch (error) {
       if (error instanceof IntegrationError) return { state: 'integration_unavailable' };
       throw error;
@@ -43,15 +43,15 @@ export class WhatsappController {
   @HttpCode(200)
   pair() {
     return this.serialized(async () => {
-      const current = await this.evolution.instanceState();
+      const current = await this.evolution.instanceState('operator');
       // Uma sessão conectada nunca é substituída sem que o administrador a desconecte antes.
       if (current === 'open') throw new ApiException(409, 'SESSION_ALREADY_CONNECTED');
       // Sem QR a resposta leva `null`. A instância nunca é apagada daqui: a falha pode ser
       // passageira, e quem recomeça é o administrador, desconectando.
       const qrCode =
         current === 'missing'
-          ? await this.evolution.createInstance()
-          : await this.evolution.connectInstance();
+          ? await this.evolution.createInstance('operator')
+          : await this.evolution.connectInstance('operator');
       return { state: 'connecting', qrCode };
     });
   }
@@ -60,8 +60,8 @@ export class WhatsappController {
   @HttpCode(204)
   disconnect(): Promise<void> {
     return this.serialized(async () => {
-      await this.evolution.logoutInstance();
-      await this.evolution.deleteInstance();
+      await this.evolution.logoutInstance('operator');
+      await this.evolution.deleteInstance('operator');
     });
   }
 

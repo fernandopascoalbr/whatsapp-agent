@@ -3,7 +3,7 @@ import request from 'supertest';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createApp } from '../src/app.js';
 import { loadConfig } from '../src/shared/config.js';
-import { EvolutionClient, IntegrationError } from '../src/integrations/evolution/index.js';
+import { EvolutionClient, IntegrationError, TIMEOUTS } from '../src/integrations/evolution/index.js';
 import { signedIn } from './accounts.js';
 import { captureOutput, type Capture } from './capture-output.js';
 import { FakeEvolution } from './fake-evolution.js';
@@ -13,8 +13,8 @@ import { TEST_SECRETS, testEnv } from './test-env.js';
 const QR_1 = 'data:image/png;base64,SENTINELAQR1';
 const QR_2 = 'data:image/png;base64,SENTINELAQR2';
 
-const CREATE_BODY = {
-  instanceName: 'operator',
+const createBody = (instanceName: string) => ({
+  instanceName,
   integration: 'WHATSAPP-BAILEYS',
   qrcode: true,
   groupsIgnore: true,
@@ -29,10 +29,11 @@ const CREATE_BODY = {
     headers: { 'x-webhook-secret': TEST_SECRETS.WEBHOOK_SECRET },
     events: ['MESSAGES_UPSERT', 'CONNECTION_UPDATE'],
   },
-};
+});
+
+const ORIGINAL = { ...TIMEOUTS };
 
 const STATE = 'GET /instance/connectionState/operator';
-const CREATE = 'POST /instance/create';
 const CONNECT = 'GET /instance/connect/operator';
 const LOGOUT = 'DELETE /instance/logout/operator';
 const DELETE = 'DELETE /instance/delete/operator';
@@ -43,13 +44,18 @@ beforeAll(() => evolution.start());
 afterAll(() => evolution.stop());
 beforeEach(() => evolution.reset());
 
-describe('cliente da Evolution: sessão', () => {
+describe('cliente da Evolution: instâncias', () => {
+  const NAME = `wa-${'b'.repeat(32)}`;
+  const OTHER = `wa-${'c'.repeat(32)}`;
   let client: EvolutionClient;
 
   beforeEach(() => {
     client = new EvolutionClient(loadConfig(testEnv({ EVOLUTION_BASE_URL: evolution.url })));
   });
-  afterEach(() => vi.restoreAllMocks());
+  afterEach(() => {
+    Object.assign(TIMEOUTS, ORIGINAL);
+    vi.restoreAllMocks();
+  });
 
   for (const [raw, expected] of [
     ['open', 'open'],
@@ -59,15 +65,17 @@ describe('cliente da Evolution: sessão', () => {
     [undefined, 'missing'],
   ] as const) {
     it(`estado ${raw ?? '404'} → ${expected}`, async () => {
-      evolution.instanceState = raw;
-      expect(await client.instanceState()).toBe(expected);
+      if (raw) evolution.instances.set(NAME, raw);
+      evolution.instances.set(OTHER, 'open');
+      expect(await client.instanceState(NAME)).toBe(expected);
+      expect(evolution.routes()).toEqual([`GET /instance/connectionState/${NAME}`]);
     });
   }
 
   for (const status of [400, 401, 403, 500, 503]) {
     it(`estado com status ${status} → integração indisponível, sem detalhes`, async () => {
       evolution.forcedStatus = status;
-      const error = await client.instanceState().catch((caught: unknown) => caught);
+      const error = await client.instanceState(NAME).catch((caught: unknown) => caught);
       expect(error).toBeInstanceOf(IntegrationError);
       expect(String((error as Error).message)).not.toContain('SENTINELA');
     });
@@ -75,45 +83,115 @@ describe('cliente da Evolution: sessão', () => {
 
   it('erro de rede → integração indisponível', async () => {
     await evolution.stop();
-    await expect(client.instanceState()).rejects.toBeInstanceOf(IntegrationError);
+    await expect(client.instanceState(NAME)).rejects.toBeInstanceOf(IntegrationError);
+    await expect(client.listInstances()).rejects.toBeInstanceOf(IntegrationError);
     await evolution.start();
   });
 
-  it('cria com o corpo exato do contrato e devolve o QR', async () => {
-    expect(await client.createInstance()).toBe(QR_1);
+  it('cria com o corpo exato do contrato, no nome pedido, e devolve o QR', async () => {
+    expect(await client.createInstance(NAME)).toBe(QR_1);
     expect(evolution.calls).toEqual([
-      { method: 'POST', path: '/instance/create', apikey: TEST_SECRETS.EVOLUTION_API_KEY, body: CREATE_BODY },
+      {
+        method: 'POST',
+        path: '/instance/create',
+        apikey: TEST_SECRETS.EVOLUTION_API_KEY,
+        body: createBody(NAME),
+      },
     ]);
+    await expect(client.createInstance(NAME)).rejects.toBeInstanceOf(IntegrationError);
   });
 
   it('connect sem QR, ou com algo que não é imagem PNG embutida → null', async () => {
-    evolution.instanceState = 'close';
+    evolution.instances.set(NAME, 'close');
     for (const value of [null, 'http://SENTINELA', 'SENTINELA']) {
       evolution.qrCode = value;
-      expect(await client.connectInstance()).toBeNull();
+      expect(await client.connectInstance(NAME)).toBeNull();
     }
+    await expect(client.connectInstance(OTHER)).rejects.toBeInstanceOf(IntegrationError);
   });
 
-  it('desconectar ignora 400 e 404 do logout e do delete', async () => {
-    for (const status of [400, 404]) {
-      evolution.routeStatus.set(LOGOUT, status);
-      evolution.routeStatus.set(DELETE, status);
-      await expect(client.logoutInstance()).resolves.toBeUndefined();
-      await expect(client.deleteInstance()).resolves.toBeUndefined();
-    }
-    evolution.routeStatus.set(LOGOUT, 500);
-    await expect(client.logoutInstance()).rejects.toBeInstanceOf(IntegrationError);
+  it('a listagem devolve somente os nomes', async () => {
+    expect(await client.listInstances()).toEqual([]);
+    evolution.instances.set('operator', 'open').set(NAME, 'close');
+    expect(await client.listInstances()).toEqual(['operator', NAME]);
   });
 
-  it('usa os tempos limite do contrato', async () => {
+  it('listagem que não é lista → integração indisponível', async () => {
+    const held = evolution.hold('GET /instance/fetchInstances');
+    evolution.forcedStatus = 200;
+    const listed = client.listInstances();
+    const refused = expect(listed).rejects.toBeInstanceOf(IntegrationError);
+    await held.respond();
+    await refused;
+  });
+
+  it('logout aceita 2xx, 400 e 404; o resto fica sem confirmação', async () => {
+    evolution.instances.set(NAME, 'open');
+    await expect(client.logoutInstance(NAME)).resolves.toBeUndefined();
+    // Vínculo removido pelo celular: a instância fica, não conectada (O7).
+    await expect(client.logoutInstance(NAME)).resolves.toBeUndefined();
+    await expect(client.logoutInstance(OTHER)).resolves.toBeUndefined();
+    evolution.routeStatus.set(`DELETE /instance/logout/${NAME}`, 500);
+    await expect(client.logoutInstance(NAME)).rejects.toBeInstanceOf(IntegrationError);
+  });
+
+  it('delete aceita 2xx e 404', async () => {
+    evolution.instances.set(NAME, 'close').set(OTHER, 'open');
+    await expect(client.deleteInstance(NAME)).resolves.toBeUndefined();
+    await expect(client.deleteInstance(NAME)).resolves.toBeUndefined();
+    expect([...evolution.instances.keys()]).toEqual([OTHER]);
+  });
+
+  it('delete 400 só confirma se o estado em seguida for 404', async () => {
+    evolution.routeStatus.set(`DELETE /instance/delete/${NAME}`, 400);
+    await expect(client.deleteInstance(NAME)).resolves.toBeUndefined();
+    expect(evolution.routes()).toEqual([
+      `DELETE /instance/delete/${NAME}`,
+      `GET /instance/connectionState/${NAME}`,
+    ]);
+    evolution.instances.set(NAME, 'close');
+    await expect(client.deleteInstance(NAME)).rejects.toBeInstanceOf(IntegrationError);
+    // Sem conseguir consultar, também não há confirmação.
+    evolution.routeStatus.set(`GET /instance/connectionState/${NAME}`, 500);
+    await expect(client.deleteInstance(NAME)).rejects.toBeInstanceOf(IntegrationError);
+  });
+
+  it('delete com outra falha não consulta nem confirma', async () => {
+    evolution.routeStatus.set('DELETE /instance/delete/', 500);
+    await expect(client.deleteInstance(NAME)).rejects.toBeInstanceOf(IntegrationError);
+    expect(evolution.routes()).toEqual([`DELETE /instance/delete/${NAME}`]);
+  });
+
+  it('usa os prazos do contrato', async () => {
+    expect(ORIGINAL).toEqual({
+      availability: 3000,
+      list: 5000,
+      state: 5000,
+      create: 20_000,
+      connect: 20_000,
+      logout: 15_000,
+      delete: 15_000,
+    });
     const timeout = vi.spyOn(AbortSignal, 'timeout');
     await client.checkAvailability();
-    await client.instanceState();
-    await client.createInstance();
-    await client.connectInstance();
-    await client.logoutInstance();
-    await client.deleteInstance();
-    expect(timeout.mock.calls.map(([ms]) => ms)).toEqual([3000, 5000, 20000, 20000, 20000, 20000]);
+    await client.listInstances();
+    await client.createInstance(NAME);
+    await client.instanceState(NAME);
+    await client.connectInstance(NAME);
+    await client.logoutInstance(NAME);
+    await client.deleteInstance(NAME);
+    expect(timeout.mock.calls.map(([ms]) => ms)).toEqual([
+      3000, 5000, 20000, 5000, 20000, 15000, 15000,
+    ]);
+  });
+
+  it('prazo esgotado: o pedido fica sem confirmação e ainda pode ser executado depois', async () => {
+    TIMEOUTS.create = 50;
+    const held = evolution.hold('POST /instance/create');
+    await expect(client.createInstance(NAME)).rejects.toBeInstanceOf(IntegrationError);
+    expect(evolution.instances.has(NAME)).toBe(false);
+    await held.execute();
+    expect(evolution.instances.get(NAME)).toBe('connecting');
   });
 });
 
@@ -162,7 +240,7 @@ describe('sessão de WhatsApp pela API', () => {
     [undefined, 'disconnected'],
   ] as const) {
     it(`estado ${raw ?? '404'} → ${expected}`, async () => {
-      evolution.instanceState = raw;
+      if (raw) evolution.instances.set('operator', raw);
       const response = await state();
       expect(response.status).toBe(200);
       expect(response.body).toEqual({ state: expected });
@@ -188,17 +266,8 @@ describe('sessão de WhatsApp pela API', () => {
     expect((await state()).body).toEqual({ state: 'disconnected' });
   });
 
-  it('sem instância: cria e devolve o QR só nesta resposta autenticada', async () => {
-    const response = await pair();
-    expect(response.status).toBe(200);
-    expect(response.body).toEqual({ state: 'connecting', qrCode: QR_1 });
-    expect(evolution.routes()).toEqual([STATE, CREATE]);
-    expect(evolution.calls[1]?.body).toEqual(CREATE_BODY);
-    expect((await state()).text).not.toContain('base64');
-  });
-
   it('já conectado → 409 sem nenhuma chamada que altere a sessão', async () => {
-    evolution.instanceState = 'open';
+    evolution.instances.set('operator', 'open');
     const response = await pair();
     expect(response.status).toBe(409);
     expect(response.body).toEqual({ error: { code: 'SESSION_ALREADY_CONNECTED' } });
@@ -206,15 +275,15 @@ describe('sessão de WhatsApp pela API', () => {
   });
 
   it('durante o pareamento devolve o QR vigente e um novo depois que expira', async () => {
-    await pair();
+    evolution.instances.set('operator', 'connecting');
     expect((await pair()).body).toEqual({ state: 'connecting', qrCode: QR_1 });
     evolution.qrCode = QR_2;
     expect((await pair()).body).toEqual({ state: 'connecting', qrCode: QR_2 });
-    expect(evolution.routes().filter((route) => route === CREATE)).toHaveLength(1);
+    expect(evolution.triggers()).toEqual([CONNECT, CONNECT]);
   });
 
   it('close com sessão restaurável: reconecta sem QR e sem recriar', async () => {
-    evolution.instanceState = 'close';
+    evolution.instances.set('operator', 'close');
     evolution.connectRestores = true;
     expect((await pair()).body).toEqual({ state: 'connecting', qrCode: null });
     expect(evolution.routes()).toEqual([STATE, CONNECT]);
@@ -222,24 +291,18 @@ describe('sessão de WhatsApp pela API', () => {
   });
 
   it('close sem QR responde qrCode nulo e nunca apaga a instância', async () => {
-    evolution.instanceState = 'close';
+    evolution.instances.set('operator', 'close');
     evolution.qrCode = null;
     for (let attempt = 0; attempt < 3; attempt += 1) {
       expect((await pair()).body).toEqual({ state: 'connecting', qrCode: null });
     }
     expect(evolution.routes().filter((route) => route.startsWith('DELETE'))).toEqual([]);
-    expect(evolution.routes()).not.toContain(CREATE);
-  });
-
-  it('pareamentos simultâneos criam a instância uma só vez', async () => {
-    evolution.delayMs = 30;
-    const responses = await Promise.all([pair(), pair(), pair(), pair()]);
-    for (const response of responses) expect(response.status).toBe(200);
-    expect(evolution.routes().filter((route) => route === CREATE)).toHaveLength(1);
+    expect(evolution.routes()).not.toContain('POST /instance/create');
   });
 
   it('uma falha não trava a fila de operações', async () => {
-    evolution.routeStatus.set(CREATE, 500);
+    evolution.instances.set('operator', 'close');
+    evolution.routeStatus.set(CONNECT, 500);
     expect((await pair()).status).toBe(503);
     evolution.routeStatus.clear();
     expect((await pair()).status).toBe(200);
@@ -256,7 +319,7 @@ describe('sessão de WhatsApp pela API', () => {
   });
 
   it('desconectar faz logout e delete', async () => {
-    evolution.instanceState = 'open';
+    evolution.instances.set('operator', 'open');
     const response = await disconnect();
     expect(response.status).toBe(204);
     expect(evolution.routes()).toEqual([LOGOUT, DELETE]);
@@ -268,7 +331,7 @@ describe('sessão de WhatsApp pela API', () => {
     ['instância fechada (400 no logout)', 'close'],
   ] as const) {
     it(`desconectar ${name} → 204`, async () => {
-      evolution.instanceState = raw;
+      if (raw) evolution.instances.set('operator', raw);
       expect((await disconnect()).status).toBe(204);
       expect(evolution.routes()).toEqual([LOGOUT, DELETE]);
     });

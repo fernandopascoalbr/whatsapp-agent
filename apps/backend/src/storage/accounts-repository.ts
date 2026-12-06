@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { AccountStore, AttemptState, StoredAccount } from './accounts.js';
 import { insertPreserved, lockPreserved } from './connections-repository.js';
+import type { Hooks } from './inbox.js';
 import type { Query } from './migrations/index.js';
 import { lockAccess, transaction, type Use } from './transaction.js';
 
@@ -33,7 +34,7 @@ const toState = (row: Record<string, unknown>): AttemptState => ({
 const lockAttempts = (query: Query, key: Buffer) =>
   query('SELECT pg_advisory_xact_lock(20030001, $1)', [key.readInt32BE(0)]);
 
-export const accountStore = (use: Use): AccountStore => ({
+export const accountStore = (use: Use, hooks: () => Hooks | undefined = () => undefined): AccountStore => ({
   hasAdministrator: () =>
     use(async (query) => {
       const { rows } = await query("SELECT 1 FROM account WHERE role = 'administrator'");
@@ -98,11 +99,19 @@ export const accountStore = (use: Use): AccountStore => ({
       return rows.length > 0 ? 'administrator-exists' : 'name-in-use';
     }),
 
-  setActive: (id, active) =>
+  // A conta é travada primeiro, a ordem de toda a aplicação; reativar recomeça a coleta em `now`.
+  setActive: (id, active, now = new Date()) =>
     use((query) =>
       transaction(query, async () => {
+        const before = await query('SELECT active FROM account WHERE id = $1 FOR NO KEY UPDATE', [id]);
         await query('UPDATE account SET active = $2 WHERE id = $1', [id, active]);
-        if (!active) await query('DELETE FROM access WHERE account_id = $1', [id]);
+        await hooks()?.at('deactivate:locked');
+        if (active) {
+          if (before.rows[0]?.active === true) return;
+          await query('UPDATE connection SET collect_from = $2 WHERE account_id = $1', [id, now]);
+        } else {
+          await query('DELETE FROM access WHERE account_id = $1', [id]);
+        }
       }),
     ),
 

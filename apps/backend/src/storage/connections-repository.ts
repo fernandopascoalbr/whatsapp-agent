@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import type { ConnectionStore, Link } from './connections.js';
+import { CURRENT_ACCEPT_VERSION } from './inbox.js';
 import type { Query } from './migrations/index.js';
 import { lockAccess, transaction, type Use } from './transaction.js';
 
@@ -29,16 +30,24 @@ export const connectionStore = (use: Use): ConnectionStore => ({
       return rows[0] as unknown as Link | undefined;
     }),
 
-  beginLink: (accountId, name, access, now) =>
+  beginLink: (accountId, name, access, now, accept) =>
     use((query) =>
       transaction(query, async () => {
         if (!(await lockAccess(query, access, now))) return false;
+        const accepted = accept === CURRENT_ACCEPT_VERSION;
         await query(
-          `INSERT INTO connection (id, account_id, link_name, link_state)
-           VALUES ($1, $2, $3, 'creating')
+          `INSERT INTO connection (id, account_id, link_name, link_state, collect_from,
+             accepted_version, accepted_at)
+           VALUES ($1, $2, $3, 'creating', $4, $5, $6)
            ON CONFLICT (account_id) DO UPDATE
-             SET link_name = EXCLUDED.link_name, link_state = EXCLUDED.link_state`,
-          [randomUUID(), accountId, name],
+             SET link_name = EXCLUDED.link_name, link_state = EXCLUDED.link_state,
+               collect_from = EXCLUDED.collect_from,
+               accepted_version = COALESCE(EXCLUDED.accepted_version, connection.accepted_version),
+               accepted_at = CASE WHEN EXCLUDED.accepted_version IS NULL
+                 THEN connection.accepted_at ELSE EXCLUDED.accepted_at END`,
+          accepted
+            ? [randomUUID(), accountId, name, now, accept, now]
+            : [randomUUID(), accountId, name, now, null, null],
         );
         return true;
       }),

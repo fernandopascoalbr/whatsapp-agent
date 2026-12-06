@@ -285,6 +285,23 @@ describe('contas sobre o PostgreSQL real', () => {
       expect(await accounts.findAccess(token('dois'), NOW)).toEqual(owner);
     });
 
+    it('reativar grava o início da coleta; desativar e reativar sem mudar não o move (FR-011)', async () => {
+      const storage = await prepared();
+      const owner = await created(storage.accounts, account());
+      const access = token('coleta');
+      await opened(storage.accounts, owner, 'coleta');
+      expect(await storage.connections.beginLink(owner.id, `wa-${'c'.repeat(32)}`, access, NOW)).toBe(true);
+      const from = async () =>
+        (await admin.query('SELECT collect_from FROM connection')).rows[0]?.collect_from as Date;
+      expect(await from()).toEqual(NOW);
+      await storage.accounts.setActive(owner.id, true, later(HOUR));
+      expect(await from()).toEqual(NOW);
+      await storage.accounts.setActive(owner.id, false, later(2 * HOUR));
+      expect(await from()).toEqual(NOW);
+      await storage.accounts.setActive(owner.id, true, later(3 * HOUR));
+      expect(await from()).toEqual(later(3 * HOUR));
+    });
+
     it('desativar apaga os acessos; reativar não os devolve', async () => {
       const accounts = await store();
       const owner = await created(accounts, account());

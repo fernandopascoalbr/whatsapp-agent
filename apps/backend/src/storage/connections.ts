@@ -15,8 +15,17 @@ export interface Link {
 export interface ConnectionStore {
   /** Vínculo gravado na conexão da conta, vigente ou não. */
   findLink(accountId: string): Promise<Link | undefined>;
-  /** Cria a conexão se faltar e grava `creating`; só se o acesso ainda vale. */
-  beginLink(accountId: string, name: string, access: Buffer, now: Date): Promise<boolean>;
+  /**
+   * Cria a conexão se faltar e grava `creating`; só se o acesso ainda vale. Grava `collect_from = now`
+   * e, vindo `accept` igual à versão vigente, o aceite, na mesma transação do vínculo.
+   */
+  beginLink(
+    accountId: string,
+    name: string,
+    access: Buffer,
+    now: Date,
+    accept?: number,
+  ): Promise<boolean>;
   /**
    * `ending` no vínculo `name` da conta; só se o acesso (de quem pede) ainda vale. `false` também se
    * a conta não tem esse vínculo.

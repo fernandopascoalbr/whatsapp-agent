@@ -38,7 +38,7 @@ export interface AccountStore {
   list(): Promise<AccountSummary[]>;
   create(account: NewAccount): Promise<'created' | 'name-in-use' | 'administrator-exists'>;
   /** Desativar apaga os acessos. */
-  setActive(id: string, active: boolean): Promise<void>;
+  setActive(id: string, active: boolean, now?: Date): Promise<void>;
   /**
    * Grava senha e marca; apaga os acessos e o controle de tentativas, em uma transação. Com
    * `requester`, só se o acesso de quem pede ainda vale. `false`: nada mudou.

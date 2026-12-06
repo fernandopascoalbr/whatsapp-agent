@@ -5,7 +5,7 @@ import { Button } from '../../shared/ui';
 import { fetchMedia, MEDIA_KINDS, type MediaItem, type MediaKind } from './api';
 import { kindKey } from './labels';
 import { StoredImage } from './StoredImage';
-import { usePaged } from './usePaged';
+import { usePaged } from '../../shared/paging';
 
 const keyOf = (item: MediaItem) => item.messageId;
 

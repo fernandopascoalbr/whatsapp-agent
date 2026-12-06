@@ -58,7 +58,7 @@ export interface FakeMessage {
   seal: number;
   externalId: string | null;
   at: Date;
-  origin: 'received' | 'phone' | 'platform';
+  origin: 'received' | 'phone' | 'platform' | 'agent';
   kind: string;
   text: string | null;
   textTruncated: boolean;
@@ -97,6 +97,34 @@ export class FakeInbox implements InboxStore {
   people: FakeContact[] = [];
   threadRows: FakeConversation[] = [];
   saved: FakeMessage[] = [];
+
+  /** Marca de contato manual (006): ligada ao agente falso pelo armazenamento falso. */
+  manualOf: (accountId: string, number: string) => boolean = () => false;
+
+  /** Contato de conversa individual legível da conta (para a marca manual). */
+  directContact(accountId: string, contactId: string, now: Date): { number: string } | undefined {
+    for (const thread of this.threads(accountId, now)) {
+      const contact = this.people.find((other) => other.id === contactId && other.id === thread.contactId);
+      if (contact) return { number: contact.number };
+    }
+    return undefined;
+  }
+
+  async contextMessages(triggerMessageId: string) {
+    const trigger = this.saved.find((item) => item.id === triggerMessageId);
+    if (!trigger) return undefined;
+    const row = (m: FakeMessage) => ({ at: m.at, origin: m.origin, kind: m.kind, text: m.text });
+    const history = this.saved
+      .filter(
+        (m) =>
+          m.conversationId === trigger.conversationId && m !== trigger && m.at < trigger.at &&
+          m.at.getTime() >= trigger.at.getTime() - DAY &&
+          (m.origin === 'received' || !m.sendState || m.sendState === 'sent'),
+      )
+      .sort((a, b) => b.at.getTime() - a.at.getTime())
+      .slice(0, 50);
+    return { trigger: row(trigger), history: history.map(row) };
+  }
 
   settings: InboxStore['settings'] = (accountId) => this.store.settings(accountId);
   accept: InboxStore['accept'] = (...args) => this.store.accept(...args);
@@ -163,6 +191,7 @@ export class FakeInbox implements InboxStore {
         kind: item.contactId ? 'direct' : 'group',
         name: contact ? contact.name : item.groupName,
         number: contact?.number ?? null,
+        ...(contact ? { manual: this.manualOf(accountId, contact.number) } : {}),
         lastAt: item.lastAt,
         last: last ? { kind: last.kind as MessageKind, text: last.text?.slice(0, 200) ?? null, origin: last.origin } : null,
       };
@@ -199,15 +228,19 @@ export class FakeInbox implements InboxStore {
     return slice(items, page, (item) => item.at, (item) => item.id);
   }
 
-  async contacts(accountId: string, page: Page, now: Date): Promise<Paged<ContactItem>> {
+  async contacts(accountId: string, page: Page, now: Date, manualOnly = false): Promise<Paged<ContactItem>> {
     const items = this.threads(accountId, now).flatMap((item) => {
       const contact = this.people.find((other) => other.id === item.contactId);
-      return contact
-        ? [{ id: contact.id, conversationId: item.id, name: contact.name, number: contact.number, lastAt: item.lastAt }]
+      const manual = contact ? this.manualOf(accountId, contact.number) : false;
+      return contact && (!manualOnly || manual)
+        ? [{ id: contact.id, conversationId: item.id, name: contact.name, number: contact.number, manual, lastAt: item.lastAt }]
         : [];
     });
     const result = slice(items, page, (item) => item.lastAt, (item) => item.conversationId);
-    return { items: result.items.map(({ id, conversationId, name, number }) => ({ id, conversationId, name, number })), next: result.next };
+    return {
+      items: result.items.map(({ id, conversationId, name, number, manual }) => ({ id, conversationId, name, number, manual })),
+      next: result.next,
+    };
   }
 
   async media(accountId: string, kind: MessageKind | undefined, page: Page, now: Date): Promise<Paged<MediaItem>> {
@@ -321,7 +354,7 @@ export class FakeInbox implements InboxStore {
           (item) =>
             mine(item) &&
             item.conversationId === conversation.id &&
-            item.origin === 'platform' &&
+            (item.origin === 'platform' || item.origin === 'agent') &&
             item.sendState === 'unconfirmed' &&
             item.externalId === null &&
             item.text === message.text &&
@@ -381,7 +414,7 @@ export class FakeInbox implements InboxStore {
     if (!input.allow()) return { outcome: 'limited' };
     const row: FakeMessage = {
       id: randomUUID(), connection, conversationId: thread.id, seal: settings.seal, externalId: null,
-      at: input.now, origin: 'platform', kind: 'text', text: input.text, textTruncated: false,
+      at: input.now, origin: input.origin ?? 'platform', kind: 'text', text: input.text, textTruncated: false,
       authorName: null, authorNumber: null, mediaBytes: null, mediaState: null, mediaReason: null,
       imageMime: null, imageBytes: null, imageWidth: null, imageHeight: null, image: null,
       sendState: 'sending', sendError: null, sendKey: input.key, sendKeyAt: input.now,

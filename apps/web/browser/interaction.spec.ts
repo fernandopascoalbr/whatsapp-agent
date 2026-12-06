@@ -53,6 +53,16 @@ async function tabThrough(page: Page, count: number) {
   return names;
 }
 
+/** Controles do cartão do agente (aviso, abas e configuração): o começo é fixo, o resto só precisa de nome. */
+const AGENT_STOPS = 39;
+function expectAgentSegment(segment: string[], locale: Locale) {
+  expect(segment).toHaveLength(AGENT_STOPS);
+  expect(segment.slice(0, 5)).toEqual([
+    text(locale, 'agent.notice.accept'),
+    ...(['settings', 'providers', 'drafts', 'runs'] as const).map((name) => text(locale, `agent.tab.${name}`)),
+  ]);
+}
+
 for (const locale of LOCALES) {
   test.describe(`teclado (${locale})`, () => {
     test.use({ locale: browserLocale(locale) });
@@ -90,7 +100,11 @@ for (const locale of LOCALES) {
         text(locale, row === 2 ? 'accounts.reactivate' : 'accounts.deactivate'),
         text(locale, 'accounts.newPassword'),
       ]);
-      expect(await tabThrough(page, 22)).toEqual([
+      const stops = await tabThrough(page, 18 + AGENT_STOPS + 4);
+      const before = stops.slice(0, 18);
+      expectAgentSegment(stops.slice(18, 18 + AGENT_STOPS), locale);
+      expect(stops.slice(-4)).toEqual(passwordForm);
+      expect(before).toEqual([
         NAMES.en,
         NAMES.es,
         text(locale, 'account.signOut'),
@@ -101,7 +115,6 @@ for (const locale of LOCALES) {
         text(locale, 'accounts.password'),
         text(locale, 'accounts.create'),
         ...commonRows,
-        ...passwordForm,
       ]);
       await button(page, locale, 'session.pair').focus();
       await page.keyboard.press('Space');
@@ -184,15 +197,17 @@ for (const locale of LOCALES) {
       await page.goto('/');
       await signIn(page, locale, ACCOUNTS.common.name);
       await expect(page.getByTestId('session-state')).toBeVisible();
-      expect(await tabThrough(page, 13)).toEqual([
+      const stops = await tabThrough(page, 9 + AGENT_STOPS + 4);
+      expect(stops.slice(0, 9)).toEqual([
         NAMES.en,
         NAMES.es,
         text(locale, 'account.signOut'),
         text(locale, 'session.pair'),
         text(locale, 'session.disconnect'),
         ...INBOX_TABS.map((name) => text(locale, `inbox.tab.${name}`)),
-        ...passwordForm,
       ]);
+      expectAgentSegment(stops.slice(9, 9 + AGENT_STOPS), locale);
+      expect(stops.slice(-4)).toEqual(passwordForm);
       await button(page, locale, 'session.pair').focus();
       await page.keyboard.press('Enter');
       await expect(page.getByRole('img', { name: text(locale, 'session.qrAlt') })).toBeVisible();

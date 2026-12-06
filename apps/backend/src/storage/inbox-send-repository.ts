@@ -1,5 +1,6 @@
 /** Resposta manual (research R8): linha `sending`, confirmação, falha. Leituras de mensagem ficam em inbox-sql. */
 import { randomUUID } from 'node:crypto';
+import { ownerTookOver } from './agent-sql.js';
 import type { InboxStore } from './inbox.js';
 import { itemById, sendByKey } from './inbox-sql.js';
 import { transaction, type Use } from './transaction.js';
@@ -58,9 +59,13 @@ export const sendStore = (use: Use): Pick<InboxStore, 'beginSend' | 'finishSend'
         await query(
           `INSERT INTO message (id, connection_id, conversation_id, seal, at, origin, kind, text,
              send_state, send_key, send_key_at)
-           VALUES ($1, $2, $3, $4, $5, 'platform', 'text', $6, 'sending', $7, $5)`,
-          [id, connectionId, input.conversationId, seal, input.now, input.text, input.key],
+           VALUES ($1, $2, $3, $4, $5, $8, 'text', $6, 'sending', $7, $5)`,
+          [id, connectionId, input.conversationId, seal, input.now, input.text, input.key, input.origin ?? 'platform'],
         );
+        // Envio manual (chave que não é de execução): o rascunho pendente fica obsoleto e a execução
+        // `waiting` é cancelada (FR-022). A aprovação, com a chave da execução, não mexe em nada.
+        const run = await query('SELECT 1 FROM agent_run WHERE id::text = $1', [input.key]);
+        if (run.rows.length === 0) await ownerTookOver(query, input.conversationId, input.now);
         await query('UPDATE conversation SET last_at = GREATEST(last_at, $2) WHERE id = $1', [
           input.conversationId,
           input.now,

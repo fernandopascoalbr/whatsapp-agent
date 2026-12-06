@@ -54,6 +54,12 @@ export async function purgeBatch(query: Query, connectionId: string, now: Date):
             AND NOT EXISTS (SELECT 1 FROM conversation cv WHERE cv.contact_id = ct.id) LIMIT ${BATCH})`,
       [connectionId],
     ],
+    // Marca de contato manual (006, R7): sai quando nenhum contato do número resta na conexão.
+    [
+      `DELETE FROM contact_mark k WHERE k.connection_id = $1
+         AND NOT EXISTS (SELECT 1 FROM contact ct WHERE ct.connection_id = k.connection_id AND ct.number = k.number)`,
+      [connectionId],
+    ],
   ];
   for (const [sql, values] of steps) {
     const changed = (await query(sql, values)).rowCount ?? 0;
@@ -86,6 +92,11 @@ export async function purgeExpired(query: Query, connectionId: string, days: num
   await query(
     `DELETE FROM contact ct WHERE ct.connection_id = $1
        AND NOT EXISTS (SELECT 1 FROM conversation cv WHERE cv.contact_id = ct.id)`,
+    [connectionId],
+  );
+  await query(
+    `DELETE FROM contact_mark k WHERE k.connection_id = $1
+       AND NOT EXISTS (SELECT 1 FROM contact ct WHERE ct.connection_id = k.connection_id AND ct.number = k.number)`,
     [connectionId],
   );
 }

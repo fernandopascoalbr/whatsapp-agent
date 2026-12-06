@@ -1,5 +1,6 @@
 /** Interface do armazenamento da aplicação (contracts/storage.md). */
 import type { AccountStore } from './accounts.js';
+import type { AgentStore } from './agent.js';
 import type { ConnectionStore } from './connections.js';
 import type { InboundMessage, InboxStore, RecordResult } from './inbox.js';
 
@@ -48,6 +49,7 @@ export interface Storage {
   readonly accounts: AccountStore;
   readonly connections: ConnectionStore;
   readonly inbox: InboxStore;
+  readonly agent: AgentStore;
 }
 
 /** Falha sem detalhes de propósito: o erro do banco pode citar endereços e valores. */

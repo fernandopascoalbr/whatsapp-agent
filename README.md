@@ -100,6 +100,7 @@ O `.env` é ignorado pelo git. Nunca o versione.
 | `POSTGRES_PASSWORD` | sim (segredo) | senha do banco da Evolution; somente `A-Z a-z 0-9 _ -` |
 | `APP_DB_PASSWORD` | sim (segredo) | senha do armazenamento da aplicação, usada pelo backend e pelo `appdb` |
 | `WEB_PORT` | não (padrão `8080`) | porta da máquina, somente em `127.0.0.1`, de 1024 a 65535 |
+| `AI_TOKEN_KEY` | não (sem ela o agente de IA fica indisponível) | chave de cifra dos tokens dos provedores de IA, 64 caracteres hexadecimais; só o `backend` a recebe; não é rotacionada por `env:rotate`, e trocá-la invalida os tokens salvos |
 
 - Valores que começam com `CHANGE_ME` são recusados, e nenhum valor pode conter o caractere cifrão.
 - Variáveis definidas no shell têm precedência sobre o `.env`.
@@ -171,6 +172,41 @@ no pareamento ou no cartão "Caixa de entrada". Sem aceite, a conta vê só a in
   não que os dados sumiram do disco. Restos físicos, identificadores de contatos guardados na
   instância da integração e cópias no celular ou no WhatsApp não são apagados por ele. A promessa
   mostrada na tela declara esse limite.
+
+## Agente de IA
+
+Cada conexão tem um **agente de IA** que responde mensagens recebidas de contatos em conversa
+individual, usando um token da própria conta em Anthropic ou OpenAI. Fica no cartão "AI agent"
+(en) ou "Agente de IA" (es) da tela da conta: configuração, provedor e modelo, horários, pendentes
+de aprovação e registro.
+
+- **Nasce desligado**, no modo **aprovação**: cada resposta vira um rascunho na aba Pendentes e só
+  é enviada quando a dona aprova (com edição opcional). O modo **automático** é escolha explícita.
+- **Aceite**: ligar pela primeira vez exige aceitar o aviso versionado que descreve o envio de dados
+  ao provedor. Sem aceite, sem coleta vigente da caixa de entrada e sem token válido, o agente não liga.
+- **Token**: salvo por conta e por provedor, cifrado em repouso e mostrado só mascarado. Ao salvar, o
+  backend faz uma chamada sem conteúdo de conversa para validá-lo; token recusado não é gravado.
+  Remover o token do provedor ativo desliga o agente. Redefinir a senha por outra pessoa remove os
+  tokens e desliga o agente.
+- **Horários**: padrão 24 horas todos os dias, fuso UTC. Fora da janela o agente não responde nem
+  guarda a mensagem para depois. Uma rajada de mensagens vira uma resposta, 10 s após a última.
+  Gatilho com mais de 10 minutos é descartado.
+- **Nunca responde** a grupo, a contato marcado como resposta manual, a conversa em que a dona
+  respondeu depois do gatilho, nem com o agente desligado ou pausado. Estas regras são
+  reavaliadas antes do provedor, antes do envio e na aprovação.
+- **Dados enviados ao provedor**: somente o prompt da conta (até 4.000 caracteres) e até 20 mensagens
+  de texto das últimas 24 horas da conversa, com os papéis contato e eu. Sem nomes, números, imagens
+  nem ferramentas. Mídia sem legenda fica de fora.
+- **Tetos**: 6 respostas ou rascunhos por conversa por hora e 30 por conexão por hora. Falha do
+  provedor não envia nada, registra o motivo e não reenvia. Falha de autenticação pausa o agente; a retomada
+  só é aceita com o token válido.
+- **Chave `AI_TOKEN_KEY`**: 64 caracteres hexadecimais, gerados com `openssl rand -hex 32`, no `.env`.
+  Só o `backend` a recebe. Não é rotacionada por `pnpm env:rotate`. Trocá-la invalida todos os
+  tokens salvos, que precisam ser informados de novo. Ausente, o agente fica indisponível (`AI_KEY_MISSING`)
+  e o restante da plataforma segue funcionando.
+- **Limites declarados**: sem simulador de conversa; sem medição de uso nem de custo (chega na 007);
+  sem RAG nem base de conhecimento; sem resposta com mídia; sem fila para fora do horário. Testes
+  automatizados usam provedores simulados; nenhum token ou número real é exigido por `pnpm verify`.
 
 ## Atualizar um ambiente da feature 004
 

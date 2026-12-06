@@ -4,7 +4,7 @@ import type { NestExpressApplication } from '@nestjs/platform-express';
 import request from 'supertest';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createApp } from '../src/app.js';
-import { SendLimiter } from '../src/features/inbox/send-limiter.js';
+import { SendLimiter } from '../src/shared/send-limiter.js';
 import { EvolutionClient, TIMEOUTS } from '../src/integrations/evolution/index.js';
 import { OPERATION_MS } from '../src/storage/index.js';
 import { HEADER, seedAccount, signIn } from './accounts.js';

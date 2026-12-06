@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { obsoleteDrafts, ownerTookOver, scheduleTrigger } from './agent-sql.js';
 import { adoptable, fitsQuota, messageExists } from './inbox-sql.js';
 import { CURRENT_ACCEPT_VERSION, type Hooks, type InboundMessage, type RecordResult } from './inbox.js';
 import type { Query } from './migrations/index.js';
@@ -185,5 +186,37 @@ async function store(
     ],
   );
   if (file) await query('INSERT INTO image_file (message_id, data) VALUES ($1, $2)', [id, file]);
+  if (chat.kind === 'direct') await react(query, locked, conversationId, id, message, now);
   return needsGroupName;
+}
+
+/**
+ * Efeito da mensagem sobre o agente, na mesma transação da coleta (FR-007, FR-021, FR-022). Mensagem do
+ * contato: o rascunho pendente fica obsoleto e, sendo texto (ou imagem com legenda), agenda a execução.
+ * `fromMe` de origem celular (a resposta do próprio agente foi adotada antes, em `store`): a dona assumiu.
+ */
+async function react(
+  query: Query,
+  locked: Locked,
+  conversationId: string,
+  messageId: string,
+  message: InboundMessage,
+  now: Date,
+): Promise<void> {
+  if (message.fromMe) {
+    // O aviso do envio ainda não confirmado da plataforma ou do agente é a mesma mensagem (a
+    // confirmação a funde): a dona não assumiu nada.
+    const own = await query(
+      `SELECT 1 FROM message WHERE conversation_id = $1 AND origin IN ('platform', 'agent')
+         AND send_state = 'sending' AND text = $2 AND id <> $3 LIMIT 1`,
+      [conversationId, message.text, messageId],
+    );
+    if (own.rows.length === 0) await ownerTookOver(query, conversationId, now);
+    return;
+  }
+  await obsoleteDrafts(query, conversationId, now, 'replaced');
+  const caption = (message.text ?? '').trim() !== '';
+  if (message.kind === 'text' || (message.kind === 'image' && caption)) {
+    await scheduleTrigger(query, locked.id, locked.seal, conversationId, messageId, now);
+  }
 }

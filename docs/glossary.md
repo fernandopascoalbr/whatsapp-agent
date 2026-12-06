@@ -95,6 +95,26 @@ Maiúsculas iniciais e a concordância de gênero e número seguem a frase.
 | envio não confirmado | Sending not confirmed | Envío no confirmado |
 | apagar tudo | Delete all history | Borrar todo el historial |
 
+## Agente de IA
+
+| Termo | en | es |
+|---|---|---|
+| agente | AI agent | Agente de IA |
+| respostas automáticas | Automatic replies | Respuestas automáticas |
+| Pendentes | Pending | Pendientes |
+| Registro | Log | Registro |
+| resposta manual | Manual reply | Respuesta manual |
+| aprovação | Approval | Aprobación |
+| automático | Automatic | Automático |
+| rascunho | Draft | Borrador |
+| gatilho | Trigger | Disparador |
+| janela | Window | Ventana |
+
+Termos internos, fora da tela: `gatilho` é a mensagem de contato que pede resposta; `janela` é o horário
+em que o agente responde; `marco de ativação` é o instante da última ativação ou retomada, a partir do qual
+o agente considera mensagens; `Registro` é o resultado por gatilho, sem texto. `Pendentes` lista os
+rascunhos aguardando aprovação. A marca "resposta manual" aparece no contato e na conversa individual.
+
 ## Fora do catálogo
 
 O nome do produto "WhatsApp Agent", os nomes dos idiomas no seletor ("English" e "Español") e os

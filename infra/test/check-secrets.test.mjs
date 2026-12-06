@@ -66,6 +66,18 @@ describe('check:secrets', () => {
     });
   }
 
+  it('AI_TOKEN_KEY definida é procurada nos logs e na web; ausente não bloqueia', async () => {
+    const values = { ...SECRETS, AI_TOKEN_KEY: 'SENTINELA-aikey' };
+    assert.equal((await run({}, values)).code, 0);
+    const logs = await run({ logs: { backend: 'x SENTINELA-aikey y' } }, values);
+    assert.equal(logs.code, 1);
+    assert.match(logs.text, /AI_TOKEN_KEY.*logs de backend/);
+    const served = { [`${HTML}/assets/app.js`]: 'SENTINELA-aikey' };
+    const web = await run({ served }, values);
+    assert.match(web.text, /AI_TOKEN_KEY.*assets\/app\.js/);
+    assert.equal((await run({ logs: { backend: 'SENTINELA-aikey' } })).code, 0);
+  });
+
   it('imagem de QR nos logs → reprova', async () => {
     const { code, text } = await run({ logs: { backend: 'data:image/png;base64,AAAA\n' } });
     assert.equal(code, 1);

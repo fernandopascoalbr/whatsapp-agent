@@ -1,8 +1,14 @@
 import { useCallback, useRef, useState } from 'react';
-import { usePolling } from '../../shared/polling';
-import type { Page } from './api';
+import { usePolling } from '../polling';
 
 export const REFRESH_MS = 10_000;
+export const PAGE_SIZE = 30;
+
+/** Uma página de uma lista paginada por cursor. */
+export interface Page<T> {
+  items: T[];
+  next: string | null;
+}
 
 /**
  * Lista paginada por cursor, atualizada a cada 10 s. A primeira página é reconsultada e substitui o

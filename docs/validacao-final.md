@@ -69,3 +69,38 @@ Itens que dependem de pessoa, conta ou chave reais. Agentes acrescentam itens e 
   imagens passam a ser guardados (passos 3 e 4 do roteiro).
 - [ ] 005 / limpeza: `pnpm env:clean` e a remoção de volumes ou imagens desta feature ficam para o humano,
   com `COMPOSE_PROJECT_NAME` próprio; não tocar nos volumes `whatsapp-agent_*`.
+- [ ] 006 / modelos padrão: conferir com tokens reais que `DEFAULT_MODELS` (`claude-sonnet-4-5`, `gpt-4o-mini`,
+  mostrados em `GET /api/agent`) ainda existem nos provedores e trocar se algum foi aposentado.
+- [ ] 006 / FR-001, FR-002, FR-004: prova com token real da Anthropic e da OpenAI: salvar (validação
+  do token), ligar o agente com aceite, receber um gatilho de contato real e conferir o rascunho ou o
+  envio automático. Nenhum token é colocado em teste, log ou documento.
+- [ ] 006 / FR-010, FR-011: envio com número real: aprovar um rascunho e conferir no celular que a
+  resposta chegou, sem edição (origem `agente`) e com edição (origem `plataforma`), seguindo a seção
+  "Caixa de entrada com mensagens reais" de `docs/whatsapp-pairing.md`.
+- [ ] 006 / AI_TOKEN_KEY: adicionar `AI_TOKEN_KEY` ao `.env` existente (`openssl rand -hex 32`, 64
+  caracteres hexadecimais). Sem ela o agente fica indisponível. Não rotacionada por `pnpm env:rotate`;
+  trocá-la invalida os tokens salvos. Quem faz isso é a pessoa, sem copiar o `.env` para o repositório.
+- [ ] 006 / FR-019, SC-007: revisão humana dos textos novos em inglês e espanhol (cartão do agente, aviso
+  de aceite, aprovação, registro, pendentes) e do glossário (`docs/glossary.md`, seção "Agente de IA").
+- [ ] 006 / base legal e LGPD: a base legal e a revisão jurídica do envio de conteúdo de terceiros ao
+  provedor de IA ficam como pendência da 008 (hardening); a 006 não as declara concluídas.
+
+## 006 / resultados automatizados da fase 10 (commit final b573c6b; depois dele só mudam documentos)
+
+Executados com provedor simulado (`infra/verify/compose.agent.yaml`); nenhum provedor real alcançado.
+
+- `pnpm test:environment agente atualizacao-005`: código 0 (agente 177 s, atualizacao-005 66 s). Cobre token
+  recusado e provedor fora (nada gravado), cifra (sentinela do token em hex, base64 e texto ausente de todas as
+  colunas de todas as tabelas), rascunho aprovado, automático, grupo, manual e fora da janela (0 chamadas ao
+  simulado), erros forçados `quota`, `invalid_response`, `timeout` e `auth` (esta pausa e a retomada funciona),
+  varredura de logs de `appdb`, `backend`, `web`, `evolution` e `postgres`, `check:env`, `check:secrets` (com
+  `AI_TOKEN_KEY`) e `check:retention` reais depois do cenário (SC-001, SC-002, SC-004, SC-007).
+- Atualização da 005 (merge 453ece4): dados e vínculo preservados, agente desligado, "chave ausente" sem
+  `AI_TOKEN_KEY` (503 `AI_KEY_MISSING`, `available=false`) e token aceito depois dela (US7.4).
+- `pnpm test:storage`: 32 arquivos, 381 testes, código 0, incluindo `agent-limits-concurrency` (SC-008),
+  `agent-race-matrix` (SC-001) e o novo `agent-runner-real` (AgentRunner real sobre o PostgreSQL real).
+- Limite do que foi provado: a instância do cenário não está conectada, então o envio automático e a aprovação
+  terminam em recusa ou falha estável; a entrega real continua na pendência de número real acima.
+- `pnpm verify:real` (commit final b573c6b): código 0 (storage 32 arquivos e 381 testes, browser 333, environment
+  completo: atualizacao, atualizacao-002 a -005, novo, indisponibilidade, prazo, credencial, conexoes,
+  caixa-de-entrada e agente, todos ok). A suíte web (`pseudo-locale.test.tsx`) não precisou de reexecução isolada.

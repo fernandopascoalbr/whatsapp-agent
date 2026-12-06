@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { AgentPanel } from '../features/agent';
 import { AccountsPanel, ChangePassword, type Identity, logout } from '../features/accounts';
 import { InboxPanel } from '../features/inbox';
 import { NoticesPanel } from '../features/notices';
@@ -17,6 +18,17 @@ function WhatsApp({ alerts }: { alerts: Alerts }) {
       <SessionPanel alerts={alerts} />
       <NoticesPanel alerts={alerts} />
       <InboxPanel alerts={alerts} />
+    </Card>
+  );
+}
+
+/** Agente de IA: cartão próprio, ligado aqui por propriedades. */
+function Agent({ alerts }: { alerts: Alerts }) {
+  const { t } = useI18n();
+  return (
+    <Card aria-label={t('agent.card')}>
+      <CardTitle>{t('agent.cardTitle')}</CardTitle>
+      <AgentPanel alerts={alerts} />
     </Card>
   );
 }
@@ -83,6 +95,7 @@ export function Workspace({
       </Card>
       {!provisional && <WhatsApp alerts={alerts} />}
       {administrator && <AccountsPanel alerts={alerts} />}
+      {!provisional && <Agent alerts={alerts} />}
       <Card aria-label={t('password.region')}>
         <CardTitle>{t('password.heading')}</CardTitle>
         <ChangePassword

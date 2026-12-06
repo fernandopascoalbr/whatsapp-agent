@@ -320,3 +320,74 @@ describe('documentação da 005 (FR-021)', () => {
     }
   });
 });
+
+describe('documentação da 006 (FR-020)', () => {
+  const architecture = read('docs/architecture.md');
+  const glossary = read('docs/glossary.md');
+  const decisions = read('docs/decisoes.md');
+  const pending = read('docs/validacao-final.md');
+  const roadmap = read('docs/roadmap.md');
+  const contract = read('specs/006-ai-agent/contracts/http-api.md');
+  const section = (text, title) => text.split(`\n## ${title}\n`)[1]?.split(/^## /m)[0] ?? '';
+
+  it('README: tela do agente, AI_TOKEN_KEY, dados enviados, tetos e limites declarados', () => {
+    const agent = section(readme, 'Agente de IA');
+    assert.ok(agent.length > 100, 'seção "Agente de IA"');
+    for (const pattern of [
+      /AI_TOKEN_KEY/,
+      /openssl rand -hex 32/,
+      /Anthropic/,
+      /OpenAI/,
+      /pnpm env:rotate/,
+      /AI_KEY_MISSING/,
+      /4\.000/,
+      /20 mensagens/,
+      /6 respostas/,
+      /30 por conexão/,
+      /simulador/,
+      /007/,
+      /RAG/,
+    ]) {
+      assert.match(agent, pattern);
+    }
+  });
+
+  it('architecture: comunicação com o provedor, origem agent, três checagens e agendamento', () => {
+    const ai = section(architecture, 'Agente de IA');
+    assert.ok(ai.length > 100, 'seção "Agente de IA"');
+    for (const pattern of [/api\.anthropic\.com/, /api\.openai\.com/, /beginCall/, /finishCall/, /beginDispatch/, /rule_version/, /30 s/, /agent_run/, /AI_TOKEN_KEY/]) {
+      assert.match(architecture + ai, pattern);
+    }
+    assert.match(architecture, /provedor de IA/);
+  });
+
+  it('glossary: agente, gatilho, rascunho, contato manual, janela e marco de ativação', () => {
+    for (const pattern of [/Agente de IA/, /Pendentes/, /Registro/, /resposta manual/, /Pending/, /Log/, /gatilho/, /janela/, /marco de ativação/]) {
+      assert.match(glossary, pattern);
+    }
+  });
+
+  it('roadmap: 006 concluída', () => {
+    assert.match(roadmap, /\| 006-ai-agent \|[^\n]*\| concluída \|/);
+  });
+
+  it('decisoes: registra as decisões do plan e da documentação', () => {
+    for (const term of ['AI_TOKEN_KEY', 'rule_version', 'agent_run', 'marca', 'contactId', 'FR-021']) {
+      assert.ok(decisions.includes(term), term);
+    }
+  });
+
+  it('contrato: contactId nas conversas individuais é aditivo', () => {
+    assert.match(contract, /contactId/);
+    assert.match(contract, /aditivo/);
+  });
+
+  it('validacao-final: pendências humanas da 006 sem marcar', () => {
+    const items = pending.split(/^(?=- \[)/m).filter((block) => /^- \[[ xX]\] 006 /.test(block));
+    assert.ok(items.length >= 5, String(items.length));
+    assert.ok(items.every((block) => block.startsWith('- [ ] ')));
+    for (const pattern of [/token real/, /número real/, /AI_TOKEN_KEY/, /en e es|inglês e espanhol/, /LGPD/]) {
+      assert.ok(items.some((block) => pattern.test(block)), String(pattern));
+    }
+  });
+});

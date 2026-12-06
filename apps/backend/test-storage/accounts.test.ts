@@ -63,7 +63,7 @@ describe('contas sobre o PostgreSQL real', () => {
   afterAll(() => admin.end());
 
   beforeEach(async () => {
-    await admin.query('DROP TABLE IF EXISTS image_file, message, conversation, contact, access, login_attempt, notice, connection, account, schema_migration, sentinel');
+    await admin.query('DROP TABLE IF EXISTS agent_run, contact_mark, agent, ai_credential, image_file, message, conversation, contact, access, login_attempt, notice, connection, account, schema_migration, sentinel');
     folder = await mkdtemp(join(tmpdir(), 'accounts-'));
     capture = captureOutput();
   });
@@ -134,8 +134,12 @@ describe('contas sobre o PostgreSQL real', () => {
       expect(await tables()).toEqual([
         'access',
         'account',
+        'agent',
+        'agent_run',
+        'ai_credential',
         'connection',
         'contact',
+        'contact_mark',
         'conversation',
         'image_file',
         'login_attempt',

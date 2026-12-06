@@ -1,4 +1,7 @@
 /** Tipos da caixa de entrada (data-model da 005). As operações do armazenamento vêm em outra fase. */
+import type { ContextRow } from './inbox-agent-sql.js';
+
+export type { ContextRow };
 
 export type MessageKind =
   | 'text'
@@ -81,6 +84,9 @@ export interface ConversationItem {
   kind: 'direct' | 'group';
   name: string | null;
   number: string | null;
+  /** Contato e marca manual (006); só nas conversas individuais. */
+  contactId?: string;
+  manual?: boolean;
   lastAt: Date;
   last: { kind: MessageKind; text: string | null; origin: string } | null;
 }
@@ -104,6 +110,7 @@ export interface ContactItem {
   conversationId: string;
   name: string | null;
   number: string;
+  manual: boolean;
 }
 
 export interface MediaItem {
@@ -129,6 +136,8 @@ export interface BeginSend {
   key: string;
   text: string;
   now: Date;
+  /** Origem da linha: `agent` para a resposta automática; a aprovação editada e o envio manual são `platform`. */
+  origin?: 'agent' | 'platform';
   /**
    * Chamada só quando uma linha nova seria criada (repetição de chave, conversa ausente e grupo não
    * chegam aqui); `false` recusa por limite.
@@ -172,7 +181,7 @@ export interface InboxStore {
   /** Mensagens da conversa, das mais novas; conversa ausente ou alheia: `undefined`. */
   messages(accountId: string, conversationId: string, page: Page, now: Date): Promise<Paged<MessageItem> | undefined>;
   /** Contatos de conversa individual, na ordem das conversas. */
-  contacts(accountId: string, page: Page, now: Date): Promise<Paged<ContactItem>>;
+  contacts(accountId: string, page: Page, now: Date, manualOnly?: boolean): Promise<Paged<ContactItem>>;
   /** Mensagens com mídia (todas, ou só do tipo), das mais novas. */
   media(accountId: string, kind: MessageKind | undefined, page: Page, now: Date): Promise<Paged<MediaItem>>;
   /** Arquivo da imagem guardada; ausente, vencida ou alheia: `undefined`. */
@@ -191,6 +200,8 @@ export interface InboxStore {
    * trabalho fez; o serviço repete até 0.
    */
   purge(now: Date): Promise<number>;
+  /** Gatilho e histórico das 24 h anteriores, só para o contexto do provedor (006); ausente: `undefined`. */
+  contextMessages(triggerMessageId: string): Promise<{ trigger: ContextRow; history: ContextRow[] } | undefined>;
   /** Nome obtido do grupo da conexão com esse vínculo; sem a conversa, nada muda. */
   setGroupName(linkName: string, groupJid: string, name: string, now: Date): Promise<void>;
 }

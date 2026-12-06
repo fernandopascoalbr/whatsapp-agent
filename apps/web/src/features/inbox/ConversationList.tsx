@@ -3,8 +3,9 @@ import { useAccountName } from '../../shared/api';
 import { useI18n } from '../../shared/i18n';
 import { Badge, Button } from '../../shared/ui';
 import { type ConversationItem, fetchConversations } from './api';
+import type { ContactRef } from './Contacts';
 import { kindKey } from './labels';
-import { usePaged } from './usePaged';
+import { usePaged } from '../../shared/paging';
 
 const keyOf = (item: ConversationItem) => item.id;
 
@@ -13,7 +14,7 @@ export function ConversationList({
   onFailure,
   onSuccess,
 }: {
-  onOpen: (id: string, group: boolean) => void;
+  onOpen: (id: string, group: boolean, contact?: ContactRef) => void;
   onFailure: (failure: unknown) => void;
   onSuccess: () => void;
 }) {
@@ -35,12 +36,17 @@ export function ConversationList({
             <li key={item.id}>
               <button
                 type="button"
-                onClick={() => onOpen(item.id, item.kind === 'group')}
+                onClick={() => onOpen(
+                    item.id,
+                    item.kind === 'group',
+                    item.contactId ? { id: item.contactId, manual: item.manual === true } : undefined,
+                  )}
                 className="flex min-h-11 w-full cursor-pointer flex-col gap-1 rounded-md border border-input bg-card p-3 text-left"
               >
                 <span className="flex flex-wrap items-center gap-2 font-medium">
                   <span className="break-all">{item.name ?? item.number ?? t('inbox.unnamed')}</span>
                   {item.kind === 'group' && <Badge>{t('inbox.group')}</Badge>}
+                  {item.manual && <Badge>{t('inbox.manual')}</Badge>}
                 </span>
                 {item.last && (
                   <span className="break-words text-sm text-muted-foreground">

@@ -8,6 +8,7 @@ const mount = (source, target, extra = {}) => ({ type: 'volume', source, target,
 // Valores sintéticos: a conferência os identifica nas partes que podem recebê-los.
 const POSTGRES = 'SENTINELA-postgres';
 const APPDB = 'SENTINELA-appdb';
+const AIKEY = 'SENTINELA-aikey';
 
 /** Configuração sintética conforme o plan, no formato de `docker compose config --format json`. */
 function valid() {
@@ -22,7 +23,7 @@ function valid() {
         build: { dockerfile: 'apps/backend/Dockerfile', target: 'runtime' },
         networks: { edge: null, integration: null, storage: null },
         volumes: [mount('backend_data', '/data', { read_only: true })],
-        environment: { APP_DB_PASSWORD: APPDB, APP_DB_HOST: 'appdb' },
+        environment: { APP_DB_PASSWORD: APPDB, APP_DB_HOST: 'appdb', AI_TOKEN_KEY: AIKEY },
       },
       appdb: {
         build: { dockerfile: 'infra/appdb/Dockerfile' },
@@ -130,6 +131,11 @@ describe('check:env', () => {
     ['senha do armazenamento na web', (c) => (c.services.web.environment = { X: APPDB }), /web: não pode receber APP_DB_PASSWORD/],
     ['senha do armazenamento no build da web', (c) => (c.services.web.build.args = { X: APPDB }), /web: não pode receber APP_DB_PASSWORD/],
     ['appdb sem a senha do backend', (c) => delete c.services.appdb.environment.APP_DB_PASSWORD, /APP_DB_PASSWORD/],
+    ['chave de IA na evolution', (c) => (c.services.evolution.environment.X = AIKEY), /evolution: não pode receber AI_TOKEN_KEY/],
+    ['chave de IA na web', (c) => (c.services.web.environment = { AI_TOKEN_KEY: 'x' }), /web: não pode receber AI_TOKEN_KEY/],
+    ['chave de IA no build da web', (c) => (c.services.web.build.args = { X: AIKEY }), /web: não pode receber AI_TOKEN_KEY/],
+    ['chave de IA no appdb', (c) => (c.services.appdb.environment.X = AIKEY), /appdb: não pode receber AI_TOKEN_KEY/],
+    ['backend sem a chave de IA', (c) => delete c.services.backend.environment.AI_TOKEN_KEY, /backend: sem AI_TOKEN_KEY/],
     ['filtro de log contornado', (c) => (c.services.evolution.entrypoint = ['node']), /evolution/],
     ['comando da evolution trocado', (c) => (c.services.evolution.command = ['x']), /evolution/],
     ['imagem da evolution sem o filtro', (c) => (c.services.evolution = { ...c.services.evolution, build: undefined, image: 'evoapicloud/evolution-api:v2.3.8' }), /evolution/],

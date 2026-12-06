@@ -96,7 +96,7 @@ export async function adoptable(
 ): Promise<string | undefined> {
   const { rows } = await query(
     `SELECT m.id FROM message m
-     WHERE m.connection_id = $1 AND m.seal = $2 AND m.conversation_id = $3 AND m.origin = 'platform'
+     WHERE m.connection_id = $1 AND m.seal = $2 AND m.conversation_id = $3 AND m.origin IN ('platform', 'agent')
        AND m.send_state = 'unconfirmed' AND m.external_id IS NULL AND m.text = $4 AND m.at >= $5
      ORDER BY m.at, m.id LIMIT 1 FOR UPDATE`,
     [connectionId, seal, conversationId, text, new Date(now.getTime() - maxAgeMs)],
@@ -133,11 +133,13 @@ export async function readConversations(query: Query, accountId: string, page: P
   const args = params(accountId, now);
   const cursor = after(page, args, 'cv.last_at', 'cv.id');
   const { rows } = await query(
-    `SELECT cv.id, cv.kind, cv.group_name, ct.name AS contact_name, ct.number, cv.last_at,
-            lm.kind AS last_kind, lm.text AS last_text, lm.origin AS last_origin
+    `SELECT cv.id, cv.contact_id, cv.kind, cv.group_name, ct.name AS contact_name, ct.number, cv.last_at,
+            lm.kind AS last_kind, lm.text AS last_text, lm.origin AS last_origin,
+            (mk.number IS NOT NULL) AS manual
      FROM connection c
      JOIN conversation cv ON cv.connection_id = c.id AND cv.seal = c.seal
      LEFT JOIN contact ct ON ct.id = cv.contact_id
+     LEFT JOIN contact_mark mk ON mk.connection_id = c.id AND mk.number = ct.number
      LEFT JOIN LATERAL (
        SELECT m.kind, left(m.text, 200) AS text, m.origin FROM message m
        WHERE m.conversation_id = cv.id AND m.seal = c.seal AND m.at > ${CUTOFF}
@@ -151,6 +153,7 @@ export async function readConversations(query: Query, accountId: string, page: P
     kind: row.kind as ConversationItem['kind'],
     name: (row.kind === 'group' ? row.group_name : row.contact_name) as string | null,
     number: row.number as string | null,
+    ...(row.kind === 'direct' ? { contactId: row.contact_id as string, manual: row.manual === true } : {}),
     lastAt: row.last_at as Date,
     last: row.last_kind
       ? { kind: row.last_kind as MessageKind, text: row.last_text as string | null, origin: row.last_origin as string }
@@ -187,15 +190,16 @@ export async function readMessages(
   return paged(items, page, (item) => ({ at: item.at, id: item.id }));
 }
 
-export async function readContacts(query: Query, accountId: string, page: Page, now: Date) {
+export async function readContacts(query: Query, accountId: string, page: Page, now: Date, manualOnly = false) {
   const args = params(accountId, now);
   const cursor = after(page, args, 'cv.last_at', 'cv.id');
   const { rows } = await query(
-    `SELECT ct.id, cv.id AS conversation_id, ct.name, ct.number, cv.last_at
+    `SELECT ct.id, cv.id AS conversation_id, ct.name, ct.number, cv.last_at, (mk.number IS NOT NULL) AS manual
      FROM connection c
      JOIN conversation cv ON cv.connection_id = c.id AND cv.seal = c.seal AND cv.kind = 'direct'
      JOIN contact ct ON ct.id = cv.contact_id
-     WHERE c.account_id = $1 AND cv.last_at > ${CUTOFF} ${cursor}
+     LEFT JOIN contact_mark mk ON mk.connection_id = c.id AND mk.number = ct.number
+     WHERE c.account_id = $1 AND cv.last_at > ${CUTOFF} ${manualOnly ? 'AND mk.number IS NOT NULL' : ''} ${cursor}
      ORDER BY cv.last_at DESC, cv.id DESC LIMIT ${limitOf(page)}`,
     args.values,
   );
@@ -204,6 +208,7 @@ export async function readContacts(query: Query, accountId: string, page: Page, 
     conversationId: row.conversation_id as string,
     name: row.name as string | null,
     number: row.number as string,
+    manual: row.manual === true,
     lastAt: row.last_at as Date,
   }));
   const result = paged(items, page, (item) => ({ at: item.lastAt, id: item.conversationId }));
@@ -213,6 +218,7 @@ export async function readContacts(query: Query, accountId: string, page: Page, 
       conversationId: item.conversationId,
       name: item.name,
       number: item.number,
+      manual: item.manual,
     })),
     next: result.next,
   };

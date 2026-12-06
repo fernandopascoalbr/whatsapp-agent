@@ -38,6 +38,10 @@ services:
       DATA_DIR: "/data"
       APP_DB_PASSWORD: "${APP_DB_PASSWORD:?defina APP_DB_PASSWORD no .env}"
       APP_DB_HOST: "appdb"
+      # Opcionais: sem a chave o agente de IA fica indisponível; as URLs só servem a testes.
+      AI_TOKEN_KEY: "${AI_TOKEN_KEY:-}"
+      AI_ANTHROPIC_BASE_URL: "${AI_ANTHROPIC_BASE_URL:-}"
+      AI_OPENAI_BASE_URL: "${AI_OPENAI_BASE_URL:-}"
     # Só o registro de avisos anterior à atualização, que nunca é alterado.
     volumes:
       - backend_data:/data:ro

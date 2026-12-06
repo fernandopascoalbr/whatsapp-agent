@@ -37,7 +37,7 @@ describe('check:retention sobre o PostgreSQL real', () => {
 
   beforeEach(async () => {
     await admin.query(
-      'DROP TABLE IF EXISTS image_file, message, conversation, contact, access, login_attempt, notice, connection, account, schema_migration, sentinel',
+      'DROP TABLE IF EXISTS agent_run, contact_mark, agent, ai_credential, image_file, message, conversation, contact, access, login_attempt, notice, connection, account, schema_migration, sentinel',
     );
     folder = await mkdtemp(join(tmpdir(), 'retention-check-'));
     capture = captureOutput();
@@ -160,5 +160,83 @@ describe('check:retention sobre o PostgreSQL real', () => {
     expect(await rowProblemsNow()).toEqual(['app.public.contact.conversations: 1 linha(s) sem conversa']);
     await admin.query('DELETE FROM contact WHERE id = $1', [contactId]);
     expect(await rowProblemsNow()).toEqual([]);
+  });
+  describe('tabelas do agente (etapa 6)', () => {
+    async function run(id: string, conversationId: string, minutesAgo: number) {
+      const message = await admin.query(
+        `INSERT INTO message (id, connection_id, conversation_id, seal, at, origin, kind, text)
+         VALUES (gen_random_uuid(), $1, $2, 0, now(), 'received', 'text', 'texto sintetico') RETURNING id`,
+        [id, conversationId],
+      );
+      await admin.query(
+        `INSERT INTO agent_run (id, connection_id, conversation_id, trigger_message_id, seal, state, mode, due_at,
+                                created_at, updated_at)
+         VALUES (gen_random_uuid(), $1, $2, $3, 0, 'ignored', 'approval', now(),
+                 now() - interval '30 days' - make_interval(mins => $4::int), now())`,
+        [id, conversationId, message.rows[0].id, minutesAgo],
+      );
+    }
+
+    it('estrutura declarada e vazia passa; coluna extra em agent e tabela nova reprovam', async () => {
+      expect(await inventory()).toEqual([]);
+      await admin.query('ALTER TABLE agent ADD COLUMN contexto text');
+      expect(await inventory()).toEqual(['app.public.agent.contexto: coluna ou tipo não declarado']);
+      await admin.query('ALTER TABLE agent DROP COLUMN contexto');
+      await admin.query('CREATE TABLE agent_memory (id uuid)');
+      expect((await inventory()).length).toBe(2);
+      await admin.query('DROP TABLE agent_memory');
+      expect(await inventory()).toEqual([]);
+    });
+
+    it('execução: 59 minutos além da retenção passa; 61 reprova só essa linha', async () => {
+      const id = await connectionId();
+      const { conversationId } = await content(id, -60);
+      await run(id, conversationId, 59);
+      expect(await rowProblemsNow()).toEqual([]);
+      await run(id, conversationId, 61);
+      expect(await rowProblemsNow()).toEqual([
+        'app.public.agent_run.at: 1 linha(s) com horário além do prazo da conexão mais 1 hora',
+      ]);
+    });
+
+    it('marca sem contato do número reprova; com contato passa', async () => {
+      const id = await connectionId();
+      await admin.query(
+        'INSERT INTO contact_mark (connection_id, number, created_at) VALUES ($1, $2, now())',
+        [id, '5511888880001'],
+      );
+      expect(await rowProblemsNow()).toEqual(['app.public.contact_mark.contacts: 1 linha(s) sem contato do número']);
+      await admin.query(
+        "INSERT INTO contact (id, connection_id, seal, number, created_at) VALUES (gen_random_uuid(), $1, 0, '5511888880001', now())",
+        [id],
+      );
+      await admin.query(
+        `INSERT INTO conversation (id, connection_id, seal, kind, contact_id, last_at)
+         SELECT gen_random_uuid(), $1, 0, 'direct', id, now() FROM contact`,
+        [id],
+      );
+      await admin.query(
+        `INSERT INTO message (id, connection_id, conversation_id, seal, at, origin, kind)
+         SELECT gen_random_uuid(), $1, id, 0, now(), 'received', 'text' FROM conversation`,
+        [id],
+      );
+      expect(await rowProblemsNow()).toEqual([]);
+    });
+
+    it('segredo com texto de sentinela reprova, sem imprimir o valor', async () => {
+      const id = await connectionId();
+      const owner = (await admin.query('SELECT account_id FROM connection WHERE id = $1', [id])).rows[0].account_id;
+      const save = (secret: Buffer, provider: string) =>
+        admin.query(
+          "INSERT INTO ai_credential (account_id, provider, secret, mask, created_at) VALUES ($1, $2, $3, '••••1234', now())",
+          [owner, provider, secret],
+        );
+      await save(Buffer.from([1, 2, 3, 4, 5, 6, 7, 8]), 'openai');
+      expect(await rowProblemsNow()).toEqual([]);
+      await save(Buffer.from('v1-SENTINELA-token'), 'anthropic');
+      const problems = await rowProblemsNow();
+      expect(problems).toEqual(['app.public.ai_credential.secret: 1 linha(s) com texto em claro']);
+      expect(problems.join()).not.toContain('SENTINELA-token');
+    });
   });
 });

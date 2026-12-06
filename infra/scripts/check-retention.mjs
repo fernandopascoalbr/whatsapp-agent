@@ -1,5 +1,5 @@
 // Confere a retenção mínima: tabelas da Evolution que devem ficar vazias, o formato do notices.json
-// preservado e, no armazenamento da aplicação, nada além do declarado nos data-models da 002 à 005
+// preservado e, no armazenamento da aplicação, nada além do declarado nos data-models da 002 à 006
 // (incluindo conteúdo vencido, conversa sem mensagem e contato sem conversa).
 // Imprime somente locais e contagens, nunca valores.
 import { execFile } from 'node:child_process';
@@ -19,14 +19,27 @@ export const MIGRATIONS = [
   [3, 'create-accounts'],
   [4, 'create-connection'],
   [5, 'create-inbox'],
+  [6, 'create-agent'],
 ];
 
 const ROLES = ['administrator', 'common'];
 /** Nome de instância aleatório ou o preservado: nada que identifique pessoa ou número. */
 const LINK_FORMAT = '^(operator|wa-[0-9a-f]{32})$';
 const LINK_STATES = ['creating', 'linked', 'ending'];
-/** `origin` aceita novos valores na 006; o que existe hoje é o que se declara aqui. */
-const ORIGINS = ['received', 'phone', 'platform'];
+/** Origens declaradas; `agent` chegou com a 006. */
+const ORIGINS = ['received', 'phone', 'platform', 'agent'];
+const PROVIDERS = ['anthropic', 'openai'];
+const AGENT_MODES = ['approval', 'automatic'];
+const PAUSED_REASONS = ['auth', 'token_unreadable'];
+const RUN_STATES = ['waiting', 'calling', 'draft', 'dispatching', 'sent', 'failed', 'ignored', 'cancelled', 'rejected', 'expired', 'obsolete'];
+const RUN_REASONS = [
+  'group', 'manual', 'off', 'paused', 'no_accept', 'no_token', 'account_disabled', 'not_linked', 'sealed',
+  'out_of_window', 'before_activation', 'not_text', 'owner_replied', 'limit', 'stale', 'rule_changed', 'empty',
+  'too_long', 'auth', 'quota', 'timeout', 'unavailable', 'invalid_response', 'interrupted', 'send_failed',
+  'replaced', 'user',
+];
+/** Texto que nenhum segredo cifrado pode conter: os testes usam sentinelas com esse prefixo. */
+const CLEAR_TEXT = 'SENTINELA';
 const KINDS = ['text', 'image', 'audio', 'video', 'document', 'sticker', 'location', 'contact', 'unsupported'];
 const NAME_FORMAT = '^[A-Za-z0-9._-]{3,32}$';
 /** `scrypt$N$r$p$sal$hash`: nada que não seja esse formato cabe na coluna da senha. */
@@ -129,6 +142,64 @@ const DECLARED = [
     },
   ),
   ...table('image_file', ['image_file_pkey'], { message_id: 'uuid', data: 'bytea' }),
+  ...table('ai_credential', ['ai_credential_pkey'], {
+    account_id: 'uuid',
+    provider: 'text',
+    secret: 'bytea',
+    mask: 'text',
+    created_at: instant,
+  }),
+  ...table('agent', ['agent_pkey'], {
+    connection_id: 'uuid',
+    enabled: 'boolean',
+    paused_reason: 'text',
+    provider: 'text',
+    model: 'text',
+    mode: 'text',
+    prompt: 'text',
+    timezone: 'text',
+    windows: 'jsonb',
+    accepted_version: 'smallint',
+    accepted_at: instant,
+    active_from: instant,
+    rule_version: 'integer',
+    updated_at: instant,
+  }),
+  ...table('contact_mark', ['contact_mark_pkey'], {
+    connection_id: 'uuid',
+    number: 'text',
+    created_at: instant,
+  }),
+  ...table(
+    'agent_run',
+    [
+      'agent_run_pkey',
+      'agent_run_waiting',
+      'agent_run_trigger',
+      'agent_run_due',
+      'agent_run_calls',
+      'agent_run_conversation_calls',
+      'agent_run_list',
+    ],
+    {
+      id: 'uuid',
+      connection_id: 'uuid',
+      conversation_id: 'uuid',
+      trigger_message_id: 'uuid',
+      seal: 'integer',
+      state: 'text',
+      reason: 'text',
+      mode: 'text',
+      due_at: instant,
+      call_started_at: instant,
+      rule_version_at_call: 'integer',
+      draft_text: 'text',
+      draft_expires_at: instant,
+      decision: 'text',
+      created_at: instant,
+      updated_at: instant,
+    },
+  ),
   ...table('schema_migration', ['schema_migration_pkey'], { version: 'integer', name: 'text' }),
   ...table('account', ['account_pkey', 'account_name_key', 'account_single_administrator'], {
     id: 'uuid',
@@ -189,6 +260,31 @@ export const ROWS_QUERY = `SELECT 'public.notice|' || count(*) FROM public.notic
   UNION ALL SELECT 'public.conversation|' || count(*) FROM public.conversation
   UNION ALL SELECT 'public.message|' || count(*) FROM public.message
   UNION ALL SELECT 'public.image_file|' || count(*) FROM public.image_file
+  UNION ALL SELECT 'public.ai_credential|' || count(*) FROM public.ai_credential
+  UNION ALL SELECT 'public.agent|' || count(*) FROM public.agent
+  UNION ALL SELECT 'public.contact_mark|' || count(*) FROM public.contact_mark
+  UNION ALL SELECT 'public.agent_run|' || count(*) FROM public.agent_run
+  UNION ALL SELECT 'invalid|public.ai_credential.provider|' || count(*) FROM public.ai_credential
+    WHERE provider NOT IN (${PROVIDERS.map(quoted).join(', ')})
+  UNION ALL SELECT 'invalid|public.ai_credential.secret|' || count(*) FROM public.ai_credential
+    WHERE position(convert_to(${quoted(CLEAR_TEXT)}, 'UTF8') IN secret) > 0
+  UNION ALL SELECT 'invalid|public.agent.provider|' || count(*) FROM public.agent
+    WHERE provider NOT IN (${PROVIDERS.map(quoted).join(', ')})
+  UNION ALL SELECT 'invalid|public.agent.mode|' || count(*) FROM public.agent
+    WHERE mode NOT IN (${AGENT_MODES.map(quoted).join(', ')})
+  UNION ALL SELECT 'invalid|public.agent.paused_reason|' || count(*) FROM public.agent
+    WHERE paused_reason NOT IN (${PAUSED_REASONS.map(quoted).join(', ')})
+  UNION ALL SELECT 'invalid|public.agent_run.state|' || count(*) FROM public.agent_run
+    WHERE state NOT IN (${RUN_STATES.map(quoted).join(', ')})
+  UNION ALL SELECT 'invalid|public.agent_run.reason|' || count(*) FROM public.agent_run
+    WHERE reason NOT IN (${RUN_REASONS.map(quoted).join(', ')})
+  UNION ALL SELECT 'invalid|public.agent_run.messages|' || count(*) FROM public.agent_run r
+    WHERE NOT EXISTS (SELECT 1 FROM public.message m WHERE m.id = r.trigger_message_id)
+  UNION ALL SELECT 'invalid|public.agent_run.at|' || count(*) FROM public.agent_run r
+    JOIN public.connection c ON c.id = r.connection_id
+    WHERE r.created_at < now() - c.retention_days * interval '1 day' - interval '1 hour'
+  UNION ALL SELECT 'invalid|public.contact_mark.contacts|' || count(*) FROM public.contact_mark k
+    WHERE NOT EXISTS (SELECT 1 FROM public.contact t WHERE t.connection_id = k.connection_id AND t.number = k.number)
   UNION ALL SELECT 'invalid|public.connection.retention_days|' || count(*) FROM public.connection
     WHERE retention_days NOT BETWEEN 1 AND 180
   UNION ALL SELECT 'invalid|public.message.origin|' || count(*) FROM public.message
@@ -238,6 +334,10 @@ const COUNTED = [
   'public.conversation',
   'public.message',
   'public.image_file',
+  'public.ai_credential',
+  'public.agent',
+  'public.contact_mark',
+  'public.agent_run',
 ];
 const INVALID = 'com valor não declarado';
 const OVERDUE = 'vencida(s) há mais de 24 h';
@@ -260,6 +360,16 @@ const VALIDATED = {
   'public.conversation.messages': 'sem mensagem',
   'public.contact.conversations': 'sem conversa',
   'public.connection.account_id': 'sem dono além da primeira',
+  'public.ai_credential.provider': INVALID,
+  'public.ai_credential.secret': 'com texto em claro',
+  'public.agent.provider': INVALID,
+  'public.agent.mode': INVALID,
+  'public.agent.paused_reason': INVALID,
+  'public.agent_run.state': INVALID,
+  'public.agent_run.reason': INVALID,
+  'public.agent_run.messages': 'sem mensagem',
+  'public.agent_run.at': 'com horário além do prazo da conexão mais 1 hora',
+  'public.contact_mark.contacts': 'sem contato do número',
 };
 
 /** Instâncias da integração; os nomes ficam em memória e nunca são impressos. */

@@ -56,6 +56,38 @@ const INBOX_INVENTORY = [
     ...Object.entries(columns).map(([column, type]) => `column|public.${name}.${column}|${type}`),
   ]),
 ];
+const AGENT_TABLES = {
+  ai_credential: [
+    ['ai_credential_pkey'],
+    { account_id: 'uuid', provider: 'text', secret: 'bytea', mask: 'text', created_at: ts },
+  ],
+  agent: [
+    ['agent_pkey'],
+    {
+      connection_id: 'uuid', enabled: 'boolean', paused_reason: 'text', provider: 'text', model: 'text',
+      mode: 'text', prompt: 'text', timezone: 'text', windows: 'jsonb', accepted_version: 'smallint',
+      accepted_at: ts, active_from: ts, rule_version: 'integer', updated_at: ts,
+    },
+  ],
+  contact_mark: [['contact_mark_pkey'], { connection_id: 'uuid', number: 'text', created_at: ts }],
+  agent_run: [
+    [
+      'agent_run_pkey', 'agent_run_waiting', 'agent_run_trigger', 'agent_run_due', 'agent_run_calls',
+      'agent_run_conversation_calls', 'agent_run_list',
+    ],
+    {
+      id: 'uuid', connection_id: 'uuid', conversation_id: 'uuid', trigger_message_id: 'uuid', seal: 'integer',
+      state: 'text', reason: 'text', mode: 'text', due_at: ts, call_started_at: ts,
+      rule_version_at_call: 'integer', draft_text: 'text', draft_expires_at: ts, decision: 'text',
+      created_at: ts, updated_at: ts,
+    },
+  ],
+};
+const AGENT_INVENTORY = Object.entries(AGENT_TABLES).flatMap(([name, [indexes, columns]]) => [
+  `relation|public.${name}|r`,
+  ...indexes.map((index) => `relation|public.${index}|i`),
+  ...Object.entries(columns).map(([column, type]) => `column|public.${name}.${column}|${type}`),
+]);
 const INVENTORY = [
   'schema|public',
   'relation|public.notice|r',
@@ -103,15 +135,20 @@ const INVENTORY = [
   'column|public.login_attempt.locked_until|timestamp(3) with time zone',
   'column|public.login_attempt.expires_at|timestamp(3) with time zone',
   ...INBOX_INVENTORY,
+  ...AGENT_INVENTORY,
   'largeobjects|0',
 ];
 const ROWS = {
   'public.notice': 2,
-  'public.schema_migration': 5,
+  'public.schema_migration': 6,
   'public.contact': 6,
   'public.conversation': 7,
   'public.message': 8,
   'public.image_file': 1,
+  'public.ai_credential': 2,
+  'public.agent': 3,
+  'public.contact_mark': 4,
+  'public.agent_run': 9,
   'public.connection': 3,
   'invalid|public.connection.link_name': 0,
   'invalid|public.connection.link_state': 0,
@@ -134,6 +171,16 @@ const ROWS = {
   'invalid|public.message.at': 0,
   'invalid|public.conversation.messages': 0,
   'invalid|public.contact.conversations': 0,
+  'invalid|public.ai_credential.provider': 0,
+  'invalid|public.ai_credential.secret': 0,
+  'invalid|public.agent.provider': 0,
+  'invalid|public.agent.mode': 0,
+  'invalid|public.agent.paused_reason': 0,
+  'invalid|public.agent_run.state': 0,
+  'invalid|public.agent_run.reason': 0,
+  'invalid|public.agent_run.messages': 0,
+  'invalid|public.agent_run.at': 0,
+  'invalid|public.contact_mark.contacts': 0,
 };
 
 /** Respostas do `psql` do appdb, pelo soquete local. */
@@ -249,7 +296,7 @@ describe('check:retention no armazenamento da aplicação', () => {
     const { code, text } = await run();
     assert.equal(code, 0, text);
     assert.match(text, /appdb: app\.public\.notice: 2 linha/);
-    assert.match(text, /appdb: app\.public\.schema_migration: 5 linha/);
+    assert.match(text, /appdb: app\.public\.schema_migration: 6 linha/);
     assert.match(text, /appdb: app\.public\.connection: 3 linha/);
     assert.match(text, /appdb: app\.public\.account: 4 linha/);
     assert.match(text, /appdb: app\.public\.access: 5 linha/);
@@ -258,6 +305,10 @@ describe('check:retention no armazenamento da aplicação', () => {
     assert.match(text, /appdb: app\.public\.conversation: 7 linha/);
     assert.match(text, /appdb: app\.public\.message: 8 linha/);
     assert.match(text, /appdb: app\.public\.image_file: 1 linha/);
+    assert.match(text, /appdb: app\.public\.ai_credential: 2 linha/);
+    assert.match(text, /appdb: app\.public\.agent: 3 linha/);
+    assert.match(text, /appdb: app\.public\.contact_mark: 4 linha/);
+    assert.match(text, /appdb: app\.public\.agent_run: 9 linha/);
   });
 
   const extra = (line) => ({ inventory: [...INVENTORY, line] });
@@ -319,6 +370,25 @@ describe('check:retention no armazenamento da aplicação', () => {
     ['conversa sem mensagem', rows({ 'invalid|public.conversation.messages': 1 }), /app\.public\.conversation\.messages: 1 .*sem mensagem/],
     ['contato sem conversa', rows({ 'invalid|public.contact.conversations': 1 }), /app\.public\.contact\.conversations: 1 .*sem conversa/],
     ['contagem de mensagens ausente', { rows: Object.fromEntries(Object.entries(ROWS).filter(([key]) => key !== 'public.message')) }, /app\.public\.message: sem contagem/],
+    ['tabela do agente fora do declarado', extra('relation|public.agent_memory|r'), /app\.public\.agent_memory/],
+    ['coluna de agente fora do declarado', extra('column|public.agent.contexto|text'), /app\.public\.agent\.contexto/],
+    ['coluna de token em claro na credencial', extra('column|public.ai_credential.token|text'), /app\.public\.ai_credential\.token/],
+    ['segredo da credencial com outro tipo', replaced('column|public.ai_credential.secret|bytea', 'column|public.ai_credential.secret|text'), /app\.public\.ai_credential\.secret/],
+    ['coluna da execução ausente', without('column|public.agent_run.draft_text|text'), /app\.public\.agent_run\.draft_text/],
+    ['índice da execução ausente', without('relation|public.agent_run_waiting|i'), /app\.public\.agent_run_waiting/],
+    ['índice extra na execução', extra('relation|public.agent_run_texto|i'), /app\.public\.agent_run_texto/],
+    ['tabela de marcas ausente', without('relation|public.contact_mark|r'), /app\.public\.contact_mark/],
+    ['estado da execução inválido', rows({ 'invalid|public.agent_run.state': 1 }), /app\.public\.agent_run\.state: 1/],
+    ['motivo da execução inválido', rows({ 'invalid|public.agent_run.reason': 2 }), /app\.public\.agent_run\.reason: 2/],
+    ['execução sem mensagem', rows({ 'invalid|public.agent_run.messages': 1 }), /app\.public\.agent_run\.messages: 1 .*sem mensagem/],
+    ['execução vencida há mais de 1 hora da retenção', rows({ 'invalid|public.agent_run.at': 1 }), /app\.public\.agent_run\.at: 1 .*prazo/],
+    ['marca sem contato do número', rows({ 'invalid|public.contact_mark.contacts': 1 }), /app\.public\.contact_mark\.contacts: 1 .*sem contato/],
+    ['segredo com texto de sentinela', rows({ 'invalid|public.ai_credential.secret': 1 }), /app\.public\.ai_credential\.secret: 1 .*claro/],
+    ['provedor da credencial inválido', rows({ 'invalid|public.ai_credential.provider': 1 }), /app\.public\.ai_credential\.provider: 1/],
+    ['provedor do agente inválido', rows({ 'invalid|public.agent.provider': 1 }), /app\.public\.agent\.provider: 1/],
+    ['modo do agente inválido', rows({ 'invalid|public.agent.mode': 1 }), /app\.public\.agent\.mode: 1/],
+    ['motivo de pausa inválido', rows({ 'invalid|public.agent.paused_reason': 1 }), /app\.public\.agent\.paused_reason: 1/],
+    ['contagem de execuções ausente', { rows: Object.fromEntries(Object.entries(ROWS).filter(([key]) => key !== 'public.agent_run')) }, /app\.public\.agent_run: sem contagem/],
     ['mais de uma conexão sem dono', rows({ 'invalid|public.connection.account_id': 1 }), /app\.public\.connection\.account_id: 1/],
   ]) {
     it(`reprova indicando o local: ${name}`, async () => {
@@ -382,7 +452,7 @@ describe('check:retention no armazenamento da aplicação', () => {
     assert.match(values, /GREATEST\(count\(\*\) - 1, 0\) FROM public\.connection\s+WHERE account_id IS NULL/);
   });
 
-  it('versão de etapa desconhecida → reprova (a etapa 6 não está declarada)', async () => {
+  it('versão de etapa desconhecida → reprova (a etapa 7 não está declarada)', async () => {
     const { code, text } = await run({ storage: { rows: { ...ROWS, 'invalid|public.schema_migration': 1 } } });
     assert.equal(code, 1, text);
     assert.match(text, /app\.public\.schema_migration: 1/);
@@ -401,7 +471,11 @@ describe('check:retention no armazenamento da aplicação', () => {
     const values = queries.find((query) => query.includes('public.message'));
     assert.match(values, /m\.at < now\(\) - c\.retention_days \* interval '1 day' - interval '1 hour'/);
     assert.match(values, /retention_days NOT BETWEEN 1 AND 180/);
-    assert.match(values, /origin NOT IN \('received', 'phone', 'platform'\)/);
+    assert.match(values, /origin NOT IN \('received', 'phone', 'platform', 'agent'\)/);
+    assert.match(values, /state NOT IN \('waiting', 'calling', 'draft', 'dispatching', 'sent', 'failed', 'ignored', 'cancelled', 'rejected', 'expired', 'obsolete'\)/);
+    assert.match(values, /r\.created_at < now\(\) - c\.retention_days \* interval '1 day' - interval '1 hour'/);
+    assert.match(values, /NOT EXISTS \(SELECT 1 FROM public\.contact t WHERE t\.connection_id = k\.connection_id AND t\.number = k\.number\)/);
+    assert.match(values, /position\(convert_to\('SENTINELA', 'UTF8'\) IN secret\) > 0/);
     assert.match(values, /kind NOT IN \('text', 'image', 'audio', 'video', 'document', 'sticker', 'location', 'contact', 'unsupported'\)/);
     assert.match(values, /NOT EXISTS \(SELECT 1 FROM public\.message/);
     assert.match(values, /NOT EXISTS \(SELECT 1 FROM public\.conversation/);

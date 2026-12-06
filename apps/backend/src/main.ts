@@ -1,5 +1,6 @@
 import { createApp } from './app.js';
 import { PurgeService } from './features/accounts/index.js';
+import { AgentRunner } from './features/agent/index.js';
 import { ResidueService } from './features/connections/index.js';
 import { InboxPurgeService } from './features/inbox/index.js';
 import { ConfigError } from './shared/config.js';
@@ -27,12 +28,15 @@ try {
   inboxPurge.start();
   const residue = app.get(ResidueService);
   residue.start();
+  const agentRunner = app.get(AgentRunner);
+  void agentRunner.start();
   for (const signal of ['SIGTERM', 'SIGINT'] as const) {
     process.once(signal, () => {
       log('stopping');
       purge.stop();
       inboxPurge.stop();
       residue.stop();
+      agentRunner.stop();
       app
         .close()
         .then(() => storage.stop())

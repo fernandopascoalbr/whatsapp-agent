@@ -89,7 +89,7 @@ export function useInbox(prefix: string) {
 
   beforeEach(async () => {
     await admin.query(
-      'DROP TABLE IF EXISTS image_file, message, conversation, contact, access, login_attempt, notice, connection, account, schema_migration, sentinel',
+      'DROP TABLE IF EXISTS agent_run, contact_mark, agent, ai_credential, image_file, message, conversation, contact, access, login_attempt, notice, connection, account, schema_migration, sentinel',
     );
     folder = await mkdtemp(join(tmpdir(), `${prefix}-`));
     capture = captureOutput();

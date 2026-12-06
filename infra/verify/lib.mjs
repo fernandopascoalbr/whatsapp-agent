@@ -5,7 +5,7 @@ import { mkdtempSync, rmSync, statfsSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { SECRETS } from '../scripts/preflight.mjs';
+import { OPTIONAL_SECRETS, SECRETS } from '../scripts/preflight.mjs';
 
 export const ROOT = fileURLToPath(new URL('../../', import.meta.url));
 
@@ -75,6 +75,7 @@ export function createContext(name, { port, base = process.env, exec = run, log 
   const folder = mkdtempSync(join(tmpdir(), `wa-verify-${name}-`));
   const envFile = join(folder, '.env');
   const secrets = Object.fromEntries(SECRETS.map((item) => [item, synthetic()]));
+  secrets.AI_TOKEN_KEY = randomBytes(32).toString('hex');
   const known = new Set(Object.values(secrets));
 
   const env = Object.fromEntries(
@@ -86,7 +87,7 @@ export function createContext(name, { port, base = process.env, exec = run, log 
     COMPOSE_ENV_FILES: envFile,
   });
 
-  const writeEnvFile = (items = [...SECRETS, 'WEB_PORT']) =>
+  const writeEnvFile = (items = [...SECRETS, ...OPTIONAL_SECRETS, 'WEB_PORT']) =>
     writeFileSync(envFile, items.map((item) => `${item}=${env[item]}\n`).join(''), { mode: 0o600 });
   writeEnvFile();
 

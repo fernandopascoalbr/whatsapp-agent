@@ -12,12 +12,14 @@ export const SCENARIOS = [
   'atualizacao-002',
   'atualizacao-003',
   'atualizacao-004',
+  'atualizacao-005',
   'novo',
   'indisponibilidade',
   'prazo',
   'credencial',
   'conexoes',
   'caixa-de-entrada',
+  'agente',
 ];
 
 /** Cenários pedidos; sem argumentos, todos. `undefined` quando há um desconhecido. */

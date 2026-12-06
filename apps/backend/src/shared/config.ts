@@ -1,3 +1,5 @@
+import { isValidTokenKey } from './token-cipher.js';
+
 /** Token de injeção da configuração. */
 export const CONFIG = Symbol('config');
 
@@ -9,6 +11,10 @@ export interface Config {
   appDbPassword: string;
   appDbHost: string;
   appDbPort: number;
+  /** Chave de cifra dos tokens de IA; indefinida se ausente ou malformada (o backend sobe mesmo assim). */
+  aiTokenKey?: string;
+  anthropicBaseUrl?: string;
+  openaiBaseUrl?: string;
 }
 
 const SECRETS = ['EVOLUTION_API_KEY', 'WEBHOOK_SECRET', 'APP_DB_PASSWORD'] as const;
@@ -23,6 +29,8 @@ export class ConfigError extends Error {
     this.name = 'ConfigError';
   }
 }
+
+const optional = (value: string | undefined) => (value && value.trim() !== '' ? value.trim() : undefined);
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   const invalid = REQUIRED.filter((name) => {
@@ -41,5 +49,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     appDbPassword: read('APP_DB_PASSWORD'),
     appDbHost: env.APP_DB_HOST || 'appdb',
     appDbPort: Number(env.APP_DB_PORT || 5432),
+    aiTokenKey: isValidTokenKey(env.AI_TOKEN_KEY) ? env.AI_TOKEN_KEY : undefined,
+    anthropicBaseUrl: optional(env.AI_ANTHROPIC_BASE_URL),
+    openaiBaseUrl: optional(env.AI_OPENAI_BASE_URL),
   };
 }

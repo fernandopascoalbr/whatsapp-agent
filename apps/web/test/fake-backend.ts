@@ -108,6 +108,32 @@ export function fakeBackend() {
       sealedAt: null as string | null,
       linkState: 'linked',
     },
+    agent: {
+      overview: {
+        noticeVersion: 1,
+        accepted: false,
+        enabled: false,
+        pausedReason: null as string | null,
+        provider: null as string | null,
+        model: null as string | null,
+        mode: 'approval',
+        prompt: null as string | null,
+        usingDefaultPrompt: true,
+        timezone: 'UTC',
+        windows: Array.from({ length: 7 }, () => [{ start: 0, end: 1440 }]),
+        defaults: { model: { anthropic: 'claude-test', openai: 'gpt-test' } },
+        pendingCount: 0,
+      },
+      available: true,
+      tokens: new Map<string, string>(),
+      unreadable: new Set<string>(),
+      tokenFailure: undefined as Response | undefined,
+      saveFailure: undefined as Response | undefined,
+      drafts: [] as { id: string; conversationId: string; text: string; createdAt: string; expiresAt: string }[],
+      runs: [] as object[],
+      /** Resultado da próxima aprovação (nulo = enviada). */
+      approveFailure: undefined as Response | undefined,
+    },
     calls: [] as {
       url: string;
       method: string;
@@ -121,6 +147,59 @@ export function fakeBackend() {
       backend.calls
         .filter((call) => call.url !== '/api/health')
         .map((call) => `${call.method} ${call.url}`),
+    agentRoute: (method: string, url: string, body: string) => {
+      const { agent } = backend;
+      const path = url.split('?')[0] as string;
+      const input = body ? (JSON.parse(body) as Record<string, unknown>) : {};
+      if (method === 'GET' && path === '/api/agent') return json(agent.overview);
+      if (method === 'PUT' && path === '/api/agent') {
+        if (agent.saveFailure) return agent.saveFailure.clone();
+        Object.assign(agent.overview, input, { usingDefaultPrompt: input.prompt == null });
+        return noContent();
+      }
+      if (method === 'POST' && path === '/api/agent/accept') {
+        if (input.version !== agent.overview.noticeVersion) return failure(409, 'ACCEPT_VERSION_OUTDATED');
+        agent.overview.accepted = true;
+        return noContent();
+      }
+      if (method === 'POST' && path === '/api/agent/resume') {
+        if (agent.unreadable.size > 0) return failure(409, 'AGENT_NOT_READY');
+        agent.overview.pausedReason = null;
+        return noContent();
+      }
+      if (method === 'GET' && path === '/api/agent/credentials') {
+        return json({
+          available: agent.available,
+          items: [...agent.tokens.keys()].map((provider) => ({
+            provider,
+            mask: '••••1234',
+            state: agent.unreadable.has(provider) ? 'unreadable' : 'ok',
+          })),
+        });
+      }
+      const credential = /^\/api\/agent\/credentials\/(anthropic|openai)$/.exec(path);
+      if (credential && method === 'PUT') {
+        if (agent.tokenFailure) return agent.tokenFailure.clone();
+        agent.tokens.set(credential[1] as string, String(input.token));
+        agent.unreadable.delete(credential[1] as string);
+        return noContent();
+      }
+      if (credential && method === 'DELETE') {
+        agent.tokens.delete(credential[1] as string);
+        return noContent();
+      }
+      if (method === 'GET' && path === '/api/agent/drafts') return json(paginate(agent.drafts, url));
+      if (method === 'GET' && path === '/api/agent/runs') return json(paginate(agent.runs, url));
+      const draft = /^\/api\/agent\/drafts\/([^/]+)\/(approve|reject)$/.exec(path);
+      if (method === 'POST' && draft) {
+        const index = agent.drafts.findIndex((d) => d.id === draft[1]);
+        if (index < 0) return failure(409, 'DRAFT_NOT_AVAILABLE');
+        if (draft[2] === 'approve' && agent.approveFailure) return agent.approveFailure.clone();
+        agent.drafts.splice(index, 1);
+        return draft[2] === 'reject' ? noContent() : json(message('sent1', { origin: 'agent' }));
+      }
+      return failure(404, 'NOT_FOUND');
+    },
     inboxRoute: (method: string, url: string, body: string) => {
       const { inbox } = backend;
       const path = url.split('?')[0] as string;
@@ -185,7 +264,23 @@ export function fakeBackend() {
         const found = inbox.messages.get(decodeURIComponent(thread[1] as string));
         return found ? json(paginate(found, url)) : failure(404, 'NOT_FOUND');
       }
-      if (method === 'GET' && path === '/api/inbox/contacts') return json(paginate(inbox.contacts, url));
+      if (method === 'GET' && path === '/api/inbox/contacts') {
+        const only = new URL(url, 'http://x').searchParams.get('manual') === 'true';
+        const all = inbox.contacts as { id: string; manual?: boolean }[];
+        return json(paginate(only ? all.filter((c) => c.manual) : all, url));
+      }
+      const mark = /^\/api\/inbox\/contacts\/([^/]+)\/manual$/.exec(path);
+      if (mark && (method === 'PUT' || method === 'DELETE')) {
+        const id = decodeURIComponent(mark[1] as string);
+        const known = (inbox.contacts as { id: string; manual?: boolean }[]).find((c) => c.id === id);
+        const direct = (inbox.conversations as { contactId?: string; manual?: boolean }[]).find(
+          (c) => c.contactId === id,
+        );
+        if (!known && !direct) return failure(404, 'NOT_FOUND');
+        if (known) known.manual = method === 'PUT';
+        if (direct) direct.manual = method === 'PUT';
+        return noContent();
+      }
       if (method === 'GET' && path === '/api/inbox/media') {
         const kind = new URL(url, 'http://x').searchParams.get('kind');
         return json(paginate(inbox.media.filter((item) => !kind || item.kind === kind), url));
@@ -258,6 +353,7 @@ export function fakeBackend() {
       if (url.startsWith('/api/accounts') && own.role !== 'administrator') {
         return failure(403, 'FORBIDDEN');
       }
+      if (url.startsWith('/api/agent')) return backend.agentRoute(method, url, body);
       if (url.startsWith('/api/inbox')) return backend.inboxRoute(method, url, body);
       switch (route) {
         case 'GET /api/whatsapp/session': {

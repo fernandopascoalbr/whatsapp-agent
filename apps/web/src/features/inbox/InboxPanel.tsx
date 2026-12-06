@@ -11,7 +11,8 @@ import { ConversationList } from './ConversationList';
 import { Media } from './Media';
 import { Settings } from './Settings';
 import { Thread } from './Thread';
-import { REFRESH_MS } from './usePaged';
+import type { ContactRef } from './Contacts';
+import { REFRESH_MS } from '../../shared/paging';
 
 const VIEWS = ['conversations', 'contacts', 'media', 'settings'] as const;
 type View = (typeof VIEWS)[number];
@@ -22,7 +23,7 @@ export function InboxPanel({ alerts }: { alerts: Alerts }) {
   const account = useAccountName();
   const [overview, setOverview] = useState<Overview>();
   const [view, setView] = useState<View>('conversations');
-  const [open, setOpen] = useState<{ id: string; group?: boolean }>();
+  const [open, setOpen] = useState<{ id: string; group?: boolean; contact?: ContactRef }>();
   const { handle, clear } = alerts;
 
   const refresh = useCallback(
@@ -79,15 +80,16 @@ export function InboxPanel({ alerts }: { alerts: Alerts }) {
               key={open.id}
               id={open.id}
               group={open.group}
+              contact={open.contact}
               connected={overview.linkState === 'linked'}
               onBack={() => setOpen(undefined)}
               onFailure={onFailure}
               onSuccess={onSuccess}
             />
           ) : view === 'conversations' ? (
-            <ConversationList onOpen={(id, group) => setOpen({ id, group })} onFailure={onFailure} onSuccess={onSuccess} />
+            <ConversationList onOpen={(id, group, contact) => setOpen({ id, group, contact })} onFailure={onFailure} onSuccess={onSuccess} />
           ) : view === 'contacts' ? (
-            <Contacts onOpen={(id) => setOpen({ id })} onFailure={onFailure} onSuccess={onSuccess} />
+            <Contacts onOpen={(id, contact) => setOpen({ id, contact })} onFailure={onFailure} onSuccess={onSuccess} />
           ) : view === 'settings' ? (
             <Settings overview={overview} alerts={alerts} onChanged={() => void refresh(() => true)} />
           ) : (

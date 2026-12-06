@@ -114,6 +114,98 @@ describe('estado das ligações', () => {
     for (const [url] of fetchMock.mock.calls) expect(url).toMatch(/^\/api\//);
   });
 
+  describe('administrador', () => {
+    for (const [name, value, expected] of [
+      ['presente', 'present', 'present'],
+      ['ausente', 'missing', 'missing'],
+      ['desconhecido', 'unknown', 'unknown'],
+      ['não informado', undefined, 'unknown'],
+      ['não reconhecido', 'SENTINELA', 'unknown'],
+    ] as const) {
+      it(`${name} é repassado à moldura como ${expected}`, async () => {
+        fetchMock.mockResolvedValue(
+          json({ backend: 'available', whatsappIntegration: 'available', administrator: value }),
+        );
+        const received = vi.fn();
+        renderIn('en', <StatusPanel onAdministrator={received} />);
+        await advance(0);
+        expect(received).toHaveBeenLastCalledWith(expected);
+      });
+    }
+
+    it('backend sem resposta → desconhecido', async () => {
+      fetchMock.mockRejectedValue(new TypeError('rede'));
+      const received = vi.fn();
+      renderIn('en', <StatusPanel onAdministrator={received} />);
+      await advance(0);
+      expect(received).toHaveBeenLastCalledWith('unknown');
+    });
+
+    for (const [locale, start] of [
+      ['en', 'No administrator yet.'],
+      ['es', 'Aún no hay administrador.'],
+    ] as const) {
+      it(`ausente: a página avisa com o comando, em ${locale} (US1.1)`, async () => {
+        fetchMock.mockImplementation(async (url) =>
+          url === '/api/health'
+            ? json({ backend: 'available', whatsappIntegration: 'available', administrator: 'missing' })
+            : json({ error: { code: 'UNAUTHORIZED' } }, 401),
+        );
+        renderIn(locale, <App />);
+        await advance(0);
+        const notice = screen.getByRole('status').textContent;
+        expect(notice).toContain(start);
+        expect(notice).toContain('pnpm admin:create');
+      });
+    }
+  });
+
+  describe('linha do administrador', () => {
+    const line = () => screen.queryByTestId('administrator-status')?.textContent ?? null;
+    const withAdministrator = (administrator?: unknown) =>
+      json({ backend: 'available', whatsappIntegration: 'available', administrator });
+
+    for (const [locale, label] of [
+      ['en', 'Administrator: unknown'],
+      ['es', 'Administrador: desconocido'],
+    ] as const) {
+      for (const [name, answer] of [
+        ['desconhecido', () => Promise.resolve(withAdministrator('unknown'))],
+        ['não informado', () => Promise.resolve(withAdministrator())],
+        ['não reconhecido', () => Promise.resolve(withAdministrator('SENTINELA'))],
+        ['backend sem resposta', () => Promise.reject(new TypeError('rede'))],
+      ] as const) {
+        it(`${name} (${locale}) → desconhecido`, async () => {
+          fetchMock.mockImplementation(answer);
+          renderIn(locale, <StatusPanel />);
+          await advance(0);
+          expect(line()).toBe(label);
+        });
+      }
+    }
+
+    for (const value of ['present', 'missing']) {
+      it(`${value}: nenhuma linha nova`, async () => {
+        fetchMock.mockResolvedValue(withAdministrator(value));
+        await show();
+        expect(line()).toBeNull();
+      });
+    }
+
+    it('antes da primeira resposta não há linha; ela sai quando o valor volta a ser conhecido', async () => {
+      fetchMock.mockReturnValueOnce(new Promise(() => {}));
+      await show();
+      expect(line()).toBeNull();
+      cleanup();
+      fetchMock.mockResolvedValueOnce(withAdministrator('unknown'));
+      fetchMock.mockResolvedValueOnce(withAdministrator('present'));
+      await show();
+      expect(line()).toBe('Administrator: unknown');
+      await advance(10_000);
+      expect(line()).toBeNull();
+    });
+  });
+
   describe('armazenamento', () => {
     const withStorage = (storage?: unknown) =>
       json({ backend: 'available', whatsappIntegration: 'available', storage });

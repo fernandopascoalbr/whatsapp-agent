@@ -23,13 +23,8 @@ const TONES: Record<SessionState, BadgeVariant> = {
   unknown: 'muted',
 };
 
-interface Props {
-  alerts: Alerts;
-  onLogout: () => Promise<void>;
-}
-
-/** Sessão de WhatsApp e pareamento, com as ações do operador e o alerta visível. */
-export function SessionPanel({ alerts, onLogout }: Props) {
+/** Sessão de WhatsApp e pareamento, com as ações sobre ela e o alerta visível. */
+export function SessionPanel({ alerts }: { alerts: Alerts }) {
   const { t } = useI18n();
   const { handle, clear } = alerts;
   const [state, setState] = useState<SessionState>();
@@ -84,7 +79,7 @@ export function SessionPanel({ alerts, onLogout }: Props) {
     }
   }
 
-  // O QR expira: enquanto conectando, pede o vigente. Pausado durante as ações do operador, para
+  // O QR expira: enquanto conectando, pede o vigente. Pausado durante as ações da pessoa, para
   // nenhum pedido de pareamento sair depois de desconectar.
   usePolling(renew, 5000, { active: !busy && state === 'connecting', immediate: qrCode === null });
 
@@ -116,8 +111,6 @@ export function SessionPanel({ alerts, onLogout }: Props) {
       }
     });
 
-  const leave = () => act(() => onLogout().catch((failure: unknown) => handle('action', failure)));
-
   return (
     <>
       <p data-testid="session-state">
@@ -131,9 +124,6 @@ export function SessionPanel({ alerts, onLogout }: Props) {
         </Button>
         <Button variant="secondary" onClick={disconnect} disabled={busy}>
           {t('session.disconnect')}
-        </Button>
-        <Button variant="secondary" onClick={leave} disabled={busy}>
-          {t('operator.signOut')}
         </Button>
       </div>
       {alerts.current && (

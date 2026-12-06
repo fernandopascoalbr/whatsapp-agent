@@ -1,6 +1,5 @@
 /** Configuração sintética: os valores servem também de sentinelas contra vazamento. */
 export const TEST_SECRETS = {
-  OPERATOR_SECRET: 'SENTINELA-segredo-operador',
   EVOLUTION_API_KEY: 'SENTINELA-chave-evolution',
   WEBHOOK_SECRET: 'SENTINELA-segredo-webhook',
   APP_DB_PASSWORD: 'SENTINELA-senha-appdb',

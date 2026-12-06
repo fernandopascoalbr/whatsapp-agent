@@ -110,7 +110,7 @@ const APPS = {
     importRules: backendImportRules,
     networkRule: ['B4-integration', (file) => topOf(file) === 'integrations'],
     layoutRule: 'B6-layout',
-    looseFiles: (name) => ['main.ts', 'app.ts', 'app.module.ts'].includes(name),
+    looseFiles: (name) => ['main.ts', 'admin.ts', 'app.ts', 'app.module.ts'].includes(name),
   },
   web: {
     importRules: webImportRules,
@@ -171,8 +171,8 @@ function readTree(app) {
 const BACKEND_CASES = [
   ['B1-area', 'features/status/a.ts', "import { x } from '../notices/notices.controller.js';"],
   ['B1-area', 'features/status/a.ts', "export { x } from '../session/guard.js';"],
-  ['B1-area', 'features/status/a.ts', "const x = await import('../operator/operator.js');"],
-  ['B1-area', 'features/status/a.ts', "let x: import('../operator/operator.js').Operator;"],
+  ['B1-area', 'features/status/a.ts', "const x = await import('../accounts/accounts.js');"],
+  ['B1-area', 'features/status/a.ts', "let x: import('../accounts/accounts.js').Accounts;"],
   ['B2-shared', 'shared/a.ts', "import { x } from '../features/status/index.js';"],
   ['B2-shared', 'shared/a.ts', "import type { S } from '../storage/index.js';"],
   ['B2-shared', 'shared/a.ts', "import { x } from '../integrations/evolution/index.js';"],
@@ -194,7 +194,7 @@ const BACKEND_CASES = [
 
 const WEB_CASES = [
   ['W1-area', 'features/status/A.tsx', "import { x } from '../notices/NoticesTable';"],
-  ['W1-area', 'features/session/A.tsx', "export * from '../operator/Login';"],
+  ['W1-area', 'features/session/A.tsx', "export * from '../accounts/SignIn';"],
   ['W2-shared', 'shared/ui/A.tsx', "import { x } from '../../features/status';"],
   ['W2-shared', 'shared/alerts/a.ts', "import { x } from '../../app/App';"],
   ['W3-api', 'features/status/a.ts', "await fetch('/api/health');"],
@@ -210,9 +210,11 @@ const WEB_CASES = [
 const ALLOWED = {
   backend: {
     'main.ts': "import { createApp } from './app.js';",
+    'admin.ts':
+      "import { x } from './features/accounts/index.js';\nimport { y } from './storage/index.js';",
     'app.module.ts': "import { S } from './features/status/index.js';\nimport 'express';",
     'features/status/a.ts':
-      "import { x } from '../operator/index.js';\nimport { y } from './b.js';\nimport { z } from '../../storage/index.js';\nimport { i } from '../../integrations/evolution/index.js';\nimport { s } from '../../shared/log.js';\n// fetch em comentário\nconst path = '/instance/fetchInstances';\nrepo.fetch();",
+      "import { x } from '../accounts/index.js';\nimport { y } from './b.js';\nimport { z } from '../../storage/index.js';\nimport { i } from '../../integrations/evolution/index.js';\nimport { s } from '../../shared/log.js';\n// fetch em comentário\nconst path = '/instance/fetchInstances';\nrepo.fetch();",
     'storage/a.ts': "import pg from 'pg';\nimport { x } from './b.js';\nimport { s } from '../shared/log.js';",
     'integrations/evolution/client.ts': "await fetch('http://x');",
   },

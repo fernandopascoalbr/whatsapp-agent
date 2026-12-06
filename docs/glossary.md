@@ -14,8 +14,16 @@ Maiúsculas iniciais e a concordância de gênero e número seguem a frase.
 | backend | Backend | Backend |
 | integração de WhatsApp | WhatsApp integration | Integración de WhatsApp |
 | armazenamento | Storage | Almacenamiento |
-| operador | Operator | Operador |
-| segredo de operador | Operator secret | Secreto de operador |
+| conta | Account | Cuenta |
+| nome de acesso | Access name | Nombre de acceso |
+| senha | Password | Contraseña |
+| senha provisória | Provisional password | Contraseña provisional |
+| administrador | Administrator | Administrador |
+| conta comum | Common account | Cuenta común |
+| papel (da conta) | Role | Rol |
+| gestão de contas | Account management | Gestión de cuentas |
+| acesso (entrada em vigor de uma conta) | Access | Acceso |
+| tentativa (de entrar ou de conferir a senha) | Attempt | Intento |
 | sessão | Session | Sesión |
 | pareamento / parear | Pairing / Pair | Emparejamiento / Emparejar |
 | QR code | QR code | Código QR |
@@ -34,6 +42,8 @@ Maiúsculas iniciais e a concordância de gênero e número seguem a frase.
 | conectando | connecting | conectando |
 | não conectado | not connected | no conectado |
 | integração indisponível (sessão) | WhatsApp integration unavailable | Integración de WhatsApp no disponible |
+| ativa (conta) | active | activa |
+| desativada (conta) | disabled | desactivada |
 
 ## Ações
 
@@ -42,6 +52,10 @@ Maiúsculas iniciais e a concordância de gênero e número seguem a frase.
 | entrar | Sign in | Entrar |
 | sair | Sign out | Salir |
 | desconectar | Disconnect | Desconectar |
+| trocar a senha | Change password | Cambiar contraseña |
+| criar conta | Create account | Crear cuenta |
+| desativar | Deactivate | Desactivar |
+| reativar | Reactivate | Reactivar |
 
 ## Tipos de aviso
 

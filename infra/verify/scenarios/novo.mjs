@@ -1,8 +1,13 @@
-// Ambiente a partir de nada: preparação sem passo manual, isolamento, concorrência, ciclos de parada,
-// conferências e limpeza (US2.3, US2.4, US2.11, US2.12, US2.15, US2.16).
+// Ambiente a partir de nada: preparação sem passo manual, administrador pela máquina, contas,
+// isolamento, concorrência, ciclos de parada, conferências e limpeza (US2.3, US2.4, US2.11, US2.12,
+// US2.15, US2.16 da 002; US1, US3.3, SC-004 da 003).
 import {
+  admin,
+  api,
   check,
   compose,
+  container,
+  createAdministrator,
   env,
   expect,
   expectCheck,
@@ -16,8 +21,10 @@ import {
   notices,
   psql,
   query,
+  recoverAdministrator,
   repeat,
   sendConfirmed,
+  signIn,
 } from './common.mjs';
 
 const CONNECT = `require('net').connect({ host: 'appdb', port: 5432 })
@@ -93,6 +100,127 @@ async function silentErrors(context) {
   expect(!(await logs(context, 'appdb')).includes(value), 'o log do appdb citou o valor');
 }
 
+/** Operações reservadas ao administrador, com um corpo que passaria pela proteção de origem. */
+const PROTECTED = [
+  ['GET', '/api/whatsapp/session'],
+  ['DELETE', '/api/whatsapp/session'],
+  ['POST', '/api/whatsapp/session/pairing'],
+  ['GET', '/api/whatsapp/notices'],
+  ['GET', '/api/accounts'],
+  ['POST', '/api/accounts', { name: 'intrusa', password: 'senha-sintetica-intrusa' }],
+  ['PUT', '/api/accounts/status', { name: 'intrusa', status: 'disabled' }],
+  ['PUT', '/api/accounts/password', { name: 'intrusa', password: 'senha-sintetica-intrusa' }],
+];
+
+async function expectRefused(context, cookie, status, code) {
+  for (const [method, path, body] of PROTECTED) {
+    const response = await api(context, method, path, { cookie, body });
+    expect(
+      response.status === status && response.body?.error?.code === code,
+      `${method} ${path}: ${response.status} ${response.body?.error?.code}, esperado ${status} ${code}`,
+    );
+  }
+}
+
+const accountCount = (context) => query(context, 'SELECT count(*) FROM account');
+
+/** Saudável sem administrador, avisos contados antes dele e criação única pela máquina. */
+async function firstAdministrator(context) {
+  const state = await health(context);
+  expectEqual(state.administrator, 'missing', 'administrador antes de ser criado');
+  await expectRefused(context, undefined, 401, 'UNAUTHORIZED');
+  await sendConfirmed(context, repeat(100));
+
+  await createAdministrator(context);
+  expectEqual((await health(context)).administrator, 'present', 'administrador depois de criado');
+  const counted = await notices(context);
+  expectEqual(counted.total, 100, '100 avisos simultâneos, antes do administrador');
+  expectEqual(
+    Object.fromEntries(Object.entries(counted.types).map(([type, entry]) => [type, entry.count])),
+    { 'messages.upsert': 34, 'connection.update': 33, other: 33 },
+    'contagem por tipo',
+  );
+
+  const { name, password } = context.account('outroadm');
+  const repeated = await admin(context, 'create', [name, password, password]);
+  expect(
+    repeated.code === 1 && repeated.output.includes('já existe um administrador'),
+    `segunda criação: ${repeated.code}`,
+  );
+  expectEqual(await accountCount(context), '1', 'contas depois da segunda criação');
+  context.log('sem administrador: saudável e contando; criado uma única vez pela máquina');
+  return counted;
+}
+
+/** Conta comum criada pelo administrador: recusada em tudo o que é dele, pela web. */
+async function commonAccount(context) {
+  const owner = await login(context);
+  const account = context.account('comum');
+  const created = await api(context, 'POST', '/api/accounts', { cookie: owner, body: account });
+  expect(created.status === 201, `criação de conta: ${created.status}`);
+
+  const cookie = await login(context, account);
+  await expectRefused(context, cookie, 403, 'PASSWORD_CHANGE_REQUIRED');
+  const { password } = context.account('definitiva');
+  const changed = await api(context, 'PUT', '/api/session/password', {
+    cookie,
+    body: { currentPassword: account.password, newPassword: password },
+  });
+  expect(changed.status === 204, `troca da senha provisória: ${changed.status}`);
+  await expectRefused(context, cookie, 403, 'FORBIDDEN');
+  expectEqual(await accountCount(context), '2', 'contas depois das recusas');
+  context.log(`conta comum recusada nas ${PROTECTED.length} operações do administrador`);
+}
+
+/** Nome bloqueado por senhas erradas e recuperado pela máquina, sem reiniciar o backend. */
+async function blockAndRecover(context) {
+  const cookie = await login(context);
+  const { name, password } = context.administrator;
+  const wrong = context.account('errada').password;
+  for (let attempt = 1; attempt <= 5; attempt += 1) {
+    const response = await signIn(context, { name, password: wrong });
+    expect(response.status === 401, `senha errada ${attempt}: ${response.status}`);
+  }
+  const blocked = await signIn(context, { name, password });
+  expect(
+    blocked.status === 429 && blocked.body?.error?.code === 'TRY_LATER',
+    `nome bloqueado: ${blocked.status}`,
+  );
+
+  const { startedAt } = await container(context, 'backend');
+  await recoverAdministrator(context, context.account('recuperada').password);
+  expectEqual((await container(context, 'backend')).startedAt, startedAt, 'o backend não reiniciou');
+  const ended = await api(context, 'GET', '/api/session', { cookie });
+  expect(ended.status === 401, `acesso anterior à recuperação: ${ended.status}`);
+  const old = await signIn(context, { name, password });
+  expect(old.status === 401, `senha anterior: ${old.status}`);
+  await login(context);
+  context.log('bloqueado por cinco falhas; recuperado com o backend no ar');
+}
+
+/** Um acesso vencido que o descarte não apagou reprova a conferência. */
+async function plantedExpiredAccess(context) {
+  const place = 'app.public.access.expires_at';
+  await expectCheck(context, 'retention');
+  // O descarte do backend roda a cada 60 s e pode apagar a linha antes da conferência.
+  let result;
+  for (let attempt = 1; attempt <= 3; attempt += 1) {
+    await query(
+      context,
+      `INSERT INTO access (token_hash, account_id, created_at, expires_at)
+       SELECT decode(repeat('ab', 32), 'hex'), id, now() - interval '40 hours',
+         now() - interval '32 hours' FROM account WHERE role = 'administrator'
+       ON CONFLICT DO NOTHING`,
+    );
+    result = await check(context, 'retention');
+    if (result.stdout.includes(place)) break;
+  }
+  expect(result.code !== 0 && result.stdout.includes(place), 'acesso vencido não reprovou');
+  await query(context, "DELETE FROM access WHERE token_hash = decode(repeat('ab', 32), 'hex')");
+  await expectCheck(context, 'retention');
+  context.log('retenção: contas aprovadas; acesso vencido há mais de 24 h reprova');
+}
+
 export default async function scenario(context) {
   const first = await env(context, 'up');
   context.log(`subida de volume vazio: ${Math.round(first.seconds)} s`);
@@ -101,20 +229,14 @@ export default async function scenario(context) {
     expect(state.stdout.trim() === 'healthy', `${service} não está saudável`);
   }
   expectEqual((await health(context)).storage, 'available', 'armazenamento na consulta pública');
-  expectEqual(await notices(context), { total: 0, lastReceivedAt: null, types: {} }, 'vazio');
 
   await expectReach(context);
   await expectEnvironments(context);
 
-  await sendConfirmed(context, repeat(100));
-  const counted = await notices(context);
-  expectEqual(counted.total, 100, '100 avisos simultâneos');
-  expectEqual(
-    Object.fromEntries(Object.entries(counted.types).map(([type, entry]) => [type, entry.count])),
-    { 'messages.upsert': 34, 'connection.update': 33, other: 33 },
-    'contagem por tipo',
-  );
+  const counted = await firstAdministrator(context);
   context.log('100 avisos simultâneos somaram 100');
+  await commonAccount(context);
+  await blockAndRecover(context);
 
   await expectIsolation(context);
 
@@ -128,12 +250,14 @@ export default async function scenario(context) {
   await login(context);
   await expectCheck(context, 'env');
   await expectCheck(context, 'secrets');
-  await expectCheck(context, 'retention');
+  await plantedExpiredAccess(context);
   await plantedData(context);
   await silentErrors(context);
   await expectCleanLogs(context);
 
   await env(context, 'clean');
   await env(context, 'up');
-  expectEqual((await notices(context)).total, 0, 'armazenamento vazio após a limpeza completa');
+  expectEqual((await health(context)).administrator, 'missing', 'sem contas após a limpeza');
+  await createAdministrator(context);
+  expectEqual(await notices(context), { total: 0, lastReceivedAt: null, types: {} }, 'vazio');
 }

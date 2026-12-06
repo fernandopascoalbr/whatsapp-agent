@@ -171,7 +171,7 @@ describe('armazenamento sobre o PostgreSQL: prazos (pg e relógio falsos)', () =
     expect(await storage.isAvailable()).toBe(true);
     pool.respond = (sql) =>
       /FROM schema_migration/.test(sql)
-        ? rows({ version: 1 }, { version: 2 }, { version: 99 })
+        ? rows({ version: 1 }, { version: 2 }, { version: 3 }, { version: 99 })
         : rows();
     expect(await storage.isAvailable()).toBe(false);
     expect(storage.isPrepared()).toBe(true);
@@ -192,5 +192,61 @@ describe('armazenamento sobre o PostgreSQL: prazos (pg e relógio falsos)', () =
     expect(storage.isPrepared()).toBe(true);
     pool.respond = upToDate;
     expect(await storage.isAvailable()).toBe(true);
+  });
+});
+
+describe('conexão dos comandos: confere a versão sem aplicar etapas (contracts/cli.md)', () => {
+  let pool: FakePool;
+  let storage: PostgresStorage;
+  let capture: Capture;
+
+  beforeEach(() => {
+    capture = captureOutput();
+    pool = new FakePool();
+    storage = new PostgresStorage(loadConfig(testEnv()), { createPool: () => pool });
+  });
+
+  afterEach(async () => {
+    await storage.stop();
+    const output = capture.text();
+    capture.restore();
+    expect(output).toBe('');
+  });
+
+  const onlyReads = () => {
+    expect(pool.sent.length).toBeGreaterThan(0);
+    for (const sql of pool.sent) expect(sql).toMatch(/^SELECT /);
+  };
+
+  it('na versão do código, libera o uso', async () => {
+    expect(await storage.openPrepared()).toBe(true);
+    expect(storage.isPrepared()).toBe(true);
+    onlyReads();
+    await expect(storage.accounts.hasAdministrator()).resolves.toBe(false);
+  });
+
+  for (const [title, respond] of [
+    ['sem etapas', () => rows()],
+    ['com etapas pendentes', () => rows({ version: 1 })],
+    ['mais novo que o código', () => rows({ version: 1 }, { version: 2 }, { version: 3 }, { version: 4 })],
+    ['sem a relação de versões', () => Promise.reject(new Error('SENTINELA-relacao-ausente'))],
+  ] as const) {
+    it(`${title}: recusa, sem alterar nada nem repetir`, async () => {
+      pool.respond = respond;
+      expect(await storage.openPrepared()).toBe(false);
+      onlyReads();
+      expect(pool.sent).toHaveLength(1);
+      await expect(storage.accounts.hasAdministrator()).rejects.toBeInstanceOf(
+        StorageUnavailableError,
+      );
+    });
+  }
+
+  it('inalcançável: recusa; depois de encerrado, nem consulta', async () => {
+    pool.connecting = () => Promise.reject(new Error('SENTINELA-sem-rede'));
+    expect(await storage.openPrepared()).toBe(false);
+    await storage.stop();
+    expect(await storage.openPrepared()).toBe(false);
+    expect(pool.attempts).toBe(1);
   });
 });

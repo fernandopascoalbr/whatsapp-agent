@@ -1,12 +1,11 @@
 // Atualização de um ambiente da 001: constrói o código real daquela entrega, cria dados sintéticos e
 // sobe o código atual sobre os mesmos volumes, acrescentando um item de configuração (US2.1, US2.2,
-// US2.11, US2.14, FR-022, SC-005, SC-012).
-import { mkdirSync } from 'node:fs';
-import { join } from 'node:path';
+// US2.11, US2.14, FR-022, SC-005, SC-012 da 002). O acesso de operador dá lugar ao administrador,
+// criado depois da atualização (FR-022 da 003).
 import {
-  api,
   compose,
   container,
+  createAdministrator,
   env,
   expect,
   expectCheck,
@@ -14,13 +13,18 @@ import {
   expectEnvironments,
   expectEqual,
   expectIsolation,
+  expectOperatorGone,
+  expectSessionReadable,
   health,
+  integrationState,
   login,
   notices,
+  operatorLogin,
+  previousEnvironment,
   psql,
-  query,
   repeat,
   sendConfirmed,
+  syntheticInstance,
   waitFor,
 } from './common.mjs';
 
@@ -33,83 +37,32 @@ const OLD_ITEMS = [
   'POSTGRES_PASSWORD',
   'WEB_PORT',
 ];
-const MARKER = '/evolution/instances/marcador-sintetico';
-
-const CREATE_INSTANCE = `
-const response = await fetch('http://evolution:8080/instance/create', {
-  method: 'POST',
-  headers: { apikey: process.env.EVOLUTION_API_KEY, 'content-type': 'application/json' },
-  body: JSON.stringify({ instanceName: 'operator', integration: 'WHATSAPP-BAILEYS', qrcode: false }),
-  signal: AbortSignal.timeout(30000),
-});
-process.exit(response.ok ? 0 : 1);
-`;
-
-async function previousSource(context) {
-  const archive = join(context.folder, 'anterior.tar');
-  const folder = join(context.folder, 'anterior');
-  mkdirSync(folder);
-  const archived = await context.exec('git', ['archive', `--output=${archive}`, PREVIOUS]);
-  expect(archived.code === 0, `git archive de ${PREVIOUS} falhou`);
-  const extracted = await context.exec('tar', ['-xf', archive, '-C', folder]);
-  expect(extracted.code === 0, 'extração do código anterior falhou');
-  return folder;
-}
-
-const integration = (context, sql) =>
-  query(context, sql, { service: 'postgres', user: 'evolution', database: 'evolution' });
-
-/** O que pertence à integração e não pode mudar. */
-async function integrationState(context) {
-  return {
-    instance: await integration(context, 'SELECT id, name FROM "Instance" ORDER BY name'),
-    superuser: await integration(context, "SELECT rolsuper FROM pg_roles WHERE rolname = 'evolution'"),
-    marker: await compose(context, 'exec', '-T', 'evolution', 'cat', MARKER),
-  };
-}
 
 const legacyChecksum = async (context) =>
   (await compose(context, 'exec', '-T', 'backend', 'sha256sum', '/data/notices.json')).split(' ')[0];
 
 export default async function scenario(context) {
-  // Ambiente anterior: os itens de configuração daquela entrega, sem o novo.
+  // Ambiente anterior: os itens de configuração daquela entrega, sem os posteriores.
+  context.legacySecret('OPERATOR_SECRET');
   context.writeEnvFile(OLD_ITEMS);
-  const folder = await previousSource(context);
-  const old = ['--project-directory', folder, '-f', join(folder, 'compose.yaml')];
-  await compose(context, ...old, 'up', '--build', '--detach', '--wait');
-  context.log(`ambiente de ${PREVIOUS} saudável`);
-  // A reconstrução com o código atual tira o nome destas imagens; a limpeza as remove.
-  await context.trackImages();
-
-  const created = await context.compose([
-    ...['exec', '-T', 'backend', 'node', '--input-type=module', '-e', CREATE_INSTANCE],
-  ]);
-  if (created.code !== 0) {
-    // Sem rede, a Evolution pode não criar a instância: a linha sintética entra por SQL.
-    await integration(
-      context,
-      `INSERT INTO "Instance" (id, name, "connectionStatus", "updatedAt")
-       VALUES ('instancia-sintetica', 'operator', 'close', now())`,
-    );
-    context.log('instância sintética inserida por SQL');
-  } else {
-    context.log('instância sintética criada pela Evolution, sem conectar');
-  }
-  await compose(context, 'exec', '-T', 'evolution', 'sh', '-c', `echo sintetico > ${MARKER}`);
+  await previousEnvironment(context, PREVIOUS);
+  await syntheticInstance(context);
 
   await sendConfirmed(context, repeat(7));
   await sendConfirmed(context, repeat(5));
-  const before = await notices(context);
+  const operator = await operatorLogin(context);
+  const before = await notices(context, operator);
   expectEqual(before.total, 12, 'avisos no ambiente anterior');
   const checksum = await legacyChecksum(context);
   const integrationBefore = await integrationState(context);
-  expect(integrationBefore.instance.includes('operator'), 'sem instância sintética');
-  expectEqual(integrationBefore.superuser, 't', 'superusuário da integração');
 
   // Atualização: somente o item novo e o comando de subida.
   context.writeEnvFile([...OLD_ITEMS, 'APP_DB_PASSWORD']);
   await env(context, 'up');
   context.log('código atual no ar sobre os mesmos volumes');
+  expectEqual((await health(context)).administrator, 'missing', 'administrador logo após atualizar');
+  await createAdministrator(context);
+  await expectOperatorGone(context, operator);
 
   async function expectPreserved(moment) {
     expectEqual(await notices(context), before, `avisos ${moment}`);
@@ -117,12 +70,7 @@ export default async function scenario(context) {
     expectEqual(await integrationState(context), integrationBefore, `integração ${moment}`);
   }
   await expectPreserved('depois da atualização');
-  const cookie = await login(context);
-  const session = await api(context, 'GET', '/api/whatsapp/session', { cookie });
-  expect(
-    session.status === 200 && session.body.state !== 'integration_unavailable',
-    'a sessão da integração não é consultável depois da atualização',
-  );
+  await expectSessionReadable(context, await login(context));
 
   await env(context, 'down');
   await env(context, 'up');

@@ -1,5 +1,6 @@
 /** Armazenamento falso, em memória, com os controles que os testes sem Docker precisam. */
 import { setTimeout as delay } from 'node:timers/promises';
+import { FakeAccounts } from './fake-accounts.js';
 import {
   NOTICE_TYPES,
   type Notices,
@@ -20,6 +21,9 @@ export class FakeStorage implements Storage {
   calls: string[] = [];
   notices: Notices = { total: 0, lastReceivedAt: null, types: {} };
 
+  /** Contas em memória, com a mesma indisponibilidade das demais operações. */
+  readonly accounts = new FakeAccounts(() => this.check());
+
   constructor(state: Partial<Pick<FakeStorage, 'prepared' | 'available'>> = {}) {
     Object.assign(this, state);
   }
@@ -27,6 +31,10 @@ export class FakeStorage implements Storage {
   start(): void {}
 
   async stop(): Promise<void> {}
+
+  async openPrepared(): Promise<boolean> {
+    return this.prepared && this.available;
+  }
 
   isPrepared(): boolean {
     return this.prepared;
@@ -61,6 +69,10 @@ export class FakeStorage implements Storage {
 
   private use(call: string): void {
     this.calls.push(call);
+    this.check();
+  }
+
+  private check(): void {
     if (this.failure) throw this.failure;
     if (!this.prepared || !this.available) throw new StorageUnavailableError();
   }

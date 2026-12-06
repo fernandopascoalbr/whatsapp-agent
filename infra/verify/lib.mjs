@@ -19,15 +19,24 @@ export function freeBytes(path = ROOT) {
 
 /**
  * Executa um comando. Com `capture`, devolve a saída em vez de repassá-la; `onOutput` recebe cada
- * pedaço na hora em que chega. Nunca rejeita: o chamador decide pelo código de saída.
+ * pedaço na hora em que chega; `input` vai para a entrada padrão, que sem ele fica fechada. Nunca
+ * rejeita: o chamador decide pelo código de saída.
  */
-export function run(command, args, { env = process.env, capture = false, cwd = ROOT, onOutput } = {}) {
+export function run(
+  command,
+  args,
+  { env = process.env, capture = false, cwd = ROOT, onOutput, input } = {},
+) {
   return new Promise((resolve) => {
+    const output = capture ? 'pipe' : 'inherit';
     const child = spawn(command, args, {
       cwd,
       env,
-      stdio: capture ? ['ignore', 'pipe', 'pipe'] : ['ignore', 'inherit', 'inherit'],
+      stdio: [input === undefined ? 'ignore' : 'pipe', output, output],
     });
+    // Um comando que termina sem ler a entrada não é erro daqui.
+    child.stdin?.on('error', () => {});
+    child.stdin?.end(input);
     const out = [];
     const err = [];
     const keep = (list) => (chunk) => {
@@ -85,6 +94,17 @@ export function createContext(name, { port, base = process.env, exec = run, log 
   const redact = (text) =>
     [...known].reduce((result, value) => result.replaceAll(value, '***'), String(text));
 
+  /** Nomes e senhas sintéticos das contas, que nenhum log pode citar. */
+  const sensitive = new Set();
+  const account = (label) => {
+    const created = { name: `${label}-${randomBytes(6).toString('hex')}`, password: synthetic() };
+    for (const value of Object.values(created)) {
+      known.add(value);
+      sensitive.add(value);
+    }
+    return created;
+  };
+
   const images = BUILT.map((service) => `${project}-${service}`);
   /** Imagens já construídas pelo projeto: uma reconstrução lhes tira o nome. */
   const seen = new Set();
@@ -100,12 +120,23 @@ export function createContext(name, { port, base = process.env, exec = run, log 
     baseUrl: `http://127.0.0.1:${port}`,
     redact,
     writeEnvFile,
+    sensitive,
+    account,
+    administrator: account('adm'),
     log: (line) => log(redact(`[${name}] ${line}`)),
     setSecret(item, value) {
       known.add(value);
       secrets[item] = value;
       env[item] = value;
       writeEnvFile();
+    },
+    /** Item que só versões antigas leem: entra no ambiente quando o cenário o grava no `.env`. */
+    legacySecret(item) {
+      const value = synthetic();
+      known.add(value);
+      secrets[item] = value;
+      env[item] = value;
+      return value;
     },
     exec: (command, args, options = {}) => exec(command, args, { env, capture: true, ...options }),
     docker: (args, options) => context.exec('docker', args, options),

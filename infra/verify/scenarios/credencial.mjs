@@ -3,6 +3,7 @@
 import { rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
+  createAdministrator,
   env,
   envCommand,
   expect,
@@ -69,6 +70,7 @@ export default async function scenario(context) {
   await refusedConfiguration(context);
 
   await env(context, 'up');
+  await createAdministrator(context);
   await sendConfirmed(context, repeat(8));
   const counted = await notices(context);
   const before = await snapshot(context);

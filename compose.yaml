@@ -32,7 +32,6 @@ services:
       dockerfile: apps/backend/Dockerfile
       target: runtime
     environment:
-      OPERATOR_SECRET: "${OPERATOR_SECRET:?defina OPERATOR_SECRET no .env}"
       EVOLUTION_API_KEY: "${EVOLUTION_API_KEY:?defina EVOLUTION_API_KEY no .env}"
       WEBHOOK_SECRET: "${WEBHOOK_SECRET:?defina WEBHOOK_SECRET no .env}"
       EVOLUTION_BASE_URL: "http://evolution:8080"

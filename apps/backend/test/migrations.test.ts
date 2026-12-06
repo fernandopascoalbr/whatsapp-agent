@@ -163,7 +163,7 @@ describe('preparação do armazenamento (pg e relógio falsos)', () => {
   it('versão mais nova: causa própria, repetida, sem alterar nada', async () => {
     pool.respond = (sql) =>
       /FROM schema_migration/.test(sql)
-        ? rows({ version: 1 }, { version: 2 }, { version: 99 })
+        ? rows({ version: 1 }, { version: 2 }, { version: 3 }, { version: 99 })
         : rows();
     storage.start();
     await advance(6000);

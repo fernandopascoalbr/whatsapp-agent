@@ -20,8 +20,12 @@ describe('README.md', () => {
   });
 
   it('cita todos os comandos', () => {
-    const names = Object.keys(scripts).filter((name) => /^(env|check):/.test(name));
-    assert.ok(names.length >= 9);
+    const names = Object.keys(scripts).filter((name) => /^(env|check|admin):/.test(name));
+    assert.ok(names.length >= 11);
+    assert.deepEqual(
+      names.filter((name) => name.startsWith('admin:')),
+      ['admin:create', 'admin:recover'],
+    );
     for (const name of [...names, 'install', 'lint', 'test', 'build']) {
       assert.ok(mentions(readme, `pnpm ${name}`), `pnpm ${name}`);
     }
@@ -41,6 +45,40 @@ describe('README.md', () => {
     for (const command of ['run pipeline', 'check:env', 'check:secrets', 'check:retention', 'verify:real']) {
       assert.ok(before.includes(`pnpm ${command}`), command);
     }
+  });
+
+  const section = (title) => readme.split(`\n## ${title}\n`)[1]?.split(/^## /m)[0] ?? '';
+
+  it('leva do clone ao primeiro login: quatro segredos e o administrador (FR-024)', () => {
+    const start = section('Do clone ao ambiente no ar');
+    assert.match(start, /quatro segredos/);
+    assert.ok(start.indexOf('pnpm env:up') < start.indexOf('pnpm admin:create'));
+    assert.match(start, /Access name/);
+  });
+
+  it('explica recuperar o administrador e as contas (FR-024)', () => {
+    const accounts = section('Contas e administrador');
+    for (const pattern of [/pnpm admin:create/, /pnpm admin:recover/, /provisória/, /desativ/i, /8 horas/, /15 minutos/]) {
+      assert.match(accounts, pattern);
+    }
+  });
+
+  it('explica a atualização a partir da 002 (FR-022, FR-024)', () => {
+    const upgrade = section('Atualizar um ambiente da feature 002');
+    for (const pattern of [
+      /pnpm env:up/,
+      /pnpm admin:create/,
+      /OPERATOR_SECRET[^.]*ignorado/,
+      /não rode `pnpm env:clean`/,
+      /Voltar ao código da 002 não é suportado/,
+    ]) {
+      assert.match(upgrade, pattern);
+    }
+  });
+
+  it('só cita o segredo de operador ao explicar a atualização', () => {
+    const upgrade = section('Atualizar um ambiente da feature 002');
+    assert.ok(!readme.replace(upgrade, '').includes('OPERATOR_SECRET'));
   });
 
   it('aponta para os documentos de docs/', () => {
@@ -176,7 +214,7 @@ describe('docs/whatsapp-pairing.md usa os textos da interface em inglês', () =>
 
   it('lê o catálogo e encontra rótulos no roteiro', () => {
     assert.ok(messages.length >= 30);
-    for (const label of ['Pair', 'Disconnect', 'Sign in', 'Operator secret']) {
+    for (const label of ['Pair', 'Disconnect', 'Sign in', 'Access name']) {
       assert.ok(quoted.includes(label), label);
     }
   });

@@ -12,10 +12,13 @@ export async function fetchSession(): Promise<SessionState> {
 
 export const requestPairing = async () =>
   (
-    (await authorized('/api/whatsapp/session/pairing', 'POST', SLOW_TIMEOUT_MS)) as {
+    (await authorized('/api/whatsapp/session/pairing', {
+      method: 'POST',
+      timeoutMs: SLOW_TIMEOUT_MS,
+    })) as {
       qrCode: string | null;
     }
   ).qrCode;
 
 export const disconnectSession = () =>
-  authorized('/api/whatsapp/session', 'DELETE', SLOW_TIMEOUT_MS);
+  authorized('/api/whatsapp/session', { method: 'DELETE', timeoutMs: SLOW_TIMEOUT_MS });

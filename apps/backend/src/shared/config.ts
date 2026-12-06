@@ -2,7 +2,6 @@
 export const CONFIG = Symbol('config');
 
 export interface Config {
-  operatorSecret: string;
   evolutionApiKey: string;
   webhookSecret: string;
   evolutionBaseUrl: string;
@@ -12,7 +11,7 @@ export interface Config {
   appDbPort: number;
 }
 
-const SECRETS = ['OPERATOR_SECRET', 'EVOLUTION_API_KEY', 'WEBHOOK_SECRET', 'APP_DB_PASSWORD'] as const;
+const SECRETS = ['EVOLUTION_API_KEY', 'WEBHOOK_SECRET', 'APP_DB_PASSWORD'] as const;
 const REQUIRED = [...SECRETS, 'EVOLUTION_BASE_URL'] as const;
 
 export type ConfigItem = (typeof REQUIRED)[number];
@@ -35,7 +34,6 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
 
   const read = (name: ConfigItem) => env[name] as string;
   return {
-    operatorSecret: read('OPERATOR_SECRET'),
     evolutionApiKey: read('EVOLUTION_API_KEY'),
     webhookSecret: read('WEBHOOK_SECRET'),
     evolutionBaseUrl: read('EVOLUTION_BASE_URL'),

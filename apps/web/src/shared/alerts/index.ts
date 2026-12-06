@@ -1,1 +1,1 @@
-export { type Alerts, type Source, useAlerts } from './useAlerts';
+export { type Alerts, describeFailure, type Source, useAlerts } from './useAlerts';

@@ -24,7 +24,7 @@ número real; todo o restante é testado com dados sintéticos.
 | volume `evolution_instances` | chaves do protocolo (sessões por contato, chaves de grupo, mapeamento de identificadores, lista de dispositivos). **Os nomes e o conteúdo desses arquivos incluem identificadores (números) de contatos**: são indispensáveis para manter a sessão, **não são cifrados** e ficam somente nesta máquina |
 | armazenamento da aplicação (volume `appdb_data`) | tipo, horário e quantidade de avisos, sem conteúdo nem contato |
 | volume `backend_data` | o `notices.json` anterior à atualização, preservado e somente para leitura (vazio em ambiente novo) |
-| memória do backend | acessos de operador, por no máximo 8 horas |
+| armazenamento da aplicação (volume `appdb_data`) | contas (nome de acesso, senha somente como `scrypt` com sal), acessos em vigor (somente o hash do token, por no máximo 8 horas) e controle de tentativas (sem o nome legível) |
 
 Mensagens, mídias, contatos, conversas, etiquetas e histórico **não** são gravados em banco algum
 (`pnpm check:retention` confere isso, nos dois bancos). Os logs da integração passam por um filtro que descarta todo o
@@ -41,7 +41,8 @@ texto original.
 ## Preparação
 
 1. Siga o [README](../README.md) até o ambiente saudável: `pnpm env:up` e `pnpm env:ps` com as cinco
-   partes `healthy`.
+   partes `healthy`. Crie o administrador com `pnpm admin:create`, se ainda não existir: somente ele
+   vê a sessão, o QR code e os avisos.
 2. Abra `http://localhost:8080` (ou a porta definida em `WEB_PORT`). Este roteiro cita os textos da
    interface em inglês: se ela abrir em espanhol, escolha "English" no seletor do topo da página.
    A seção de estado mostra o backend, a integração de WhatsApp e o armazenamento.
@@ -54,13 +55,13 @@ Marque passa ou falha em cada passo.
 | # | Passo | Resultado esperado |
 |---|---|---|
 | 1 | Sem entrar, abrir `http://localhost:8080/api/whatsapp/session` | resposta `401`, sem informação sobre a sessão |
-| 2 | Na página, informar um segredo errado em "Operator secret" e clicar em "Sign in" | "Access denied.", sem detalhes |
-| 3 | Informar o valor de `OPERATOR_SECRET` | painel do operador, com "Session: not connected" |
+| 2 | Na página, informar o nome do administrador em "Access name" e uma senha errada em "Password" e clicar em "Sign in" | "Access denied.", sem detalhes |
+| 3 | Informar a senha certa e clicar em "Sign in" | área da conta do administrador, com "Session: not connected" |
 | 4 | Clicar em "Pair" e ler o QR code com o celular (WhatsApp, em Aparelhos conectados) | "Session: connected" em até 3 minutos contados do passo 3 |
 | 5 | Do outro aparelho, enviar ao número o texto sintético `TESTE-SINTETICO-001` | a linha "New messages" dos avisos sobe em até 30 segundos; a tela não mostra conteúdo, nome nem número |
 | 6 | Tentar parear de novo | o botão "Pair" fica desabilitado; a sessão não é substituída |
-| 7 | `pnpm env:down` e `pnpm env:up` | depois de entrar de novo, a sessão volta a "Session: connected" sem QR code, e os avisos continuam contados |
-| 8 | `pnpm check:retention` | as tabelas da integração com 0; o armazenamento da aplicação somente com o registro de avisos e as versões da estrutura; resultado `ok` |
+| 7 | `pnpm env:down` e `pnpm env:up` | na página (entrando de novo, se o acesso tiver vencido), a sessão volta a "Session: connected" sem QR code, e os avisos continuam contados |
+| 8 | `pnpm check:retention` | as tabelas da integração com 0; o armazenamento da aplicação somente com avisos, contas, acessos, tentativas e versões da estrutura; resultado `ok` |
 | 9 | `pnpm env:logs` filtrado por `TESTE-SINTETICO-001`: `pnpm env:logs \| grep -c TESTE-SINTETICO-001` | `0` |
 | 10 | `pnpm check:secrets` | zero ocorrências |
 | 11 | Ler os logs de todas as partes (`pnpm env:logs`) | sem conteúdo de mensagem, nomes, números, QR code ou segredos; os da `evolution` só têm linhas `evolution-guard:` |
@@ -73,6 +74,8 @@ Marque passa ou falha em cada passo.
 - **QR code não aparece**: aguarde alguns segundos. Se persistir, clique em "Disconnect" e depois em
   "Pair". O backend nunca apaga a sessão por conta própria.
 - **"WhatsApp integration unavailable"**: confira `pnpm env:ps` e `pnpm env:logs evolution`.
+- **Não consigo entrar**: após 5 senhas erradas o nome fica bloqueado por 15 minutos;
+  `pnpm admin:recover` redefine a senha do administrador e remove o bloqueio.
 - **"Storage unavailable"**: confira `pnpm env:ps` e `pnpm env:logs appdb`; o backend se recupera
   sozinho quando o armazenamento volta.
 - **Avisos não chegam depois de trocar `WEBHOOK_SECRET`**: o segredo é entregue à integração na

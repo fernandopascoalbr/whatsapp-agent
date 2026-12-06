@@ -22,6 +22,8 @@ describe('comandos da raiz (contracts/environment.md)', () => {
       'env:down',
       'env:clean',
       'env:rotate',
+      'admin:create',
+      'admin:recover',
       'check:env',
       'check:secrets',
       'check:retention',
@@ -34,9 +36,9 @@ describe('comandos da raiz (contracts/environment.md)', () => {
     }
   });
 
-  it('env:* e check:* usam somente Node, sem depender de node_modules', () => {
+  it('env:*, admin:* e check:* usam somente Node, sem depender de node_modules', () => {
     for (const [name, command] of Object.entries(scripts)) {
-      if (/^(env|check):/.test(name)) assert.match(command, /^node infra\/scripts\/[\w-]+\.mjs/, name);
+      if (/^(env|admin|check):/.test(name)) assert.match(command, /^node infra\/scripts\/[\w-]+\.mjs/, name);
     }
   });
 

@@ -8,8 +8,45 @@ export { expect };
 export type Locale = 'en' | 'es';
 export const LOCALES: Locale[] = ['en', 'es'];
 export const CATALOGS = { en, es };
-export const SECRET = 'segredo-sintetico';
+export const PASSWORD = 'senha-sintetica-atual';
+
+export interface Identity {
+  name: string;
+  role: 'administrator' | 'common';
+  passwordChangeRequired: boolean;
+}
+
+/** Contas sintéticas; os nomes têm o tamanho máximo, para o leiaute. */
+export const ACCOUNTS = {
+  administrator: {
+    name: 'administrador.sintetico_00000001',
+    role: 'administrator',
+    passwordChangeRequired: false,
+  },
+  common: { name: 'conta.comum.sintetica_0000000002', role: 'common', passwordChangeRequired: false },
+  provisional: { name: 'conta.nova', role: 'common', passwordChangeRequired: true },
+} satisfies Record<string, Identity>;
 const AT = '2026-01-01T23:59:59.000Z';
+
+export interface ManagedAccount {
+  name: string;
+  role: Identity['role'];
+  status: 'active' | 'disabled';
+  createdAt: string;
+}
+
+/** Nome de 32 caracteres largos e sem ponto de quebra: o pior caso do leiaute. */
+export const WIDE_NAME = 'W'.repeat(32);
+
+const managed = (): ManagedAccount[] =>
+  [...Object.values(ACCOUNTS), { name: WIDE_NAME, role: 'common' as const }].map(
+    ({ name, role }) => ({
+      name,
+      role,
+      status: name === WIDE_NAME ? 'disabled' : 'active',
+      createdAt: AT,
+    }),
+  );
 
 /** QR sintético: PNG de 1 ponto escuro, ampliado pela página. */
 export const QR =
@@ -28,8 +65,12 @@ const NOTICES = {
 
 export interface FakeApi {
   /** `null`: o backend não responde. */
-  health: { whatsappIntegration: string; storage: string } | null;
-  authenticated: boolean;
+  health: { whatsappIntegration: string; storage: string; administrator?: string } | null;
+  /** A conta do acesso em vigor; `undefined` sem acesso. */
+  account: Identity | undefined;
+  accessFailure: { status: number; code: string } | undefined;
+  logins: number;
+  accounts: ManagedAccount[];
   session: string;
   qr: string | null;
   pairingFailure: { status: number; code: string } | undefined;
@@ -41,8 +82,11 @@ export interface FakeApi {
 
 async function install(page: Page): Promise<FakeApi> {
   const api: FakeApi = {
-    health: { whatsappIntegration: 'available', storage: 'available' },
-    authenticated: false,
+    health: { whatsappIntegration: 'available', storage: 'available', administrator: 'present' },
+    account: undefined,
+    accessFailure: undefined,
+    logins: 0,
+    accounts: managed(),
     session: 'disconnected',
     qr: QR,
     pairingFailure: undefined,
@@ -65,20 +109,33 @@ async function install(page: Page): Promise<FakeApi> {
     if (path === '/api/health') {
       return api.health ? json({ backend: 'available', ...api.health }) : refuse(502, 'X');
     }
-    if (key === 'POST /api/operator/session') {
-      if ((request.postDataJSON() as { secret: string }).secret !== SECRET) {
-        return refuse(401, 'INVALID_CREDENTIALS');
-      }
-      api.authenticated = true;
-      return empty();
+    if (key === 'POST /api/session') {
+      api.logins += 1;
+      const { name, password } = request.postDataJSON() as { name: string; password: string };
+      const found = Object.values(ACCOUNTS).find((one) => one.name === name);
+      if (!found || password !== PASSWORD) return refuse(401, 'INVALID_CREDENTIALS');
+      api.account = { ...found };
+      return json(api.account);
     }
-    if (!api.authenticated) return refuse(401, 'UNAUTHORIZED');
+    if (api.accessFailure) return refuse(api.accessFailure.status, api.accessFailure.code);
+    const account = api.account;
+    if (!account) return refuse(401, 'UNAUTHORIZED');
     switch (key) {
-      case 'GET /api/operator/session':
+      case 'GET /api/session':
+        return json(account);
+      case 'DELETE /api/session':
+        api.account = undefined;
         return empty();
-      case 'DELETE /api/operator/session':
-        api.authenticated = false;
+      case 'PUT /api/session/password': {
+        const input = request.postDataJSON() as { currentPassword: string };
+        if (input.currentPassword !== PASSWORD) return refuse(400, 'CURRENT_PASSWORD_INCORRECT');
+        account.passwordChangeRequired = false;
         return empty();
+      }
+    }
+    if (account.passwordChangeRequired) return refuse(403, 'PASSWORD_CHANGE_REQUIRED');
+    if (account.role !== 'administrator') return refuse(403, 'FORBIDDEN');
+    switch (key) {
       case 'GET /api/whatsapp/session':
         return json({ state: api.session });
       case 'POST /api/whatsapp/session/pairing':
@@ -91,6 +148,25 @@ async function install(page: Page): Promise<FakeApi> {
       case 'GET /api/whatsapp/notices':
         if (api.noticesFailure) return refuse(api.noticesFailure.status, api.noticesFailure.code);
         return json(api.notices);
+      case 'GET /api/accounts':
+        return json({ accounts: api.accounts });
+      case 'POST /api/accounts': {
+        const { name } = request.postDataJSON() as { name: string };
+        if (api.accounts.some((one) => one.name.toLowerCase() === name.toLowerCase())) {
+          return refuse(409, 'NAME_IN_USE');
+        }
+        api.accounts.push({ name, role: 'common', status: 'active', createdAt: AT });
+        return route.fulfill({ status: 201 });
+      }
+      case 'PUT /api/accounts/status': {
+        const input = request.postDataJSON() as Pick<ManagedAccount, 'name' | 'status'>;
+        const target = api.accounts.find((one) => one.name === input.name);
+        if (!target) return refuse(404, 'NOT_FOUND');
+        target.status = input.status;
+        return empty();
+      }
+      case 'PUT /api/accounts/password':
+        return empty();
       default:
         return refuse(404, 'NOT_FOUND');
     }
@@ -111,9 +187,23 @@ export const text = (locale: Locale, key: Key, params: Record<string, string> = 
 export const button = (page: Page, locale: Locale, key: Key) =>
   page.getByRole('button', { name: text(locale, key), exact: true });
 
-export async function signIn(page: Page, locale: Locale, secret = SECRET) {
-  await page.getByLabel(text(locale, 'operator.secret')).fill(secret);
-  await button(page, locale, 'operator.signIn').click();
+export async function signIn(
+  page: Page,
+  locale: Locale,
+  name: string = ACCOUNTS.administrator.name,
+  password = PASSWORD,
+) {
+  await page.getByLabel(text(locale, 'signIn.name')).fill(name);
+  await page.getByLabel(text(locale, 'signIn.password'), { exact: true }).fill(password);
+  await button(page, locale, 'signIn.submit').click();
+}
+
+export async function changePassword(page: Page, locale: Locale, current = PASSWORD) {
+  const field = (key: Key) => page.getByLabel(text(locale, key), { exact: true });
+  await field('password.current').fill(current);
+  await field('password.new').fill('senha-sintetica-nova');
+  await field('password.confirm').fill('senha-sintetica-nova');
+  await button(page, locale, 'password.submit').click();
 }
 
 export interface Screen {
@@ -121,18 +211,41 @@ export interface Screen {
   open(page: Page, api: FakeApi, locale: Locale): Promise<void>;
 }
 
+const signedIn =
+  (account: Identity, prepare: (api: FakeApi) => void = () => {}) =>
+  async (page: Page, api: FakeApi, locale: Locale) => {
+    api.account = { ...account };
+    prepare(api);
+    await page.goto('/');
+    await expect(button(page, locale, 'account.signOut')).toBeVisible();
+  };
+
 const authenticated =
   (session: string, prepare: (api: FakeApi) => void = () => {}) =>
   async (page: Page, api: FakeApi, locale: Locale) => {
-    api.authenticated = true;
-    api.session = session;
-    prepare(api);
-    await page.goto('/');
-    await expect(button(page, locale, 'operator.signOut')).toBeVisible();
+    await signedIn(ACCOUNTS.administrator, (fake) => {
+      fake.session = session;
+      prepare(fake);
+    })(page, api, locale);
     await expect(page.getByTestId('session-state')).not.toContainText(
       text(locale, 'state.checking'),
     );
   };
+
+/** A linha de uma conta na gestão. */
+export const accountRow = (page: Page, name: string) =>
+  page.getByRole('listitem', { name, exact: true });
+
+export async function createAccount(page: Page, locale: Locale, name: string) {
+  await page.getByLabel(text(locale, 'accounts.name'), { exact: true }).fill(name);
+  await page.getByLabel(text(locale, 'accounts.password'), { exact: true }).fill(PASSWORD);
+  await button(page, locale, 'accounts.create').click();
+}
+
+async function management(page: Page, api: FakeApi, locale: Locale) {
+  await authenticated('disconnected')(page, api, locale);
+  await expect(accountRow(page, WIDE_NAME)).toBeVisible();
+}
 
 async function pairing(page: Page, api: FakeApi, locale: Locale) {
   await authenticated('disconnected', (fake) => fake.fill())(page, api, locale);
@@ -142,19 +255,99 @@ async function pairing(page: Page, api: FakeApi, locale: Locale) {
 /** Todas as telas e estados existentes. */
 export const SCREENS: Screen[] = [
   {
-    name: 'entrada de operador',
+    name: 'login',
     async open(page) {
       await page.goto('/');
       await expect(page.locator('input[type=password]')).toBeVisible();
     },
   },
   {
-    name: 'estado indisponível e entrada com erro',
+    name: 'sem administrador',
+    async open(page, api, locale) {
+      api.health = { whatsappIntegration: 'available', storage: 'available', administrator: 'missing' };
+      await page.goto('/');
+      await expect(page.getByRole('status')).toHaveText(text(locale, 'status.administratorMissing'));
+    },
+  },
+  {
+    name: 'estado indisponível e login com erro',
     async open(page, api, locale) {
       api.health = { whatsappIntegration: 'unauthenticated', storage: 'unavailable' };
       await page.goto('/');
       await signIn(page, locale, 'errado');
       await expect(page.getByRole('alert')).toBeVisible();
+      await expect(page.getByTestId('administrator-status')).toHaveText(
+        text(locale, 'status.administrator', { state: text(locale, 'state.unknown') }),
+      );
+    },
+  },
+  {
+    name: 'acesso não conferido',
+    async open(page, api, locale) {
+      api.accessFailure = { status: 503, code: 'STORAGE_UNAVAILABLE' };
+      await page.goto('/');
+      await expect(page.getByRole('alert')).toHaveText(text(locale, 'error.storageUnavailable'));
+    },
+  },
+  {
+    name: 'senha provisória',
+    open: signedIn(ACCOUNTS.provisional),
+  },
+  {
+    name: 'senha provisória com troca recusada',
+    async open(page, api, locale) {
+      await signedIn(ACCOUNTS.provisional)(page, api, locale);
+      await changePassword(page, locale, 'senha-sintetica-errada');
+      await expect(page.getByRole('alert')).toHaveText(
+        text(locale, 'error.currentPasswordIncorrect'),
+      );
+    },
+  },
+  { name: 'conta comum', open: signedIn(ACCOUNTS.common) },
+  { name: 'gestão de contas', open: management },
+  {
+    name: 'gestão com conta criada',
+    async open(page, api, locale) {
+      await management(page, api, locale);
+      await createAccount(page, locale, 'M'.repeat(32));
+      await expect(page.getByRole('status')).toHaveText(text(locale, 'accounts.created'));
+    },
+  },
+  {
+    name: 'gestão com nome em uso',
+    async open(page, api, locale) {
+      await management(page, api, locale);
+      // Nome curto: o campo mantém o que foi digitado, e um campo de texto rola o próprio valor.
+      await createAccount(page, locale, ACCOUNTS.provisional.name);
+      await expect(page.getByRole('alert')).toHaveText(text(locale, 'error.nameInUse'));
+    },
+  },
+  {
+    name: 'gestão com nova senha provisória aberta',
+    async open(page, api, locale) {
+      await management(page, api, locale);
+      const row = accountRow(page, WIDE_NAME);
+      await row.getByRole('button', { name: text(locale, 'accounts.newPassword') }).click();
+      await expect(row.locator('input[type=password]')).toBeVisible();
+    },
+  },
+  {
+    name: 'gestão com nova senha provisória definida',
+    async open(page, api, locale) {
+      await management(page, api, locale);
+      const row = accountRow(page, WIDE_NAME);
+      await row.getByRole('button', { name: text(locale, 'accounts.newPassword') }).click();
+      await row.locator('input[type=password]').fill(PASSWORD);
+      await row.getByRole('button', { name: text(locale, 'accounts.savePassword') }).click();
+      await expect(row.getByRole('status')).toHaveText(text(locale, 'accounts.passwordSet'));
+    },
+  },
+  {
+    name: 'conta comum com senha trocada',
+    async open(page, api, locale) {
+      await signedIn(ACCOUNTS.common)(page, api, locale);
+      await changePassword(page, locale);
+      await expect(page.getByRole('status')).toHaveText(text(locale, 'password.changed'));
     },
   },
   {

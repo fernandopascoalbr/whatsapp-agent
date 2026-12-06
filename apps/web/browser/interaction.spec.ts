@@ -1,15 +1,18 @@
 // Teclado, toque, idioma, contraste renderizado, origem dos recursos e tokens (contracts/ui.md).
 import type { Page } from '@playwright/test';
 import {
+  ACCOUNTS,
+  accountRow,
   button,
   expect,
   LOCALES,
   type Locale,
   SCREENS,
-  SECRET,
+  PASSWORD,
   signIn,
   test,
   text,
+  WIDE_NAME,
 } from './fixtures';
 
 const browserLocale = (locale: Locale) => (locale === 'es' ? 'es-ES' : 'en-US');
@@ -52,27 +55,50 @@ for (const locale of LOCALES) {
   test.describe(`teclado (${locale})`, () => {
     test.use({ locale: browserLocale(locale) });
 
-    test('alcança e aciona tudo em ordem, com foco visível e nome no idioma', async ({ page, api }) => {
+    const field = (page: Page, key: Parameters<typeof text>[1], language: Locale = locale) =>
+      page.getByLabel(text(language, key), { exact: true });
+    const passwordForm = (['current', 'new', 'confirm'] as const)
+      .map((name) => text(locale, `password.${name}`))
+      .concat(text(locale, 'password.submit'));
+
+    test('administrador: alcança e aciona tudo em ordem, com foco visível e nome no idioma', async ({
+      page,
+      api,
+    }) => {
       api.fill();
       await page.goto('/');
       await expect(page.locator('input[type=password]')).toBeVisible();
-      expect(await tabThrough(page, 4)).toEqual([
-        NAMES.en,
-        NAMES.es,
-        text(locale, 'operator.secret'),
-        text(locale, 'operator.signIn'),
-      ]);
-      await page.locator('input[type=password]').focus();
-      await page.keyboard.type(SECRET);
-      await page.keyboard.press('Enter');
-      await expect(button(page, locale, 'operator.signOut')).toBeVisible();
-      await expect(button(page, locale, 'session.pair')).toBeEnabled();
       expect(await tabThrough(page, 5)).toEqual([
         NAMES.en,
         NAMES.es,
+        text(locale, 'signIn.name'),
+        text(locale, 'signIn.password'),
+        text(locale, 'signIn.submit'),
+      ]);
+      await field(page, 'signIn.name').focus();
+      await page.keyboard.type(ACCOUNTS.administrator.name);
+      await page.keyboard.press('Tab');
+      await page.keyboard.type(PASSWORD);
+      await page.keyboard.press('Enter');
+      await expect(button(page, locale, 'account.signOut')).toBeVisible();
+      await expect(button(page, locale, 'session.pair')).toBeEnabled();
+      await expect(accountRow(page, WIDE_NAME)).toBeVisible();
+      // Três contas comuns, cada uma com duas ações; a do administrador não tem nenhuma.
+      const commonRows = [0, 1, 2].flatMap((row) => [
+        text(locale, row === 2 ? 'accounts.reactivate' : 'accounts.deactivate'),
+        text(locale, 'accounts.newPassword'),
+      ]);
+      expect(await tabThrough(page, 18)).toEqual([
+        NAMES.en,
+        NAMES.es,
+        text(locale, 'account.signOut'),
         text(locale, 'session.pair'),
         text(locale, 'session.disconnect'),
-        text(locale, 'operator.signOut'),
+        text(locale, 'accounts.name'),
+        text(locale, 'accounts.password'),
+        text(locale, 'accounts.create'),
+        ...commonRows,
+        ...passwordForm,
       ]);
       await button(page, locale, 'session.pair').focus();
       await page.keyboard.press('Space');
@@ -82,15 +108,84 @@ for (const locale of LOCALES) {
       await expect(page.getByRole('img')).toHaveCount(0);
       await page.getByRole('button', { name: NAMES[other(locale)] }).focus();
       await page.keyboard.press('Enter');
-      await button(page, other(locale), 'operator.signOut').focus();
+      await button(page, other(locale), 'account.signOut').focus();
       await page.keyboard.press('Enter');
-      await expect(page.getByLabel(text(other(locale), 'operator.secret'))).toBeVisible();
+      await expect(field(page, 'signIn.name', other(locale))).toBeVisible();
+    });
+
+    test('gestão de contas só com o teclado: criar, desativar, reativar e nova senha', async ({
+      page,
+      api,
+    }) => {
+      api.account = { ...ACCOUNTS.administrator };
+      await page.goto('/');
+      await field(page, 'accounts.name').focus();
+      await page.keyboard.type('conta.criada');
+      await page.keyboard.press('Tab');
+      await page.keyboard.type(PASSWORD);
+      await page.keyboard.press('Enter');
+      await expect(page.getByRole('status')).toHaveText(text(locale, 'accounts.created'));
+      await expect(field(page, 'accounts.password')).toHaveValue('');
+
+      const row = accountRow(page, 'conta.criada');
+      const action = (key: Parameters<typeof text>[1]) =>
+        row.getByRole('button', { name: text(locale, key), exact: true });
+      await action('accounts.deactivate').focus();
+      await page.keyboard.press('Space');
+      await expect(action('accounts.reactivate')).toBeFocused();
+      await page.keyboard.press('Enter');
+      await expect(action('accounts.deactivate')).toBeFocused();
+
+      await action('accounts.newPassword').focus();
+      await page.keyboard.press('Enter');
+      await expect(action('accounts.newPassword')).toHaveAttribute('aria-expanded', 'true');
+      await page.keyboard.press('Tab');
+      await page.keyboard.type(PASSWORD);
+      await page.keyboard.press('Enter');
+      await expect(row.getByRole('status')).toHaveText(text(locale, 'accounts.passwordSet'));
+      await expect(action('accounts.newPassword')).toBeFocused();
+      await expect(row.locator('input')).toHaveCount(0);
+      expect(api.requests.every((url) => !url.includes('conta.criada'))).toBe(true);
+    });
+
+    test('senha provisória: troca só com o teclado e chega à área da conta', async ({ page, api }) => {
+      api.account = { ...ACCOUNTS.provisional };
+      await page.goto('/');
+      await expect(button(page, locale, 'account.signOut')).toBeVisible();
+      expect(await tabThrough(page, 7)).toEqual([
+        NAMES.en,
+        NAMES.es,
+        text(locale, 'account.signOut'),
+        ...passwordForm,
+      ]);
+      await field(page, 'password.current').focus();
+      for (const value of [PASSWORD, 'senha-sintetica-nova', 'senha-sintetica-nova']) {
+        await page.keyboard.type(value);
+        await page.keyboard.press('Tab');
+      }
+      await page.keyboard.press('Enter');
+      await expect(page.getByRole('status')).toHaveText(text(locale, 'password.changed'));
+      await expect(page.getByText(text(locale, 'account.whatsappUnavailable'))).toBeVisible();
+    });
+
+    test('conta comum: sem WhatsApp e sem pedidos a essas rotas', async ({ page, api }) => {
+      await page.goto('/');
+      await signIn(page, locale, ACCOUNTS.common.name);
+      await expect(page.getByText(text(locale, 'account.whatsappUnavailable'))).toBeVisible();
+      expect(await tabThrough(page, 7)).toEqual([
+        NAMES.en,
+        NAMES.es,
+        text(locale, 'account.signOut'),
+        ...passwordForm,
+      ]);
+      await expect(page.getByTestId('session-state')).toHaveCount(0);
+      expect(api.requests.filter((url) => /\/api\/(whatsapp|accounts)/.test(url))).toEqual([]);
     });
 
     test('alertas e orientação são anunciados', async ({ page, api }) => {
       await page.goto('/');
-      await signIn(page, locale, 'errado');
-      await expect(page.getByRole('alert')).toHaveText(text(locale, 'operator.accessDenied'));
+      await signIn(page, locale, ACCOUNTS.administrator.name, 'errada');
+      await expect(page.getByRole('alert')).toHaveText(text(locale, 'error.accessDenied'));
       api.qr = null;
       await signIn(page, locale);
       await button(page, locale, 'session.pair').click();
@@ -102,12 +197,13 @@ for (const locale of LOCALES) {
     test.use({ locale: browserLocale(locale), viewport: { width: 320, height: 700 } });
     const next = other(locale);
 
-    test('um clique, em até 1 s, sem recarregar, preservando o campo digitado', async ({ page }) => {
+    test('um clique, em até 1 s, sem recarregar, preservando o campo digitado', async ({ page, api }) => {
+      api.account = undefined;
       await page.goto('/');
-      await page.getByLabel(text(locale, 'operator.secret')).fill('digitado');
+      await page.getByLabel(text(locale, 'signIn.name')).fill('digitado');
       await page.evaluate(() => Object.assign(window, { marca: 'mesma página' }));
       await page.getByRole('button', { name: NAMES[next] }).click();
-      await expect(page.getByLabel(text(next, 'operator.secret'))).toHaveValue('digitado', {
+      await expect(page.getByLabel(text(next, 'signIn.name'))).toHaveValue('digitado', {
         timeout: 1000,
       });
       await expect(page.locator('html')).toHaveAttribute('lang', next);
@@ -122,16 +218,15 @@ for (const locale of LOCALES) {
       await button(page, locale, 'session.pair').click();
       const qr = (language: Locale) => page.getByRole('img', { name: text(language, 'session.qrAlt') });
       const source = await qr(locale).getAttribute('src');
-      const logins = () => api.requests.filter((url) => url.endsWith('/api/operator/session')).length;
-      const before = logins();
+      const before = api.logins;
       await page.getByRole('button', { name: NAMES[next] }).click();
       await expect(qr(next)).toHaveAttribute('src', source ?? '', { timeout: 1000 });
-      await expect(button(page, next, 'operator.signOut')).toBeVisible();
-      expect(logins()).toBe(before);
+      await expect(button(page, next, 'account.signOut')).toBeVisible();
+      expect(api.logins).toBe(before);
 
       await page.reload();
       await expect(page.locator('html')).toHaveAttribute('lang', next);
-      await expect(button(page, next, 'operator.signOut')).toBeVisible();
+      await expect(button(page, next, 'account.signOut')).toBeVisible();
     });
   });
 }
@@ -210,7 +305,8 @@ test.describe('tokens', () => {
     ['destructive', '[role=alert]', 'background-color'],
     ['secondary', 'header button[aria-pressed=false]', 'background-color'],
   ]) {
-    test(`mudar ${token} muda os elementos do papel em todas as telas`, async ({ page }) => {
+    test(`mudar ${token} muda os elementos do papel em todas as telas`, async ({ page, api }) => {
+      api.health = { whatsappIntegration: 'available', storage: 'available' };
       await page.goto('/');
       await signIn(page, 'en', 'errado');
       await expect(page.getByRole('alert')).toBeVisible();

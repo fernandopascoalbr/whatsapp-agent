@@ -1,6 +1,6 @@
 // Confere a retenção mínima: tabelas da Evolution que devem ficar vazias, o formato do notices.json
-// preservado e, no armazenamento da aplicação, nada além do declarado no data-model da 002. Imprime
-// somente locais e contagens, nunca valores.
+// preservado e, no armazenamento da aplicação, nada além do declarado nos data-models da 002 e da 003.
+// Imprime somente locais e contagens, nunca valores.
 import { execFile } from 'node:child_process';
 import { realpathSync } from 'node:fs';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -15,21 +15,51 @@ const NOTICES = '/data/notices.json';
 export const MIGRATIONS = [
   [1, 'create-notice'],
   [2, 'import-legacy-notices'],
+  [3, 'create-accounts'],
+];
+
+const ROLES = ['administrator', 'common'];
+const NAME_FORMAT = '^[A-Za-z0-9._-]{3,32}$';
+/** `scrypt$N$r$p$sal$hash`: nada que não seja esse formato cabe na coluna da senha. */
+const HASH_FORMAT = '^scrypt([$][0-9]+){3}[$][A-Za-z0-9_-]{22}[$][A-Za-z0-9_-]{43}$';
+/** Acessos e controles de tentativas sem efeito são descartados em até 24 h (FR-020 da 003). */
+const EXPIRED = "expires_at < now() - interval '24 hours'";
+
+const instant = 'timestamp(3) with time zone';
+const table = (name, indexes, columns) => [
+  `relation|public.${name}|r`,
+  ...indexes.map((index) => `relation|public.${index}|i`),
+  ...Object.entries(columns).map(([column, type]) => `column|public.${name}.${column}|${type}`),
 ];
 
 const DATABASES = ['app', 'postgres'];
 /** Tudo o que pode existir no banco `app`, como o inventário o descreve. */
 const DECLARED = [
   'schema|public',
-  'relation|public.notice|r',
-  'relation|public.notice_pkey|i',
-  'relation|public.schema_migration|r',
-  'relation|public.schema_migration_pkey|i',
-  'column|public.notice.type|text',
-  'column|public.notice.count|bigint',
-  'column|public.notice.last_received_at|timestamp(3) with time zone',
-  'column|public.schema_migration.version|integer',
-  'column|public.schema_migration.name|text',
+  ...table('notice', ['notice_pkey'], { type: 'text', count: 'bigint', last_received_at: instant }),
+  ...table('schema_migration', ['schema_migration_pkey'], { version: 'integer', name: 'text' }),
+  ...table('account', ['account_pkey', 'account_name_key', 'account_single_administrator'], {
+    id: 'uuid',
+    name: 'text',
+    password_hash: 'text',
+    role: 'text',
+    active: 'boolean',
+    must_change_password: 'boolean',
+    created_at: instant,
+  }),
+  ...table('access', ['access_pkey', 'access_account_id_idx'], {
+    token_hash: 'bytea',
+    account_id: 'uuid',
+    created_at: instant,
+    expires_at: instant,
+  }),
+  ...table('login_attempt', ['login_attempt_pkey'], {
+    name_key: 'bytea',
+    failed_at: `${instant}[]`,
+    pending_at: `${instant}[]`,
+    locked_until: instant,
+    expires_at: instant,
+  }),
 ];
 
 /** Schemas que não são do próprio PostgreSQL. */
@@ -59,6 +89,19 @@ const KNOWN_STEPS = MIGRATIONS.map(([version, name]) => `(${version}, ${quoted(n
 /** Cada linha é um local e uma contagem; os valores não saem do banco. */
 const ROWS_QUERY = `SELECT 'public.notice|' || count(*) FROM public.notice
   UNION ALL SELECT 'public.schema_migration|' || count(*) FROM public.schema_migration
+  UNION ALL SELECT 'public.account|' || count(*) FROM public.account
+  UNION ALL SELECT 'public.access|' || count(*) FROM public.access
+  UNION ALL SELECT 'public.login_attempt|' || count(*) FROM public.login_attempt
+  UNION ALL SELECT 'invalid|public.account.name|' || count(*) FROM public.account
+    WHERE name !~ ${quoted(NAME_FORMAT)}
+  UNION ALL SELECT 'invalid|public.account.password_hash|' || count(*) FROM public.account
+    WHERE password_hash !~ ${quoted(HASH_FORMAT)}
+  UNION ALL SELECT 'invalid|public.account.role|' || count(*) FROM public.account
+    WHERE role NOT IN (${ROLES.map(quoted).join(', ')})
+  UNION ALL SELECT 'invalid|public.access.expires_at|' || count(*) FROM public.access
+    WHERE ${EXPIRED}
+  UNION ALL SELECT 'invalid|public.login_attempt.expires_at|' || count(*) FROM public.login_attempt
+    WHERE ${EXPIRED}
   UNION ALL SELECT 'invalid|public.notice.type|' || count(*) FROM public.notice
     WHERE type NOT IN (${TYPES.map(quoted).join(', ')})
   UNION ALL SELECT 'invalid|public.notice.count|' || count(*) FROM public.notice
@@ -66,8 +109,25 @@ const ROWS_QUERY = `SELECT 'public.notice|' || count(*) FROM public.notice
   UNION ALL SELECT 'invalid|public.schema_migration|' || count(*) FROM public.schema_migration
     WHERE (version, name) NOT IN (${KNOWN_STEPS})`;
 
-const COUNTED = ['public.notice', 'public.schema_migration'];
-const VALIDATED = ['public.notice.type', 'public.notice.count', 'public.schema_migration'];
+const COUNTED = [
+  'public.notice',
+  'public.schema_migration',
+  'public.account',
+  'public.access',
+  'public.login_attempt',
+];
+const INVALID = 'com valor não declarado';
+const OVERDUE = 'vencida(s) há mais de 24 h';
+const VALIDATED = {
+  'public.notice.type': INVALID,
+  'public.notice.count': INVALID,
+  'public.schema_migration': INVALID,
+  'public.account.name': INVALID,
+  'public.account.password_hash': INVALID,
+  'public.account.role': INVALID,
+  'public.access.expires_at': OVERDUE,
+  'public.login_attempt.expires_at': OVERDUE,
+};
 
 const QUERY = TABLES.map((table) => `select '${table}', count(*) from "${table}"`).join(
   ' union all ',
@@ -176,10 +236,10 @@ async function checkStorage(run, log) {
     if (rows === undefined) problems.push(`app.${table}: sem contagem`);
     else log(`check:retention: appdb: app.${table}: ${rows} linha(s)`);
   }
-  for (const column of VALIDATED) {
+  for (const [column, reason] of Object.entries(VALIDATED)) {
     const invalid = count(`invalid|${column}`);
     if (invalid === undefined) problems.push(`app.${column}: sem contagem`);
-    else if (invalid > 0) problems.push(`app.${column}: ${invalid} linha(s) com valor não declarado`);
+    else if (invalid > 0) problems.push(`app.${column}: ${invalid} linha(s) ${reason}`);
   }
 
   for (const problem of problems) log(`check:retention: appdb: ${problem}`);

@@ -1,5 +1,6 @@
 /** Interface do armazenamento da aplicação (contracts/storage.md). */
 import type { AccountStore } from './accounts.js';
+import type { ConnectionStore } from './connections.js';
 
 /** Conjunto fechado: nenhum texto vindo do aviso é gravado (data-model). */
 export const NOTICE_TYPES = ['messages.upsert', 'connection.update', 'other'] as const;
@@ -29,9 +30,15 @@ export interface Storage {
   isPrepared(): boolean;
   /** Preparado e com a versão esperada consultada dentro do prazo. */
   isAvailable(): Promise<boolean>;
-  readNotices(): Promise<Notices>;
-  recordNotice(event: string): Promise<void>;
+  /** Somente da conexão da conta; sem conexão, o registro vazio. */
+  readNotices(accountId: string): Promise<Notices>;
+  /**
+   * Soma no vínculo vigente com esse nome; `pending` diz se um `creating` dele ainda vale. `false`:
+   * nenhum vínculo vigente, nada gravado.
+   */
+  recordNotice(linkName: string, event: string, pending: boolean): Promise<boolean>;
   readonly accounts: AccountStore;
+  readonly connections: ConnectionStore;
 }
 
 /** Falha sem detalhes de propósito: o erro do banco pode citar endereços e valores. */

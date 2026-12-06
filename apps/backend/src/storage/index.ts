@@ -6,6 +6,7 @@ export type {
   Role,
   StoredAccount,
 } from './accounts.js';
+export type { ConnectionStore, Link, LinkState } from './connections.js';
 export { type Notices, type NoticeType, STORAGE, type Storage, StorageUnavailableError } from './storage.js';
 export { PostgresStorage } from './postgres-storage.js';
 export { StorageModule } from './storage.module.js';

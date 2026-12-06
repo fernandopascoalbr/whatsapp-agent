@@ -43,7 +43,7 @@ describe('contas pela API sobre o PostgreSQL real', () => {
   afterAll(() => admin.end());
 
   beforeEach(async () => {
-    await admin.query('DROP TABLE IF EXISTS access, login_attempt, account, notice, schema_migration, sentinel');
+    await admin.query('DROP TABLE IF EXISTS access, login_attempt, notice, connection, account, schema_migration, sentinel');
     folder = await mkdtemp(join(tmpdir(), 'api-'));
     capture = captureOutput();
   });

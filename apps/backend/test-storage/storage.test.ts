@@ -46,7 +46,7 @@ describe('armazenamento sobre o PostgreSQL real', () => {
   afterAll(() => admin.end());
 
   beforeEach(async () => {
-    await admin.query('DROP TABLE IF EXISTS access, login_attempt, account, notice, schema_migration, sentinel');
+    await admin.query('DROP TABLE IF EXISTS access, login_attempt, notice, connection, account, schema_migration, sentinel');
     folder = await mkdtemp(join(tmpdir(), 'storage-'));
     capture = captureOutput();
   });
@@ -96,31 +96,55 @@ describe('armazenamento sobre o PostgreSQL real', () => {
   const count = async () =>
     Number((await admin.query('SELECT coalesce(sum(count), 0) AS total FROM notice')).rows[0].total);
 
+  /** O administrador, que fica com a conexão preservada: os avisos de `operator` são dele. */
+  async function owner(storage: PostgresStorage) {
+    await storage.accounts.create({
+      name: 'dono.sintetico',
+      passwordHash: 'scrypt$sintetico$1',
+      role: 'administrator',
+      mustChangePassword: false,
+      createdAt: new Date(AT),
+    });
+    return (await storage.accounts.findAdministrator())!.id;
+  }
+  const record = (storage: PostgresStorage, event: string) =>
+    storage.recordNotice('operator', event, false);
+  const read = async (storage: PostgresStorage) => storage.readNotices(await owner(storage));
+
   const KNOWN = [
     { version: 1, name: 'create-notice' },
     { version: 2, name: 'import-legacy-notices' },
     { version: 3, name: 'create-accounts' },
+    { version: 4, name: 'create-connection' },
   ];
-  const TABLES = ['access', 'account', 'login_attempt', 'notice', 'schema_migration'];
+  const TABLES = [
+    'access',
+    'account',
+    'connection',
+    'login_attempt',
+    'notice',
+    'schema_migration',
+  ];
 
   it('banco vazio fica preparado, na ordem das etapas', async () => {
     const storage = await prepared();
     expect(await storage.isAvailable()).toBe(true);
     expect(await versions()).toEqual(KNOWN);
     expect(await tables()).toEqual(TABLES);
-    expect(await storage.readNotices()).toEqual({ total: 0, lastReceivedAt: null, types: {} });
+    expect(await read(storage)).toEqual({ total: 0, lastReceivedAt: null, types: {} });
     expect(capture.text()).toContain('backend: storage prepared');
   });
 
   it('repetir não reaplica nenhuma etapa e preserva os dados', async () => {
     const first = await prepared();
-    await first.recordNotice('messages.upsert');
+    await owner(first);
+    await record(first, 'messages.upsert');
     const applied = vi.fn();
     const spied = migrations.map((step) => ({ ...step, up: applied }));
     const second = await prepared({ steps: spied });
     expect(applied).not.toHaveBeenCalled();
     expect(await versions()).toEqual(KNOWN);
-    expect((await second.readNotices()).total).toBe(1);
+    expect((await read(second)).total).toBe(1);
   });
 
   it('duas preparações simultâneas aplicam cada etapa uma única vez', async () => {
@@ -132,9 +156,10 @@ describe('armazenamento sobre o PostgreSQL real', () => {
 
   it('etapa que falha não deixa efeito e preserva os dados', async () => {
     const first = await prepared();
-    await first.recordNotice('other');
+    const id = await owner(first);
+    await record(first, 'other');
     const broken: Migration = {
-      version: 4,
+      version: 5,
       name: 'broken',
       up: async ({ query }) => {
         await query('CREATE TABLE sentinel (value text)');
@@ -143,9 +168,9 @@ describe('armazenamento sobre o PostgreSQL real', () => {
       },
     };
     const second = create({ steps: [...migrations, broken] });
-    await pending('step 4 failed');
+    await pending('step 5 failed');
     expect(second.isPrepared()).toBe(false);
-    await expect(second.readNotices()).rejects.toBeInstanceOf(StorageUnavailableError);
+    await expect(second.readNotices(id)).rejects.toBeInstanceOf(StorageUnavailableError);
     expect(await tables()).toEqual(TABLES);
     expect(await versions()).toEqual(KNOWN);
     expect(await count()).toBe(1);
@@ -153,7 +178,8 @@ describe('armazenamento sobre o PostgreSQL real', () => {
 
   it('versão mais nova que a do código falha sem alterar nada', async () => {
     const first = await prepared();
-    await first.recordNotice('other');
+    await owner(first);
+    await record(first, 'other');
     await admin.query("INSERT INTO schema_migration (version, name) VALUES (99, 'futura')");
     const before = [await tables(), await versions(), await count()];
     const second = create();
@@ -162,7 +188,7 @@ describe('armazenamento sobre o PostgreSQL real', () => {
     expect([await tables(), await versions(), await count()]).toEqual(before);
     // Quem já estava preparado percebe a divergência e para de usar.
     expect(await first.isAvailable()).toBe(false);
-    await expect(first.recordNotice('other')).rejects.toBeInstanceOf(StorageUnavailableError);
+    await expect(record(first, 'other')).rejects.toBeInstanceOf(StorageUnavailableError);
     expect(await count()).toBe(1);
   });
 
@@ -170,17 +196,17 @@ describe('armazenamento sobre o PostgreSQL real', () => {
     const file = join(folder, 'notices.json');
     await writeFile(file, LEGACY);
     const first = await prepared();
-    expect(await first.readNotices()).toEqual(JSON.parse(LEGACY));
-    await first.recordNotice('messages.upsert');
+    expect(await read(first)).toEqual(JSON.parse(LEGACY));
+    await record(first, 'messages.upsert');
     const second = await prepared();
-    expect((await second.readNotices()).total).toBe(4);
+    expect((await read(second)).total).toBe(4);
     expect(await readFile(file, 'utf8')).toBe(LEGACY);
   });
 
   it('registro inválido resolve a importação sem registros', async () => {
     await writeFile(join(folder, 'notices.json'), '{"total": SENTINELA');
     const storage = await prepared();
-    expect((await storage.readNotices()).total).toBe(0);
+    expect((await read(storage)).total).toBe(0);
     expect(await versions()).toEqual(KNOWN);
   });
 
@@ -223,10 +249,11 @@ describe('armazenamento sobre o PostgreSQL real', () => {
   it('100 gravações simultâneas somam exatamente 100', async () => {
     const storage = await prepared();
     const types = ['messages.upsert', 'connection.update', 'SENTINELA.evento', 'messages.upsert'];
+    await owner(storage);
     await Promise.all(
-      Array.from({ length: 100 }, (_, index) => storage.recordNotice(types[index % 4] as string)),
+      Array.from({ length: 100 }, (_, index) => record(storage, types[index % 4] as string)),
     );
-    const notices = await storage.readNotices();
+    const notices = await read(storage);
     expect(notices.total).toBe(100);
     expect(notices.types['messages.upsert']?.count).toBe(50);
     expect(notices.types['connection.update']?.count).toBe(25);
@@ -247,9 +274,10 @@ describe('armazenamento sobre o PostgreSQL real', () => {
 
   it('bloqueio liberado aos 3 s ainda confirma a gravação', async () => {
     const storage = await prepared();
+    await owner(storage);
     const release = await locked();
     const began = Date.now();
-    const recording = storage.recordNotice('other');
+    const recording = record(storage, 'other');
     await delay(3000);
     await release();
     await recording;
@@ -259,11 +287,12 @@ describe('armazenamento sobre o PostgreSQL real', () => {
 
   it('bloqueio permanente falha em até 4 s e nada é gravado depois', async () => {
     const storage = await prepared();
+    const id = await owner(storage);
     const release = await locked();
     const began = Date.now();
     const results = await Promise.allSettled([
-      storage.recordNotice('other'),
-      storage.readNotices(),
+      record(storage, 'other'),
+      storage.readNotices(id),
     ]);
     expect(Date.now() - began).toBeLessThan(4000);
     for (const result of results) {
@@ -273,7 +302,7 @@ describe('armazenamento sobre o PostgreSQL real', () => {
     await release();
     await delay(1500);
     expect(await count()).toBe(0);
-    await storage.recordNotice('other');
+    await record(storage, 'other');
     expect(await count()).toBe(1);
   });
 
@@ -288,7 +317,8 @@ describe('armazenamento sobre o PostgreSQL real', () => {
 
   it('derrubar as conexões do backend não encerra o processo e ele volta a funcionar', async () => {
     const storage = await prepared();
-    await Promise.all(Array.from({ length: 5 }, () => storage.recordNotice('other')));
+    await owner(storage);
+    await Promise.all(Array.from({ length: 5 }, () => record(storage, 'other')));
     const { rows } = await admin.query(
       'SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE usename = current_user AND pid <> pg_backend_pid()',
     );
@@ -297,8 +327,8 @@ describe('armazenamento sobre o PostgreSQL real', () => {
     await vi.waitFor(async () => expect(await storage.isAvailable()).toBe(true), {
       timeout: 15_000,
     });
-    await storage.recordNotice('other');
-    expect((await storage.readNotices()).total).toBe(6);
+    await record(storage, 'other');
+    expect((await read(storage)).total).toBe(6);
     expect(storage.isPrepared()).toBe(true);
   });
 });

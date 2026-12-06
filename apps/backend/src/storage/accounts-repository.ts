@@ -1,9 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import type { AccountStore, AttemptState, StoredAccount } from './accounts.js';
+import { insertPreserved, lockPreserved } from './connections-repository.js';
 import type { Query } from './migrations/index.js';
-
-/** Executa um trabalho com o armazenamento preparado, dentro do prazo. */
-export type Use = <T>(work: (query: Query) => Promise<T>) => Promise<T>;
+import { transaction, type Use } from './transaction.js';
 
 const COLUMNS = `account.id, account.name, account.password_hash, account.role, account.active,
   account.must_change_password, account.created_at`;
@@ -26,14 +25,6 @@ const toState = (row: Record<string, unknown>): AttemptState => ({
   lockedUntil: row.locked_until as Date | null,
   expiresAt: row.expires_at as Date,
 });
-
-/** Falhando no meio, a conexão é destruída e o banco desfaz a transação. */
-async function transaction<T>(query: Query, work: () => Promise<T>): Promise<T> {
-  await query('BEGIN');
-  const result = await work();
-  await query('COMMIT');
-  return result;
-}
 
 /**
  * Trava consultiva por chave, até o fim da transação: vale também para a chave que ainda não tem
@@ -80,20 +71,29 @@ export const accountStore = (use: Use): AccountStore => ({
   // `ON CONFLICT` decide entre criações simultâneas sem gerar erro, que citaria o nome no log.
   create: (account) =>
     use(async (query) => {
-      const inserted = await query(
-        `INSERT INTO account (id, name, password_hash, role, active, must_change_password, created_at)
-         VALUES ($1, $2, $3, $4, true, $5, $6) ON CONFLICT DO NOTHING RETURNING id`,
-        [
-          randomUUID(),
-          account.name,
-          account.passwordHash,
-          account.role,
-          account.mustChangePassword,
-          account.createdAt,
-        ],
-      );
-      if (inserted.rows.length > 0) return 'created';
-      if (account.role !== 'administrator') return 'name-in-use';
+      const id = randomUUID();
+      const insert = async () => {
+        const { rows } = await query(
+          `INSERT INTO account (id, name, password_hash, role, active, must_change_password, created_at)
+           VALUES ($1, $2, $3, $4, true, $5, $6) ON CONFLICT DO NOTHING RETURNING id`,
+          [id, account.name, account.passwordHash, account.role, account.mustChangePassword, account.createdAt],
+        );
+        return rows.length > 0;
+      };
+      if (account.role !== 'administrator') return (await insert()) ? 'created' : 'name-in-use';
+      // O administrador nasce com a conexão sem dono ou, não havendo conexão alguma, com a
+      // preservada, na mesma transação da conta.
+      const created = await transaction(query, async () => {
+        await lockPreserved(query);
+        if (!(await insert())) return false;
+        const { rows } = await query(
+          'UPDATE connection SET account_id = $1 WHERE account_id IS NULL RETURNING id',
+          [id],
+        );
+        if (rows.length === 0) await insertPreserved(query, id);
+        return true;
+      });
+      if (created) return 'created';
       const { rows } = await query("SELECT 1 FROM account WHERE role = 'administrator'");
       return rows.length > 0 ? 'administrator-exists' : 'name-in-use';
     }),

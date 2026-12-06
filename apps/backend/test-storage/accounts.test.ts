@@ -63,7 +63,7 @@ describe('contas sobre o PostgreSQL real', () => {
   afterAll(() => admin.end());
 
   beforeEach(async () => {
-    await admin.query('DROP TABLE IF EXISTS access, login_attempt, account, notice, schema_migration, sentinel');
+    await admin.query('DROP TABLE IF EXISTS access, login_attempt, notice, connection, account, schema_migration, sentinel');
     folder = await mkdtemp(join(tmpdir(), 'accounts-'));
     capture = captureOutput();
   });
@@ -131,29 +131,43 @@ describe('contas sobre o PostgreSQL real', () => {
   describe('preparação', () => {
     it('cria as tabelas e nenhuma conta, acesso ou controle (FR-006)', async () => {
       const accounts = await store();
-      expect(await tables()).toEqual(['access', 'account', 'login_attempt', 'notice', 'schema_migration']);
+      expect(await tables()).toEqual([
+        'access',
+        'account',
+        'connection',
+        'login_attempt',
+        'notice',
+        'schema_migration',
+      ]);
       for (const table of ['account', 'access', 'login_attempt']) expect(await rowCount(table)).toBe(0);
       expect(await accounts.hasAdministrator()).toBe(false);
       expect(await accounts.findAdministrator()).toBeUndefined();
       expect(await accounts.list()).toEqual([]);
     });
 
+    const noticeRows = async () =>
+      (await admin.query('SELECT type, count, last_received_at FROM notice ORDER BY type')).rows;
+    const insertNotices = () =>
+      admin.query(
+        `INSERT INTO notice (type, count, last_received_at)
+         VALUES ('messages.upsert', 2, $1), ('connection.update', 1, $1)`,
+        [NOW],
+      );
+
     it('a etapa 3 sobre um banco da 002 preserva as contagens de avisos', async () => {
       const previous = await prepared(migrations.slice(0, 2));
-      for (const event of ['messages.upsert', 'messages.upsert', 'connection.update']) {
-        await previous.recordNotice(event);
-      }
-      const before = await previous.readNotices();
+      await insertNotices();
+      const before = await noticeRows();
       await previous.stop();
       const updated = await prepared();
-      expect(await updated.readNotices()).toEqual(before);
+      expect(await noticeRows()).toEqual(before);
       expect(await updated.accounts.hasAdministrator()).toBe(false);
     });
 
     it('a etapa 3 que falha não altera nada e conclui na repetição (US3.4)', async () => {
       const previous = await prepared(migrations.slice(0, 2));
-      await previous.recordNotice('other');
-      const before = await previous.readNotices();
+      await insertNotices();
+      const before = await noticeRows();
       await previous.stop();
       let failing = true;
       const flaky = migrations.map((step) =>
@@ -171,11 +185,10 @@ describe('contas sobre o PostgreSQL real', () => {
       await vi.waitFor(() => expect(capture.text()).toContain('step 3 failed'), { timeout: 15_000 });
       expect(storage.isPrepared()).toBe(false);
       expect(await tables()).toEqual(['notice', 'schema_migration']);
-      const { rows } = await admin.query('SELECT count, type FROM notice');
-      expect(rows).toEqual([{ count: '1', type: 'other' }]);
+      expect(await noticeRows()).toEqual(before);
       failing = false;
       await vi.waitFor(() => expect(storage.isPrepared()).toBe(true), { timeout: 15_000 });
-      expect(await storage.readNotices()).toEqual(before);
+      expect(await noticeRows()).toEqual(before);
       expect(await tables()).toContain('account');
     });
   });

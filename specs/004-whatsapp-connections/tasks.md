@@ -89,7 +89,7 @@ description: "Tarefas da feature 004-whatsapp-connections"
 - [X] T035 [P] [US1] `README.md` (WhatsApp por conta, atualizar a partir da 003, redefinição depende da integração) e casos em `infra/test/docs.test.mjs`, antes (FR-017)
 - [X] T036 [P] [US2] `docs/architecture.md` (comunicações, quem chama o quê, vínculo e atribuição dos avisos, resíduo e risco residual, retenção por conexão, trava e prazos), `docs/organization.md` (área `connections`, `x-account-name` em rota nova), `docs/glossary.md` (conexão, vínculo, resíduo); remover o que ainda diga que há um número só; revisar `.env.example` sem item novo (FR-017, O10)
 - [X] T037 [P] [US1] `docs/whatsapp-pairing.md`: pareamento por conta, roteiro com duas contas, aviso de privacidade, efeito da redefinição, remoção pelo celular e risco residual do spec; `docs/validacao-final.md`: acrescentar, sem marcar, dois números reais isolados, atualizar a 003 pareada sem novo pareamento, redefinir conta pareada e conferir o celular, revisão en/es, SC-007; reescrever os itens da 003 que supõem conta comum sem WhatsApp, sem marcá-los (FR-017, O10)
-- [ ] T038 [US3] `pnpm verify:real` inteiro com código 0 (os cenários executam `check:env`, `check:secrets` e `check:retention`); resultados em `quickstart.md`; `docs/roadmap.md` não muda aqui. Conferir que nenhum projeto `whatsapp-agent-verify-*` sobrou e `git status` sem `.env`
+- [X] T038 [US3] `pnpm verify:real` inteiro com código 0 (os cenários executam `check:env`, `check:secrets` e `check:retention`); resultados em `quickstart.md`; `docs/roadmap.md` não muda aqui. Conferir que nenhum projeto `whatsapp-agent-verify-*` sobrou e `git status` sem `.env`
 
 **Verificação**: `pnpm verify && pnpm verify:real`
 

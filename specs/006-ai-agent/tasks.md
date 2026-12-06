@@ -143,8 +143,8 @@ description: "Tarefas da feature 006-ai-agent"
 
 ## Phase 11: Entrega (complexidade: média; mecânica)
 
-- [ ] T047 `pnpm verify:real` em código 0 no commit final; atualizar `docs/validacao-final.md` com o resultado e o commit
-- [ ] T048 Relatório da feature em `reports/` (padrão da 005) e marcar tarefas
+- [X] T047 `pnpm verify:real` em código 0 no commit final; atualizar `docs/validacao-final.md` com o resultado e o commit
+- [X] T048 Relatório da feature em `reports/` (padrão da 005) e marcar tarefas
 
 ## Dependencies
 

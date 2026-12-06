@@ -85,7 +85,7 @@ Itens que dependem de pessoa, conta ou chave reais. Agentes acrescentam itens e 
 - [ ] 006 / base legal e LGPD: a base legal e a revisão jurídica do envio de conteúdo de terceiros ao
   provedor de IA ficam como pendência da 008 (hardening); a 006 não as declara concluídas.
 
-## 006 / resultados automatizados da fase 10 (sobre 8f59c58 mais o commit da fase)
+## 006 / resultados automatizados da fase 10 (commit final b573c6b; depois dele só mudam documentos)
 
 Executados com provedor simulado (`infra/verify/compose.agent.yaml`); nenhum provedor real alcançado.
 
@@ -101,3 +101,6 @@ Executados com provedor simulado (`infra/verify/compose.agent.yaml`); nenhum pro
   `agent-race-matrix` (SC-001) e o novo `agent-runner-real` (AgentRunner real sobre o PostgreSQL real).
 - Limite do que foi provado: a instância do cenário não está conectada, então o envio automático e a aprovação
   terminam em recusa ou falha estável; a entrega real continua na pendência de número real acima.
+- `pnpm verify:real` (commit final b573c6b): código 0 (storage 32 arquivos e 381 testes, browser 333, environment
+  completo: atualizacao, atualizacao-002 a -005, novo, indisponibilidade, prazo, credencial, conexoes,
+  caixa-de-entrada e agente, todos ok). A suíte web (`pseudo-locale.test.tsx`) não precisou de reexecução isolada.

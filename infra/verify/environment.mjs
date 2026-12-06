@@ -16,6 +16,7 @@ export const SCENARIOS = [
   'prazo',
   'credencial',
   'conexoes',
+  'caixa-de-entrada',
 ];
 
 /** Cenários pedidos; sem argumentos, todos. `undefined` quando há um desconhecido. */

@@ -63,6 +63,7 @@ describe('seleção de cenários', () => {
       'prazo',
       'credencial',
       'conexoes',
+      'caixa-de-entrada',
     ]);
   });
 

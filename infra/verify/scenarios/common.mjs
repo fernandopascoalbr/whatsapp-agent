@@ -1,5 +1,6 @@
 // Passos comuns aos cenários. Todo acesso é ao projeto do cenário; nenhum valor de segredo vai para
 // a linha de comando nem para a saída.
+import { randomBytes, randomInt } from 'node:crypto';
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
@@ -505,3 +506,117 @@ export async function commonAccount(context, label, ownerCookie) {
 /** A conexão com `operator` fica sem dono até o administrador ser criado e passa a ser dele (US3.3). */
 export const ownership = (context) =>
   query(context, "SELECT link_name || '|' || link_state || '|' || (account_id IS NOT NULL) FROM connection");
+
+// ---- Caixa de entrada (005): conteúdo sintético, avisos de mensagem e leitura pela API ----
+
+/**
+ * Valores únicos desta execução que nenhum log pode conter: texto, nome, número de 12 dígitos e
+ * nome de grupo. Entram em `context.sensitive`, então `expectCleanLogs` já os procura.
+ */
+export function sentinels(context) {
+  const tag = () => randomBytes(5).toString('hex').toUpperCase();
+  const digits = () => `55${String(randomInt(0, 1e10)).padStart(10, '0')}`;
+  const created = {
+    text: `SENT-TEXTO-${tag()}`,
+    name: `SENT-NOME-${tag()}`,
+    number: digits(),
+    group: `SENT-GRUPO-${tag()}`,
+    groupId: `120363${String(randomInt(0, 1e10)).padStart(10, '0')}`,
+  };
+  for (const value of Object.values(created)) context.sensitive.add(value);
+  return created;
+}
+
+/** PNG de 1x1 pixel, sintético. */
+export const TINY_PNG =
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==';
+
+const futureSeconds = () => Math.floor(Date.now() / 1000) + 30;
+
+/** `data` de um aviso `messages.upsert`: texto, grupo (`group`) ou imagem pequena (`image`). */
+export function messageData({ id, number, group, text, name, fromMe = false, participant, image }) {
+  const jid = group ? `${group}@g.us` : `${number}@s.whatsapp.net`;
+  const data = {
+    key: {
+      id,
+      remoteJid: jid,
+      fromMe,
+      ...(participant && { participant: `${participant}@s.whatsapp.net` }),
+    },
+    ...(name && { pushName: name }),
+    messageType: image ? 'imageMessage' : 'conversation',
+    messageTimestamp: futureSeconds(),
+    message: image
+      ? { imageMessage: { mimetype: 'image/png', fileLength: '70', caption: text }, base64: TINY_PNG }
+      : { conversation: text },
+  };
+  return data;
+}
+
+// Roda dentro do backend, com o segredo do ambiente do contêiner. `pad` acrescenta bytes ao corpo.
+const MESSAGE_SENDER = `
+const [event, instance, raw, pad] = process.argv.slice(1);
+const data = JSON.parse(raw);
+if (Number(pad) > 0) data.pad = 'x'.repeat(Number(pad));
+const response = await fetch('http://127.0.0.1:3000/webhooks/evolution', {
+  method: 'POST',
+  headers: { 'content-type': 'application/json', 'x-webhook-secret': process.env.WEBHOOK_SECRET },
+  body: JSON.stringify({ event, instance, data, date_time: 'x' }),
+  signal: AbortSignal.timeout(30000),
+});
+await response.text();
+process.stdout.write(String(response.status));
+`;
+
+/** Aviso de mensagem à instância; devolve o status HTTP do webhook. */
+export async function sendMessage(context, instance, data, { event = 'messages.upsert', pad = 0 } = {}) {
+  const output = await compose(
+    context,
+    ...['exec', '-T', 'backend', 'node', '--input-type=module', '-e', MESSAGE_SENDER],
+    ...[event, instance, JSON.stringify(data), String(pad)],
+  );
+  return Number(output.trim());
+}
+
+// Chamada direta à Evolution real, de dentro do backend; devolve só o status.
+const EVOLUTION_CALL = `
+const [method, path, body] = process.argv.slice(1);
+try {
+  const response = await fetch('http://evolution:8080' + path, {
+    method,
+    headers: { apikey: process.env.EVOLUTION_API_KEY, 'content-type': 'application/json' },
+    ...(body && { body }),
+    signal: AbortSignal.timeout(25000),
+  });
+  await response.text();
+  process.stdout.write(String(response.status));
+} catch {
+  process.stdout.write('0');
+}
+`;
+
+export async function evolutionStatus(context, method, path, body) {
+  const output = await compose(
+    context,
+    ...['exec', '-T', 'backend', 'node', '--input-type=module', '-e', EVOLUTION_CALL],
+    ...[method, path, ...(body ? [JSON.stringify(body)] : [])],
+  );
+  return Number(output.trim());
+}
+
+/** Conteúdo de uma conta pela API: conversas e, de cada uma, as mensagens. */
+export async function inboxContent(context, account) {
+  const options = { cookie: account.cookie, account: account.name };
+  const list = await api(context, 'GET', '/api/inbox/conversations?limit=50', options);
+  expect(list.status === 200, `conversas: ${list.status}`);
+  const conversations = [];
+  for (const item of list.body.items) {
+    const messages = await api(context, 'GET', `/api/inbox/conversations/${item.id}/messages?limit=50`, options);
+    expect(messages.status === 200, `mensagens: ${messages.status}`);
+    conversations.push({ ...item, messages: messages.body.items });
+  }
+  return conversations;
+}
+
+export const messageCount = async (context, account) =>
+  (await inboxContent(context, account)).reduce((sum, item) => sum + item.messages.length, 0);

@@ -33,7 +33,7 @@ description: "Tarefas da feature 004-whatsapp-connections"
 - [X] T005 [US4] Implementar as condições em `apps/backend/src/storage/accounts.ts` e `accounts-repository.ts` (data-model "Regras de transação"); em `features/accounts/access.service.ts` passar o instante a `changePassword`. Teste: T004
 - [X] T006 [US4] Atualizar `apps/backend/test/fake-storage.ts`, `fake-accounts.ts`, `accounts.ts` (administrador semeado nasce com a conexão `operator`), novo `fake-connections.ts`, `fake-pg.ts`, `migrations.test.ts` e `postgres-storage.test.ts`; caso em `apps/backend/test/access.test.ts`: saída e expiração durante a conferência da senha atual → `401`, senha mantida (US4.6)
 - [X] T007 [US2] Testes e código do aviso por vínculo: `apps/backend/test/webhook.test.ts`, `features/notices/webhook.controller.ts` e `notices.controller.ts` (consulta pela conta do acesso): `instance` texto de até 64; sem vínculo vigente → `404` sem registro; `operator` com tabela vazia → adotado e contado (FR-007, US2.6; contracts/http-api.md). A sessão segue em `operator` nesta fase
-- [ ] T008 [US3] Declarar etapa 4, tabela, índices, coluna e chave novas e os formatos (`link_name`, `link_state`, par nulo, no máximo uma sem dono) em `infra/scripts/check-retention.mjs`; casos em `infra/test/check-retention.test.mjs`, antes, com várias conexões e dado não declarado reprovado (FR-016)
+- [X] T008 [US3] Declarar etapa 4, tabela, índices, coluna e chave novas e os formatos (`link_name`, `link_state`, par nulo, no máximo uma sem dono) em `infra/scripts/check-retention.mjs`; casos em `infra/test/check-retention.test.mjs`, antes, com várias conexões e dado não declarado reprovado (FR-016)
 
 **Verificação**: `pnpm verify && pnpm test:storage`
 

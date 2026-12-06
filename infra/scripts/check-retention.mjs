@@ -1,5 +1,5 @@
 // Confere a retenção mínima: tabelas da Evolution que devem ficar vazias, o formato do notices.json
-// preservado e, no armazenamento da aplicação, nada além do declarado nos data-models da 002 e da 003.
+// preservado e, no armazenamento da aplicação, nada além do declarado nos data-models da 002 à 004.
 // Imprime somente locais e contagens, nunca valores.
 import { execFile } from 'node:child_process';
 import { realpathSync } from 'node:fs';
@@ -16,9 +16,13 @@ export const MIGRATIONS = [
   [1, 'create-notice'],
   [2, 'import-legacy-notices'],
   [3, 'create-accounts'],
+  [4, 'create-connection'],
 ];
 
 const ROLES = ['administrator', 'common'];
+/** Nome de instância aleatório ou o preservado: nada que identifique pessoa ou número. */
+const LINK_FORMAT = '^(operator|wa-[0-9a-f]{32})$';
+const LINK_STATES = ['creating', 'linked', 'ending'];
 const NAME_FORMAT = '^[A-Za-z0-9._-]{3,32}$';
 /** `scrypt$N$r$p$sal$hash`: nada que não seja esse formato cabe na coluna da senha. */
 const HASH_FORMAT = '^scrypt([$][0-9]+){3}[$][A-Za-z0-9_-]{22}[$][A-Za-z0-9_-]{43}$';
@@ -36,7 +40,17 @@ const DATABASES = ['app', 'postgres'];
 /** Tudo o que pode existir no banco `app`, como o inventário o descreve. */
 const DECLARED = [
   'schema|public',
-  ...table('notice', ['notice_pkey'], { type: 'text', count: 'bigint', last_received_at: instant }),
+  ...table('notice', ['notice_pkey'], {
+    type: 'text',
+    count: 'bigint',
+    last_received_at: instant,
+    connection_id: 'uuid',
+  }),
+  ...table(
+    'connection',
+    ['connection_pkey', 'connection_account_key', 'connection_unowned_key', 'connection_link_name_key'],
+    { id: 'uuid', account_id: 'uuid', link_name: 'text', link_state: 'text' },
+  ),
   ...table('schema_migration', ['schema_migration_pkey'], { version: 'integer', name: 'text' }),
   ...table('account', ['account_pkey', 'account_name_key', 'account_single_administrator'], {
     id: 'uuid',
@@ -92,6 +106,15 @@ const ROWS_QUERY = `SELECT 'public.notice|' || count(*) FROM public.notice
   UNION ALL SELECT 'public.account|' || count(*) FROM public.account
   UNION ALL SELECT 'public.access|' || count(*) FROM public.access
   UNION ALL SELECT 'public.login_attempt|' || count(*) FROM public.login_attempt
+  UNION ALL SELECT 'public.connection|' || count(*) FROM public.connection
+  UNION ALL SELECT 'invalid|public.connection.link_name|' || count(*) FROM public.connection
+    WHERE link_name !~ ${quoted(LINK_FORMAT)}
+  UNION ALL SELECT 'invalid|public.connection.link_state|' || count(*) FROM public.connection
+    WHERE link_state NOT IN (${LINK_STATES.map(quoted).join(', ')})
+  UNION ALL SELECT 'invalid|public.connection.link|' || count(*) FROM public.connection
+    WHERE (link_name IS NULL) <> (link_state IS NULL)
+  UNION ALL SELECT 'invalid|public.connection.account_id|' || GREATEST(count(*) - 1, 0) FROM public.connection
+    WHERE account_id IS NULL
   UNION ALL SELECT 'invalid|public.account.name|' || count(*) FROM public.account
     WHERE name !~ ${quoted(NAME_FORMAT)}
   UNION ALL SELECT 'invalid|public.account.password_hash|' || count(*) FROM public.account
@@ -115,6 +138,7 @@ const COUNTED = [
   'public.account',
   'public.access',
   'public.login_attempt',
+  'public.connection',
 ];
 const INVALID = 'com valor não declarado';
 const OVERDUE = 'vencida(s) há mais de 24 h';
@@ -127,6 +151,10 @@ const VALIDATED = {
   'public.account.role': INVALID,
   'public.access.expires_at': OVERDUE,
   'public.login_attempt.expires_at': OVERDUE,
+  'public.connection.link_name': INVALID,
+  'public.connection.link_state': INVALID,
+  'public.connection.link': INVALID,
+  'public.connection.account_id': 'sem dono além da primeira',
 };
 
 const QUERY = TABLES.map((table) => `select '${table}', count(*) from "${table}"`).join(

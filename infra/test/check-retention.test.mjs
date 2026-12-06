@@ -21,6 +21,16 @@ const INVENTORY = [
   'relation|public.notice_pkey|i',
   'relation|public.schema_migration|r',
   'relation|public.schema_migration_pkey|i',
+  'column|public.notice.connection_id|uuid',
+  'relation|public.connection|r',
+  'relation|public.connection_pkey|i',
+  'relation|public.connection_account_key|i',
+  'relation|public.connection_unowned_key|i',
+  'relation|public.connection_link_name_key|i',
+  'column|public.connection.id|uuid',
+  'column|public.connection.account_id|uuid',
+  'column|public.connection.link_name|text',
+  'column|public.connection.link_state|text',
   'column|public.notice.type|text',
   'column|public.notice.count|bigint',
   'column|public.notice.last_received_at|timestamp(3) with time zone',
@@ -55,7 +65,12 @@ const INVENTORY = [
 ];
 const ROWS = {
   'public.notice': 2,
-  'public.schema_migration': 3,
+  'public.schema_migration': 4,
+  'public.connection': 3,
+  'invalid|public.connection.link_name': 0,
+  'invalid|public.connection.link_state': 0,
+  'invalid|public.connection.link': 0,
+  'invalid|public.connection.account_id': 0,
   'public.account': 4,
   'public.access': 5,
   'public.login_attempt': 6,
@@ -176,7 +191,8 @@ describe('check:retention no armazenamento da aplicação', () => {
     const { code, text } = await run();
     assert.equal(code, 0, text);
     assert.match(text, /appdb: app\.public\.notice: 2 linha/);
-    assert.match(text, /appdb: app\.public\.schema_migration: 3 linha/);
+    assert.match(text, /appdb: app\.public\.schema_migration: 4 linha/);
+    assert.match(text, /appdb: app\.public\.connection: 3 linha/);
     assert.match(text, /appdb: app\.public\.account: 4 linha/);
     assert.match(text, /appdb: app\.public\.access: 5 linha/);
     assert.match(text, /appdb: app\.public\.login_attempt: 6 linha/);
@@ -217,6 +233,16 @@ describe('check:retention no armazenamento da aplicação', () => {
     ['coluna a mais na conta', extra('column|public.account.email|text'), /app\.public\.account\.email/],
     ['contagem ausente', { rows: { 'public.notice': 0 } }, /sem contagem/],
     ['linha de inventário irreconhecível', extra('outra coisa'), /inventário/],
+    ['tabela de conexões ausente', without('relation|public.connection|r'), /app\.public\.connection/],
+    ['índice da conexão por conta ausente', without('relation|public.connection_account_key|i'), /app\.public\.connection_account_key/],
+    ['índice da conexão sem dono ausente', without('relation|public.connection_unowned_key|i'), /app\.public\.connection_unowned_key/],
+    ['índice do nome do vínculo ausente', without('relation|public.connection_link_name_key|i'), /app\.public\.connection_link_name_key/],
+    ['aviso sem a coluna da conexão', without('column|public.notice.connection_id|uuid'), /app\.public\.notice\.connection_id/],
+    ['coluna a mais na conexão', extra('column|public.connection.phone|text'), /app\.public\.connection\.phone/],
+    ['nome de vínculo fora do formato', rows({ 'invalid|public.connection.link_name': 2 }), /app\.public\.connection\.link_name: 2/],
+    ['situação de vínculo não declarada', rows({ 'invalid|public.connection.link_state': 1 }), /app\.public\.connection\.link_state: 1/],
+    ['vínculo com nome sem situação ou o contrário', rows({ 'invalid|public.connection.link': 1 }), /app\.public\.connection\.link: 1/],
+    ['mais de uma conexão sem dono', rows({ 'invalid|public.connection.account_id': 1 }), /app\.public\.connection\.account_id: 1/],
   ]) {
     it(`reprova indicando o local: ${name}`, async () => {
       const { code, text } = await run({ storage });
@@ -260,6 +286,23 @@ describe('check:retention no armazenamento da aplicação', () => {
         table,
       );
     }
+  });
+
+  it('consulta o formato do vínculo, o par nulo e a conexão sem dono', async () => {
+    const queries = [];
+    const base = environment();
+    await runCheckRetention({
+      exec: async (args) => {
+        if (args.includes('appdb')) queries.push(args.at(-1));
+        return base(args);
+      },
+      log: () => {},
+    });
+    const values = queries.find((query) => query.includes('FROM public.connection'));
+    assert.ok(values.includes("link_name !~ '^(operator|wa-[0-9a-f]{32})$'"));
+    assert.match(values, /link_state NOT IN \('creating', 'linked', 'ending'\)/);
+    assert.match(values, /\(link_name IS NULL\) <> \(link_state IS NULL\)/);
+    assert.match(values, /GREATEST\(count\(\*\) - 1, 0\) FROM public\.connection\s+WHERE account_id IS NULL/);
   });
 
   it('declara as mesmas etapas que o backend aplica', () => {

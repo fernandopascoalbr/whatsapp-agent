@@ -2,12 +2,13 @@ import { Module } from '@nestjs/common';
 import { EvolutionModule } from '../../integrations/evolution/index.js';
 import { InboxController } from './inbox.controller.js';
 import { InboxIngestService } from './inbox-ingest.service.js';
+import { InboxPurgeService } from './purge.service.js';
 import { InboxService } from './inbox.service.js';
 
 @Module({
   imports: [EvolutionModule],
   controllers: [InboxController],
-  providers: [InboxService, InboxIngestService],
-  exports: [InboxIngestService],
+  providers: [InboxService, InboxIngestService, InboxPurgeService],
+  exports: [InboxIngestService, InboxPurgeService],
 })
 export class InboxModule {}

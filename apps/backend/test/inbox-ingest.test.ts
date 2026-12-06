@@ -84,17 +84,17 @@ describe('ingestão de mensagens pelo aviso (US1, FR-001 a FR-003, FR-014, FR-01
     it('com o aceite, guarda a mensagem, o contato e a conversa, e conta o aviso', async () => {
       expect((await accept()).status).toBe(204);
       expect((await notice(data('m1'))).status).toBe(200);
-      expect(storage.inbox.messages).toMatchObject([
+      expect(storage.inbox.saved).toMatchObject([
         { externalId: 'm1', origin: 'received', kind: 'text', text: 'SENTINELA-TEXTO' },
       ]);
-      expect(storage.inbox.contacts).toMatchObject([{ number: '5511900000001', name: 'SENTINELA-NOME' }]);
-      expect(storage.inbox.conversations).toHaveLength(1);
+      expect(storage.inbox.people).toMatchObject([{ number: '5511900000001', name: 'SENTINELA-NOME' }]);
+      expect(storage.inbox.threadRows).toHaveLength(1);
       expect(await total()).toBe(1);
     });
 
     it('sem o aceite, conta o aviso e não guarda nada', async () => {
       expect((await notice(data('m1'))).status).toBe(200);
-      expect(storage.inbox.messages).toEqual([]);
+      expect(storage.inbox.saved).toEqual([]);
       expect(await total()).toBe(1);
     });
 
@@ -102,7 +102,7 @@ describe('ingestão de mensagens pelo aviso (US1, FR-001 a FR-003, FR-014, FR-01
       await accept();
       await notice(data('m1'));
       expect((await notice(data('m1'))).status).toBe(200);
-      expect(storage.inbox.messages).toHaveLength(1);
+      expect(storage.inbox.saved).toHaveLength(1);
       expect(await total()).toBe(1);
     });
 
@@ -110,13 +110,13 @@ describe('ingestão de mensagens pelo aviso (US1, FR-001 a FR-003, FR-014, FR-01
       await accept();
       const key = { id: 'm2', remoteJid: '5511900000001@s.whatsapp.net', fromMe: true };
       await notice(data('m2', { key }));
-      expect(storage.inbox.messages[0]).toMatchObject({ origin: 'phone' });
+      expect(storage.inbox.saved[0]).toMatchObject({ origin: 'phone' });
     });
 
     it('anterior ao início da coleta não é guardada', async () => {
       await accept();
       await notice(data('velha', { messageTimestamp: 1_000 }));
-      expect(storage.inbox.messages).toEqual([]);
+      expect(storage.inbox.saved).toEqual([]);
     });
 
     it('protocolo, status e canal só contam; tipo desconhecido é guardado como não suportado', async () => {
@@ -125,9 +125,9 @@ describe('ingestão de mensagens pelo aviso (US1, FR-001 a FR-003, FR-014, FR-01
       const protocol = { message: { protocolMessage: { type: 0 } } };
       expect((await notice(data('s1', status))).status).toBe(200);
       expect((await notice(data('p1', protocol))).status).toBe(200);
-      expect(storage.inbox.messages).toEqual([]);
+      expect(storage.inbox.saved).toEqual([]);
       await notice(data('u1', { message: { novidadeMessage: {} } }));
-      expect(storage.inbox.messages[0]).toMatchObject({ kind: 'unsupported', text: null });
+      expect(storage.inbox.saved[0]).toMatchObject({ kind: 'unsupported', text: null });
       expect(await total()).toBe(3);
     });
   });
@@ -146,7 +146,7 @@ describe('ingestão de mensagens pelo aviso (US1, FR-001 a FR-003, FR-014, FR-01
         expect(response.body).toEqual({ error: { code: 'BAD_REQUEST' } });
         expect(response.text).not.toMatch(FORBIDDEN);
       }
-      expect(storage.inbox.messages).toEqual([]);
+      expect(storage.inbox.saved).toEqual([]);
       expect(await total()).toBe(0);
     });
 
@@ -154,7 +154,7 @@ describe('ingestão de mensagens pelo aviso (US1, FR-001 a FR-003, FR-014, FR-01
       await accept();
       const response = await notice(data('m1'), 'wa-' + 'c'.repeat(32));
       expect(response.status).toBe(404);
-      expect(storage.inbox.messages).toEqual([]);
+      expect(storage.inbox.saved).toEqual([]);
     });
 
     it('armazenamento fora: 503, nada guardado nem contado', async () => {
@@ -164,7 +164,7 @@ describe('ingestão de mensagens pelo aviso (US1, FR-001 a FR-003, FR-014, FR-01
       expect(response.status).toBe(503);
       expect(response.body).toEqual({ error: { code: 'STORAGE_UNAVAILABLE' } });
       storage.available = true;
-      expect(storage.inbox.messages).toEqual([]);
+      expect(storage.inbox.saved).toEqual([]);
       expect(await total()).toBe(0);
     });
 
@@ -172,14 +172,14 @@ describe('ingestão de mensagens pelo aviso (US1, FR-001 a FR-003, FR-014, FR-01
       await accept();
       const big = (size: number) => data('grande', { extra: 'x'.repeat(size) });
       expect((await notice(big(23.5 * MB))).status).toBe(200);
-      expect(storage.inbox.messages).toHaveLength(1);
+      expect(storage.inbox.saved).toHaveLength(1);
       const refused = await notice(data('grande2', { extra: 'x'.repeat(24 * MB) }));
       expect(refused.status).toBe(413);
       expect(refused.body).toEqual({ error: { code: 'PAYLOAD_TOO_LARGE' } });
-      expect(storage.inbox.messages).toHaveLength(1);
+      expect(storage.inbox.saved).toHaveLength(1);
       expect(await total()).toBe(1);
       expect((await notice(data('depois'))).status).toBe(200);
-      expect(storage.inbox.messages).toHaveLength(2);
+      expect(storage.inbox.saved).toHaveLength(2);
     });
   });
 
@@ -196,7 +196,7 @@ describe('ingestão de mensagens pelo aviso (US1, FR-001 a FR-003, FR-014, FR-01
     it('imagem de 2 MB é guardada, com a legenda', async () => {
       await accept();
       expect((await notice(image('i1', png(2 * MB)))).status).toBe(200);
-      expect(storage.inbox.messages[0]).toMatchObject({
+      expect(storage.inbox.saved[0]).toMatchObject({
         kind: 'image',
         text: 'SENTINELA-LEGENDA',
         mediaState: 'stored',
@@ -214,7 +214,7 @@ describe('ingestão de mensagens pelo aviso (US1, FR-001 a FR-003, FR-014, FR-01
     ])('%s: a mensagem fica, a imagem não', async (_name, build, reason) => {
       await accept();
       expect((await notice(build())).status).toBe(200);
-      expect(storage.inbox.messages[0]).toMatchObject({
+      expect(storage.inbox.saved[0]).toMatchObject({
         kind: 'image',
         text: 'SENTINELA-LEGENDA',
         mediaState: 'not_stored',
@@ -233,13 +233,13 @@ describe('ingestão de mensagens pelo aviso (US1, FR-001 a FR-003, FR-014, FR-01
       await accept();
       evolution.groups.set(GROUP, 'SENTINELA-GRUPO');
       expect((await notice(groupMessage('g1'))).status).toBe(200);
-      expect(storage.inbox.conversations[0]).toMatchObject({ groupJid: GROUP, groupName: 'SENTINELA-GRUPO' });
+      expect(storage.inbox.threadRows[0]).toMatchObject({ groupJid: GROUP, groupName: 'SENTINELA-GRUPO' });
       expect(lookups()).toHaveLength(1);
 
       await notice(groupMessage('g2'));
       expect(lookups()).toHaveLength(1);
 
-      const [conversation] = storage.inbox.conversations;
+      const [conversation] = storage.inbox.threadRows;
       conversation!.groupNameAt = new Date(Date.now() - HOUR - 1000);
       evolution.groups.set(GROUP, 'SENTINELA-GRUPO-NOVO');
       await notice(groupMessage('g3'));
@@ -251,8 +251,8 @@ describe('ingestão de mensagens pelo aviso (US1, FR-001 a FR-003, FR-014, FR-01
       await accept();
       evolution.routeStatus.set('GET /group/', 500);
       expect((await notice(groupMessage('g1'))).status).toBe(200);
-      expect(storage.inbox.messages).toHaveLength(1);
-      expect(storage.inbox.conversations[0]).toMatchObject({ groupName: null });
+      expect(storage.inbox.saved).toHaveLength(1);
+      expect(storage.inbox.threadRows[0]).toMatchObject({ groupName: null });
     });
 
     it('sem coleta não consulta a integração', async () => {

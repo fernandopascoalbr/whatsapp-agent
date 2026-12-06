@@ -346,7 +346,7 @@ describe('caixa de entrada: nenhum conteúdo fora do armazenamento (FR-017, SC-0
     storage.failure = undefined;
 
     // O armazenamento guardou o conteúdo, e só ele.
-    expect(storage.inbox.messages.length).toBeGreaterThan(0);
+    expect(storage.inbox.saved.length).toBeGreaterThan(0);
     expect(JSON.stringify(storage.connections.list.map(({ notices }) => notices))).not.toMatch(/SENTINELA/);
 
     for (const cookie of [ana, bia]) {

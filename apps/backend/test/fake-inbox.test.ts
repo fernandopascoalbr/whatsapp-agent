@@ -46,7 +46,7 @@ describe('fake-inbox (paridade com a coleta real)', () => {
   it('sem aceite, só conta', async () => {
     const { storage, owner } = await linked(false);
     expect(await storage.recordNotice(LINK, EVENT, false, direct('m1'), at)).toEqual({ counted: true, stored: false });
-    expect(storage.inbox.messages).toEqual([]);
+    expect(storage.inbox.saved).toEqual([]);
     expect((await storage.readNotices(owner.id)).total).toBe(1);
   });
 
@@ -63,7 +63,7 @@ describe('fake-inbox (paridade com a coleta real)', () => {
     await storage.accounts.setActive(owner.id, true, later(2 * HOUR));
     expect((await storage.recordNotice(LINK, EVENT, false, direct('m2', { rawAt: later(HOUR + 60_000) }), later(3 * HOUR))).stored).toBe(false);
     expect((await storage.recordNotice(LINK, EVENT, false, direct('m3', { rawAt: later(2 * HOUR + 1) }), later(3 * HOUR))).stored).toBe(true);
-    expect(storage.inbox.messages).toHaveLength(1);
+    expect(storage.inbox.saved).toHaveLength(1);
   });
 
   it('horário bruto anterior ao início da coleta, só conta', async () => {
@@ -84,8 +84,8 @@ describe('fake-inbox (paridade com a coleta real)', () => {
       repeated: true,
     });
     expect((await storage.readNotices(owner.id)).total).toBe(1);
-    expect(storage.inbox.messages.map((m) => m.at)).toEqual([later(HOUR)]);
-    expect([storage.inbox.contacts.length, storage.inbox.conversations.length]).toEqual([1, 1]);
+    expect(storage.inbox.saved.map((m) => m.at)).toEqual([later(HOUR)]);
+    expect([storage.inbox.people.length, storage.inbox.threadRows.length]).toEqual([1, 1]);
   });
 
   it('grupo sem contato, nome pedido se falta ou passou de 1 hora', async () => {
@@ -94,8 +94,8 @@ describe('fake-inbox (paridade com a coleta real)', () => {
       direct(id, { chat: { kind: 'group', jid: '120363000000000001@g.us', authorNumber: '5511988880000', authorName: 'Autor' } });
     const first = await storage.recordNotice(LINK, EVENT, false, group('g1'), at);
     expect(first).toEqual({ counted: true, stored: true, needsGroupName: '120363000000000001@g.us' });
-    expect(storage.inbox.contacts).toEqual([]);
-    const [conversation] = storage.inbox.conversations;
+    expect(storage.inbox.people).toEqual([]);
+    const [conversation] = storage.inbox.threadRows;
     conversation!.groupName = 'Grupo';
     conversation!.groupNameAt = at;
     expect((await storage.recordNotice(LINK, EVENT, false, group('g2'), later(130_000))).needsGroupName).toBeUndefined();
@@ -105,18 +105,18 @@ describe('fake-inbox (paridade com a coleta real)', () => {
   it('imagem guardada, recusa com motivo e cota de 200 MB mantendo o texto', async () => {
     const { storage } = await linked(true);
     await storage.recordNotice(LINK, EVENT, false, direct('i1', { kind: 'image', image: png(100) }), at);
-    expect(storage.inbox.messages[0]).toMatchObject({ mediaState: 'stored', imageBytes: 100 });
+    expect(storage.inbox.saved[0]).toMatchObject({ mediaState: 'stored', imageBytes: 100 });
     const refused = direct('i2', { kind: 'image', text: 'legenda', mediaBytes: 3_000_000, image: { reason: 'too_large' } });
     await storage.recordNotice(LINK, EVENT, false, refused, at);
-    expect(storage.inbox.messages[1]).toMatchObject({ mediaState: 'not_stored', mediaReason: 'too_large', text: 'legenda' });
-    storage.inbox.messages[0]!.imageBytes = IMAGE_QUOTA_BYTES - 100;
+    expect(storage.inbox.saved[1]).toMatchObject({ mediaState: 'not_stored', mediaReason: 'too_large', text: 'legenda' });
+    storage.inbox.saved[0]!.imageBytes = IMAGE_QUOTA_BYTES - 100;
     await storage.recordNotice(LINK, EVENT, false, direct('i3', { kind: 'image', text: 'legenda', image: png(101) }), at);
-    expect(storage.inbox.messages[2]).toMatchObject({ mediaState: 'not_stored', mediaReason: 'quota', text: 'legenda' });
+    expect(storage.inbox.saved[2]).toMatchObject({ mediaState: 'not_stored', mediaReason: 'quota', text: 'legenda' });
   });
 
   it('marcador de tipo guarda o tamanho informado, sem texto', async () => {
     const { storage } = await linked(true);
     await storage.recordNotice(LINK, EVENT, false, direct('a1', { kind: 'audio', text: null, mediaBytes: 1234 }), at);
-    expect(storage.inbox.messages[0]).toMatchObject({ kind: 'audio', text: null, mediaBytes: 1234, mediaState: null });
+    expect(storage.inbox.saved[0]).toMatchObject({ kind: 'audio', text: null, mediaBytes: 1234, mediaState: null });
   });
 });

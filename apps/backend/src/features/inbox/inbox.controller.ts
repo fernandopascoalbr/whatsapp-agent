@@ -1,4 +1,5 @@
-import { Body, Controller, Get, HttpCode, Inject, Post } from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, Inject, Param, Post, Put, Query, Res } from '@nestjs/common';
+import type { Response } from 'express';
 import { type Access, CurrentAccess, OwnAccount, stored } from '../accounts/index.js';
 import { InboxService } from './inbox.service.js';
 
@@ -17,5 +18,52 @@ export class InboxController {
   accept(@CurrentAccess() access: Access, @Body() body: unknown): Promise<void> {
     const version = (body as { version?: unknown } | null | undefined)?.version;
     return stored(() => this.inbox.accept(access, version));
+  }
+
+  @Put('retention')
+  @HttpCode(204)
+  retention(@CurrentAccess() access: Access, @Body() body: unknown): Promise<void> {
+    return stored(() => this.inbox.setRetention(access, body));
+  }
+
+  @Delete('history')
+  @HttpCode(204)
+  erase(@CurrentAccess() access: Access, @Body() body: unknown): Promise<void> {
+    return stored(() => this.inbox.erase(access, body));
+  }
+
+  @Get('conversations')
+  conversations(@CurrentAccess() { account }: Access, @Query() query: object) {
+    return stored(() => this.inbox.conversations(account.id, query));
+  }
+
+  @Get('conversations/:id/messages')
+  messages(@CurrentAccess() { account }: Access, @Param('id') id: string, @Query() query: object) {
+    return stored(() => this.inbox.messages(account.id, id, query));
+  }
+
+  @Get('contacts')
+  contacts(@CurrentAccess() { account }: Access, @Query() query: object) {
+    return stored(() => this.inbox.contacts(account.id, query));
+  }
+
+  @Get('media')
+  media(@CurrentAccess() { account }: Access, @Query() query: { kind?: unknown }) {
+    return stored(() => this.inbox.media(account.id, query));
+  }
+
+  @Get('images/:id')
+  async image(@CurrentAccess() { account }: Access, @Param('id') id: string, @Res() response: Response) {
+    const { mime, data } = await stored(() => this.inbox.image(account.id, id));
+    response
+      .status(200)
+      .set({
+        'Content-Type': mime,
+        'X-Content-Type-Options': 'nosniff',
+        'Content-Disposition': 'inline; filename="image"',
+        'Content-Security-Policy': "default-src 'none'; sandbox",
+        'Cache-Control': 'no-store',
+      })
+      .send(data);
   }
 }

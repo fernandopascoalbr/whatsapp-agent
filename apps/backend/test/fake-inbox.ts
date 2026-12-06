@@ -1,13 +1,21 @@
 /** Ingestão da caixa de entrada em memória: as mesmas regras do PostgreSQL, sem as travas. */
 import { randomUUID } from 'node:crypto';
 import {
+  type ContactItem,
+  type ConversationItem,
   CURRENT_ACCEPT_VERSION,
   IMAGE_QUOTA_BYTES,
   type InboundMessage,
   type InboxStore,
+  type MediaItem,
+  type MessageItem,
+  type MessageKind,
+  type Page,
+  type Paged,
 } from '../src/storage/index.js';
 
 const HOUR = 3_600_000;
+const DAY = 24 * HOUR;
 
 /** O que a coleta lê e muda em cada conexão. */
 export interface Settings {
@@ -56,6 +64,8 @@ export interface FakeMessage {
   mediaReason: string | null;
   imageMime: string | null;
   imageBytes: number | null;
+  imageWidth: number | null;
+  imageHeight: number | null;
   image: Buffer | null;
 }
 
@@ -70,18 +80,151 @@ export const emptySettings = (): Settings => ({
 
 export class FakeInbox implements InboxStore {
   /** As configurações vivem nas conexões; o armazenamento falso liga este ponto a elas. */
-  store!: InboxStore;
+  store!: Pick<InboxStore, 'settings' | 'accept' | 'setGroupName' | 'setRetention' | 'erase'> & {
+    scope(accountId: string): { connection: object; settings: Settings } | undefined;
+    scopeOf(connection: object): Settings | undefined;
+  };
 
-  contacts: FakeContact[] = [];
-  conversations: FakeConversation[] = [];
-  messages: FakeMessage[] = [];
+  people: FakeContact[] = [];
+  threadRows: FakeConversation[] = [];
+  saved: FakeMessage[] = [];
 
   settings: InboxStore['settings'] = (accountId) => this.store.settings(accountId);
   accept: InboxStore['accept'] = (...args) => this.store.accept(...args);
   setGroupName: InboxStore['setGroupName'] = (...args) => this.store.setGroupName(...args);
+  setRetention: InboxStore['setRetention'] = (...args) => this.store.setRetention(...args);
+  erase: InboxStore['erase'] = (...args) => this.store.erase(...args);
+
+  /** O descarte é feito na hora, sobre todas as conexões; o falso não tem lotes. */
+  purge: InboxStore['purge'] = async (now) => {
+    const before = this.saved.length + this.threadRows.length + this.people.length;
+    this.saved = this.saved.filter((item) => !this.gone(item, now));
+    const used = new Set(this.saved.map((item) => item.conversationId));
+    this.threadRows = this.threadRows.filter((item) => used.has(item.id));
+    const people = new Set(this.threadRows.map((item) => item.contactId));
+    this.people = this.people.filter((item) => people.has(item.id));
+    return before - (this.saved.length + this.threadRows.length + this.people.length);
+  };
+
+  /** Apaga as mensagens da conexão que passaram de `days` (usado ao aumentar a retenção). */
+  expire(connection: object, days: number, now: Date): void {
+    const cutoff = now.getTime() - days * DAY;
+    this.saved = this.saved.filter((item) => item.connection !== connection || item.at.getTime() > cutoff);
+  }
+
+  /** Apaga todo o conteúdo da conexão, de qualquer selo. */
+  wipe(connection: object): void {
+    this.saved = this.saved.filter((item) => item.connection !== connection);
+    this.threadRows = this.threadRows.filter((item) => item.connection !== connection);
+    this.people = this.people.filter((item) => item.connection !== connection);
+  }
+
+  private gone(item: FakeMessage, now: Date): boolean {
+    const settings = this.store.scopeOf(item.connection);
+    return !settings || item.at.getTime() <= now.getTime() - settings.retentionDays * DAY;
+  }
+
+  /** Mensagens legíveis da conta: selo vigente e dentro do prazo. */
+  private readable(accountId: string, now: Date) {
+    const scope = this.store.scope(accountId);
+    if (!scope) return { scope, messages: [] as FakeMessage[] };
+    const cutoff = now.getTime() - scope.settings.retentionDays * DAY;
+    const messages = this.saved.filter(
+      (item) => item.connection === scope.connection && item.seal === scope.settings.seal && item.at.getTime() > cutoff,
+    );
+    return { scope, messages };
+  }
+
+  private threads(accountId: string, now: Date) {
+    const { scope, messages } = this.readable(accountId, now);
+    const live = new Set(messages.map((item) => item.conversationId));
+    return this.threadRows
+      .filter((item) => scope && item.connection === scope.connection && item.seal === scope.settings.seal && live.has(item.id))
+      .sort(byRecent((item) => item.lastAt));
+  }
+
+  async conversations(accountId: string, page: Page, now: Date): Promise<Paged<ConversationItem>> {
+    const { messages } = this.readable(accountId, now);
+    const items = this.threads(accountId, now).map((item): ConversationItem => {
+      const contact = this.people.find((other) => other.id === item.contactId);
+      const last = messages.filter((m) => m.conversationId === item.id).sort(byRecent((m) => m.at))[0];
+      return {
+        id: item.id,
+        kind: item.contactId ? 'direct' : 'group',
+        name: contact ? contact.name : item.groupName,
+        number: contact?.number ?? null,
+        lastAt: item.lastAt,
+        last: last ? { kind: last.kind as MessageKind, text: last.text?.slice(0, 200) ?? null, origin: last.origin } : null,
+      };
+    });
+    return slice(items, page, (item) => item.lastAt, (item) => item.id);
+  }
+
+  async messages(accountId: string, conversationId: string, page: Page, now: Date) {
+    if (!this.threads(accountId, now).some((item) => item.id === conversationId)) return undefined;
+    const items = this.readable(accountId, now)
+      .messages.filter((item) => item.conversationId === conversationId)
+      .sort(byRecent((item) => item.at))
+      .map(
+        (item): MessageItem => ({
+          id: item.id,
+          origin: item.origin,
+          kind: item.kind as MessageKind,
+          text: item.text,
+          truncated: item.textTruncated,
+          at: item.at,
+          authorName: item.authorName,
+          authorNumber: item.authorNumber,
+          bytes: item.mediaBytes,
+          image: item.mediaState
+            ? {
+                state: item.mediaState,
+                ...(item.mediaReason ? { reason: item.mediaReason } : {}),
+                ...(item.imageWidth ? { width: item.imageWidth, height: item.imageHeight ?? 0 } : {}),
+              }
+            : null,
+          send: null,
+        }),
+      );
+    return slice(items, page, (item) => item.at, (item) => item.id);
+  }
+
+  async contacts(accountId: string, page: Page, now: Date): Promise<Paged<ContactItem>> {
+    const items = this.threads(accountId, now).flatMap((item) => {
+      const contact = this.people.find((other) => other.id === item.contactId);
+      return contact
+        ? [{ id: contact.id, conversationId: item.id, name: contact.name, number: contact.number, lastAt: item.lastAt }]
+        : [];
+    });
+    const result = slice(items, page, (item) => item.lastAt, (item) => item.conversationId);
+    return { items: result.items.map(({ id, conversationId, name, number }) => ({ id, conversationId, name, number })), next: result.next };
+  }
+
+  async media(accountId: string, kind: MessageKind | undefined, page: Page, now: Date): Promise<Paged<MediaItem>> {
+    const items = this.readable(accountId, now)
+      .messages.filter((item) => item.kind !== 'text' && item.kind !== 'unsupported' && (!kind || item.kind === kind))
+      .sort(byRecent((item) => item.at))
+      .map(
+        (item): MediaItem => ({
+          messageId: item.id,
+          conversationId: item.conversationId,
+          kind: item.kind as MessageKind,
+          bytes: item.mediaBytes,
+          caption: item.text,
+          at: item.at,
+          imageState: item.kind === 'image' ? item.mediaState : null,
+        }),
+      );
+    return slice(items, page, (item) => item.at, (item) => item.messageId);
+  }
+
+  async image(accountId: string, messageId: string, now: Date) {
+    const found = this.readable(accountId, now).messages.find((item) => item.id === messageId);
+    return found?.image && found.imageMime ? { mime: found.imageMime, data: found.image } : undefined;
+  }
 
   rename(connection: object, seal: number, jid: string, name: string, now: Date): void {
-    const found = this.conversations.find(
+    const found = this.threadRows.find(
       (item) => item.connection === connection && item.seal === seal && item.groupJid === jid,
     );
     if (found) Object.assign(found, { groupName: name, groupNameAt: now });
@@ -109,7 +252,7 @@ export class FakeInbox implements InboxStore {
     const { seal } = settings;
     const mine = (item: { connection: object; seal: number }) =>
       item.connection === connection && item.seal === seal;
-    if (this.messages.some((item) => mine(item) && item.externalId === message.externalId)) {
+    if (this.saved.some((item) => mine(item) && item.externalId === message.externalId)) {
       return { stored: false, repeated: true };
     }
     const at = message.rawAt < now ? message.rawAt : now;
@@ -118,18 +261,18 @@ export class FakeInbox implements InboxStore {
     let needsGroupName: string | undefined;
     let author: [string | null, string | null] = [null, null];
     if (chat.kind === 'direct') {
-      let contact = this.contacts.find((item) => mine(item) && item.number === chat.number);
+      let contact = this.people.find((item) => mine(item) && item.number === chat.number);
       if (contact) contact.name = chat.name ?? contact.name;
       else {
         contact = { id: randomUUID(), connection, seal, number: chat.number, name: chat.name };
-        this.contacts.push(contact);
+        this.people.push(contact);
       }
       const id = contact.id;
-      conversation = this.conversations.find((item) => mine(item) && item.contactId === id);
+      conversation = this.threadRows.find((item) => mine(item) && item.contactId === id);
       conversation ??= this.add({ connection, seal, contactId: id, groupJid: null, at });
     } else {
       author = [chat.authorName, chat.authorNumber];
-      conversation = this.conversations.find((item) => mine(item) && item.groupJid === chat.jid);
+      conversation = this.threadRows.find((item) => mine(item) && item.groupJid === chat.jid);
       conversation ??= this.add({ connection, seal, contactId: null, groupJid: chat.jid, at });
       const named = conversation.groupNameAt;
       if (conversation.groupName === null || !named || now.getTime() - named.getTime() > HOUR) {
@@ -148,7 +291,7 @@ export class FakeInbox implements InboxStore {
       mediaState = 'not_stored';
       mediaReason = given.reason;
     } else if (given) {
-      const used = this.messages
+      const used = this.saved
         .filter((item) => item.connection === connection && item.mediaState === 'stored')
         .reduce((sum, item) => sum + (item.imageBytes ?? 0), 0);
       if (used + given.data.length <= IMAGE_QUOTA_BYTES) {
@@ -162,7 +305,7 @@ export class FakeInbox implements InboxStore {
         mediaBytes ??= given.data.length;
       }
     }
-    this.messages.push({
+    this.saved.push({
       id: randomUUID(),
       connection,
       conversationId: conversation.id,
@@ -180,6 +323,8 @@ export class FakeInbox implements InboxStore {
       mediaReason,
       imageMime,
       imageBytes: image ? image.length : null,
+      imageWidth: image && given && 'width' in given ? given.width : null,
+      imageHeight: image && given && 'height' in given ? given.height : null,
       image,
     });
     return needsGroupName ? { stored: true, repeated: false, needsGroupName } : { stored: true, repeated: false };
@@ -202,7 +347,23 @@ export class FakeInbox implements InboxStore {
       groupNameAt: null,
       lastAt: input.at,
     };
-    this.conversations.push(conversation);
+    this.threadRows.push(conversation);
     return conversation;
   }
+}
+
+/** Mais recente primeiro; empate pelo identificador. */
+const byRecent =
+  <T extends { id: string }>(at: (item: T) => Date) =>
+  (a: T, b: T) =>
+    at(b).getTime() - at(a).getTime() || (a.id < b.id ? 1 : -1);
+
+function slice<T>(items: T[], page: Page, at: (item: T) => Date, id: (item: T) => string): Paged<T> {
+  const from = page.before;
+  const rest = from
+    ? items.filter((item) => at(item) < from.at || (at(item).getTime() === from.at.getTime() && id(item) < from.id))
+    : items;
+  const taken = rest.slice(0, page.limit);
+  const last = taken[taken.length - 1];
+  return { items: taken, next: rest.length > page.limit && last ? { at: at(last), id: id(last) } : null };
 }

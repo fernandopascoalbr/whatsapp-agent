@@ -32,6 +32,13 @@ const ROUTES: readonly (readonly [Method, string, Level])[] = [
   ['get', '/api/whatsapp/notices', 'account'],
   ['get', '/api/inbox', 'account'],
   ['post', '/api/inbox/accept', 'account'],
+  ['put', '/api/inbox/retention', 'account'],
+  ['delete', '/api/inbox/history', 'account'],
+  ['get', '/api/inbox/conversations', 'account'],
+  ['get', '/api/inbox/conversations/:id/messages', 'account'],
+  ['get', '/api/inbox/contacts', 'account'],
+  ['get', '/api/inbox/media', 'account'],
+  ['get', '/api/inbox/images/:id', 'account'],
   ['get', '/api/accounts', 'administrator'],
   ['post', '/api/accounts', 'administrator'],
   ['put', '/api/accounts/status', 'administrator'],
@@ -53,6 +60,8 @@ const TARGET = 'sentinela.alvo';
 const BODIES: Partial<Record<string, object>> = {
   'PUT /api/session/password': { currentPassword: PASSWORD, newPassword: 'SENTINELA-senha-nova' },
   'POST /api/inbox/accept': { version: CURRENT_ACCEPT_VERSION },
+  'PUT /api/inbox/retention': { days: 30 },
+  'DELETE /api/inbox/history': { confirm: true },
   'POST /api/accounts': { name: 'sentinela.nova', password: PASSWORD },
   'PUT /api/accounts/status': { name: TARGET, status: 'disabled' },
   'PUT /api/accounts/password': { name: TARGET, password: 'SENTINELA-senha-nova' },
@@ -105,8 +114,11 @@ describe('autorização', () => {
 
   async function expectAccepted(method: Method, path: string, cookie: string) {
     await seedAccount(storage, { name: TARGET, role: 'common' });
-    const response = await call(method, path, cookie).send(BODIES[title(method, path)]);
-    expect([200, 201, 204]).toContain(response.status);
+    // Item de um caminho que não existe para a conta: a recusa é da própria rota, depois da guarda.
+    const item = path.includes(':');
+    const concrete = path.replace(':id', '3f2b8c1e-6a4d-4b7e-9c10-0a1b2c3d4e5f');
+    const response = await call(method, concrete, cookie).send(BODIES[title(method, path)]);
+    expect(item ? [404] : [200, 201, 204]).toContain(response.status);
   }
 
   function expectNoEffect(accountCalls: string[]) {

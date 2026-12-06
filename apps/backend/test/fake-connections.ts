@@ -23,7 +23,7 @@ const settingsOf = (connection: Connection): Settings => (connection.settings ??
 
 const empty = (): Notices => ({ total: 0, lastReceivedAt: null, types: {} });
 
-export class FakeConnections implements ConnectionStore, InboxStore {
+export class FakeConnections implements ConnectionStore, Pick<InboxStore, 'settings' | 'accept' | 'setGroupName' | 'setRetention' | 'erase'> {
   list: Connection[] = [];
 
   /**
@@ -170,6 +170,37 @@ export class FakeConnections implements ConnectionStore, InboxStore {
     this.use('setGroupName');
     const connection = this.named(linkName);
     if (connection) this.inbox.rename(connection, settingsOf(connection).seal, groupJid, name, now);
+  }
+
+  async setRetention(accountId: string, days: number, access: Buffer, now: Date): Promise<boolean> {
+    this.use('setRetention');
+    if (!this.valid(access, now)) return false;
+    const connection = this.of(accountId) ?? this.add(accountId);
+    const settings = settingsOf(connection);
+    if (days > settings.retentionDays) this.inbox.expire(connection, settings.retentionDays, now);
+    settings.retentionDays = days;
+    return true;
+  }
+
+  async erase(accountId: string, access: Buffer, now: Date): Promise<boolean> {
+    this.use('erase');
+    if (!this.valid(access, now)) return false;
+    const connection = this.of(accountId);
+    if (connection) {
+      this.inbox.wipe(connection);
+      settingsOf(connection).seal += 1;
+    }
+    return true;
+  }
+
+  /** A conexão da conta e a configuração dela, para as leituras do conteúdo. */
+  scope(accountId: string): { connection: object; settings: Settings } | undefined {
+    const connection = this.of(accountId);
+    return connection ? { connection, settings: settingsOf(connection) } : undefined;
+  }
+
+  scopeOf(connection: object): Settings | undefined {
+    return this.list.includes(connection as Connection) ? settingsOf(connection as Connection) : undefined;
   }
 
   /** Avisos guardados em todas as conexões. */

@@ -108,7 +108,7 @@ describe('configuração e aceite da caixa de entrada', () => {
       expect((await pair({ inboxVersion: CURRENT_ACCEPT_VERSION })).status).toBe(200);
       expect(await overview()).toEqual({ ...NONE, accepted: true, collecting: true, linkState: 'linked' });
       await notify(future(), 'm1', linkName());
-      expect(storage.inbox.messages).toHaveLength(1);
+      expect(storage.inbox.saved).toHaveLength(1);
     });
 
     it.each([
@@ -121,20 +121,20 @@ describe('configuração e aceite da caixa de entrada', () => {
       expect((await pair(body)).status).toBe(200);
       expect(await overview()).toEqual({ ...NONE, linkState: 'linked' });
       expect((await notify(future(), 'm1', linkName())).status).toBe(200);
-      expect(storage.inbox.messages).toEqual([]);
+      expect(storage.inbox.saved).toEqual([]);
     });
 
     it('conexão existente sem aceite não coleta; depois do aceite coleta só o que chegar depois', async () => {
       await pair();
       const name = linkName();
       await notify(future(), 'antes', name);
-      expect(storage.inbox.messages).toEqual([]);
+      expect(storage.inbox.saved).toEqual([]);
       await accept();
       expect(await overview()).toEqual({ ...NONE, accepted: true, collecting: true, linkState: 'linked' });
       await notify(Math.floor(Date.now() / 1000) - 60, 'velha', name);
-      expect(storage.inbox.messages).toEqual([]);
+      expect(storage.inbox.saved).toEqual([]);
       await notify(future(), 'nova', name);
-      expect(storage.inbox.messages.map((message) => message.externalId)).toEqual(['nova']);
+      expect(storage.inbox.saved.map((message) => message.externalId)).toEqual(['nova']);
     });
   });
 
@@ -143,7 +143,7 @@ describe('configuração e aceite da caixa de entrada', () => {
     storage.connections.list[0]!.settings!.acceptedVersion = CURRENT_ACCEPT_VERSION - 1;
     expect(await overview()).toEqual({ ...NONE, accepted: false, collecting: false, linkState: 'linked' });
     await notify(future(), 'm1', linkName());
-    expect(storage.inbox.messages).toEqual([]);
+    expect(storage.inbox.saved).toEqual([]);
     await accept();
     expect((await overview()).collecting).toBe(true);
   });
@@ -151,7 +151,7 @@ describe('configuração e aceite da caixa de entrada', () => {
   it('sessão preservada sem dono só conta os avisos', async () => {
     await storage.connections.adoptPreserved();
     expect((await notify(future(), 'm1', 'operator')).status).toBe(200);
-    expect(storage.inbox.messages).toEqual([]);
+    expect(storage.inbox.saved).toEqual([]);
     expect(storage.connections.total).toBe(1);
   });
 });

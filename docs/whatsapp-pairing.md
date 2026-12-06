@@ -1,4 +1,4 @@
-# Pareamento e desconexão de um número real
+# Pareamento e desconexão de números reais, por conta
 
 Roteiro manual que comprova a ligação com o WhatsApp de ponta a ponta. É o único passo que usa um
 número real; todo o restante é testado com dados sintéticos.
@@ -8,7 +8,19 @@ número real; todo o restante é testado com dados sintéticos.
 - **Mensagens reais passam por este ambiente.** Depois do pareamento, as mensagens recebidas no
   número chegam à integração de WhatsApp (Evolution API) nesta máquina. A plataforma não as mostra,
   não as guarda e não as escreve em log, mas elas são processadas aqui.
-- **Use um número de teste.** O número deve ser seu ou usado com autorização de quem é dono dele.
+- **Cada conta tem a própria conexão.** Toda conta ativa, com a senha definitiva, pareia o próprio
+  número; ninguém vê a conexão, o QR code ou os avisos de outra conta, nem o administrador. A
+  interface mostra um **aviso de privacidade** antes do pareamento: o QR code dá a quem o ler acesso
+  à sessão daquele número, então leia-o só com o aparelho de quem pareia.
+- **Use números de teste.** Cada número deve ser seu ou usado com autorização de quem é dono dele, e
+  os dois do roteiro devem ser isolados de pessoas e grupos reais.
+- **Redefinir a senha de uma conta encerra a conexão dela.** Quando o administrador define uma nova
+  senha provisória para uma conta pareada, a instância dela é removida da integração (a interface
+  pede confirmação antes). Sem a integração disponível, a senha não muda.
+- **Remover pelo celular continua necessário.** Remover a instância não garante que o aparelho
+  desfaça o vínculo na hora: confira em Aparelhos conectados e remova o dispositivo por lá. Uma
+  instância que sobrar na integração por falha no meio da operação (resíduo) é removida pelo backend
+  em até 90 s, mas até lá o vínculo no celular pode continuar de pé (risco residual).
 - **Risco de restrição.** A integração usa um protocolo não oficial: o pareamento pode deixar de
   funcionar a qualquer momento, e o WhatsApp pode restringir ou bloquear o número pareado.
 - **Evidência é somente passa ou falha** por passo. Não faça capturas de tela do QR code, não copie
@@ -20,9 +32,9 @@ número real; todo o restante é testado com dados sintéticos.
 
 | Onde | O quê |
 |---|---|
-| banco da integração (volume `postgres_data`) | nome da instância, token da instância, número, identificador, nome de perfil e URL da foto **do próprio número pareado**, estado e motivo de desconexão; credenciais criptográficas da sessão; opções, endereço do backend e o segredo do aviso |
+| banco da integração (volume `postgres_data`) | nome da instância (um por conta: `wa-` e 32 hexadecimais; `operator` só na sessão anterior à 004), token da instância, número, identificador, nome de perfil e URL da foto **do próprio número pareado**, estado e motivo de desconexão; credenciais criptográficas da sessão; opções, endereço do backend e o segredo do aviso |
 | volume `evolution_instances` | chaves do protocolo (sessões por contato, chaves de grupo, mapeamento de identificadores, lista de dispositivos). **Os nomes e o conteúdo desses arquivos incluem identificadores (números) de contatos**: são indispensáveis para manter a sessão, **não são cifrados** e ficam somente nesta máquina |
-| armazenamento da aplicação (volume `appdb_data`) | tipo, horário e quantidade de avisos, sem conteúdo nem contato |
+| armazenamento da aplicação (volume `appdb_data`) | tipo, horário e quantidade de avisos por conexão, sem conteúdo nem contato; por conexão, só o identificador, a conta, o nome da instância e a situação do vínculo |
 | volume `backend_data` | o `notices.json` anterior à atualização, preservado e somente para leitura (vazio em ambiente novo) |
 | armazenamento da aplicação (volume `appdb_data`) | contas (nome de acesso, senha somente como `scrypt` com sal), acessos em vigor (somente o hash do token, por no máximo 8 horas) e controle de tentativas (sem o nome legível) |
 
@@ -41,12 +53,13 @@ texto original.
 ## Preparação
 
 1. Siga o [README](../README.md) até o ambiente saudável: `pnpm env:up` e `pnpm env:ps` com as cinco
-   partes `healthy`. Crie o administrador com `pnpm admin:create`, se ainda não existir: somente ele
-   vê a sessão, o QR code e os avisos.
+   partes `healthy`. Crie o administrador com `pnpm admin:create`, se ainda não existir, e uma
+   segunda conta pelo administrador, com a senha provisória trocada no primeiro acesso: cada uma vê
+   somente a própria sessão, o QR code e os avisos.
 2. Abra `http://localhost:8080` (ou a porta definida em `WEB_PORT`). Este roteiro cita os textos da
    interface em inglês: se ela abrir em espanhol, escolha "English" no seletor do topo da página.
    A seção de estado mostra o backend, a integração de WhatsApp e o armazenamento.
-3. Tenha à mão o celular do número de teste e um segundo aparelho que possa enviar uma mensagem a ele.
+3. Tenha à mão os celulares dos dois números de teste e um aparelho que possa enviar mensagens a ambos. Use duas abas ou dois navegadores, uma por conta.
 
 ## Roteiro
 
@@ -56,7 +69,7 @@ Marque passa ou falha em cada passo.
 |---|---|---|
 | 1 | Sem entrar, abrir `http://localhost:8080/api/whatsapp/session` | resposta `401`, sem informação sobre a sessão |
 | 2 | Na página, informar o nome do administrador em "Access name" e uma senha errada em "Password" e clicar em "Sign in" | "Access denied.", sem detalhes |
-| 3 | Informar a senha certa e clicar em "Sign in" | área da conta do administrador, com "Session: not connected" |
+| 3 | Informar a senha certa e clicar em "Sign in" | área da conta, com "Session: not connected" |
 | 4 | Clicar em "Pair" e ler o QR code com o celular (WhatsApp, em Aparelhos conectados) | "Session: connected" em até 3 minutos contados do passo 3 |
 | 5 | Do outro aparelho, enviar ao número o texto sintético `TESTE-SINTETICO-001` | a linha "New messages" dos avisos sobe em até 30 segundos; a tela não mostra conteúdo, nome nem número |
 | 6 | Tentar parear de novo | o botão "Pair" fica desabilitado; a sessão não é substituída |
@@ -68,6 +81,11 @@ Marque passa ou falha em cada passo.
 | 12 | Clicar em "Disconnect" e enviar outra mensagem do outro aparelho | "Session: not connected"; a contagem de "New messages" não muda |
 | 13 | Parear de novo e remover o dispositivo pelo celular (Aparelhos conectados) | "Session: not connected"; é possível parear novamente |
 | 14 | Clicar em "Pair" e deixar o QR code expirar sem ler | um novo QR code aparece (ou volta a ficar disponível em "Pair"), sem reiniciar o ambiente |
+| 15 | Com a conta A pareada com o número 1, entrar na conta B (outro navegador) e parear com o número 2 | cada conta mostra "Session: connected" só para si; o botão "Pair" da B não afeta a A |
+| 16 | Enviar uma mensagem sintética a cada número | os avisos de cada conta sobem só na conta dona do número; a outra não muda |
+| 17 | Na aba da conta A, entrar com outra conta no outro navegador e, voltando à aba da A, agir | a interface descarta a tela e confere o acesso (`ACCOUNT_CHANGED`), sem agir em nome da conta errada |
+| 18 | Como administrador, definir nova senha provisória para a conta B, confirmando a redefinição, e conferir o celular 2 | B passa a "Session: not connected" com a senha nova provisória; o aparelho 2 deixa de aparecer em Aparelhos conectados (se ainda aparecer, remova pelo celular); a conta A segue conectada |
+| 19 | Remover o dispositivo da conta A pelo celular 1 | A mostra "Session: not connected" e pode parear de novo; B não é afetada |
 
 ## Se algo não funcionar
 
@@ -84,7 +102,7 @@ Marque passa ou falha em cada passo.
 
 ## Ao terminar
 
-1. **Desconecte** pelo botão "Disconnect".
+1. **Desconecte** cada conta pelo botão "Disconnect" e confira o celular de cada número.
 2. Para apagar todos os dados locais, inclusive os da sessão: `pnpm env:clean`. A limpeza **não**
    desvincula o dispositivo no celular: se não desconectou antes, remova-o no aparelho, em Aparelhos
    conectados.

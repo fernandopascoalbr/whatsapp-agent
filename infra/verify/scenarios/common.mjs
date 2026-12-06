@@ -90,14 +90,20 @@ export async function container(context, service) {
   return { status: state.Status, health: state.Health?.Status, startedAt: state.StartedAt };
 }
 
-export async function api(context, method, path, { cookie, body, timeoutMs = 40_000 } = {}) {
+/**
+ * Toda rota protegida, exceto `GET /api/session`, leva o nome da conta que a tela mostra (004):
+ * por padrão o do administrador; `account` informa o de outra conta.
+ */
+export async function api(context, method, path, { cookie, body, account, timeoutMs = 40_000 } = {}) {
   const started = Date.now();
+  const name = account ?? (cookie && path !== '/api/session' ? context.administrator.name : undefined);
   const response = await fetch(`${context.baseUrl}${path}`, {
     method,
     headers: {
       ...(method !== 'GET' && { 'x-requested-with': 'whatsapp-agent' }),
       ...(body && { 'content-type': 'application/json' }),
       ...(cookie && { cookie }),
+      ...(name && { 'x-account-name': name }),
     },
     body: body && JSON.stringify(body),
     signal: AbortSignal.timeout(timeoutMs),
@@ -160,9 +166,10 @@ export async function operatorLogin(context) {
   return cookieOf(response);
 }
 
-export async function notices(context, cookie) {
+export async function notices(context, cookie, account) {
   const response = await api(context, 'GET', '/api/whatsapp/notices', {
     cookie: cookie ?? (await login(context)),
+    account,
   });
   expect(response.status === 200, `consulta de avisos: ${response.status}`);
   return response.body;
@@ -172,12 +179,13 @@ export async function notices(context, cookie) {
 // do próprio contêiner.
 const SENDER = `
 const events = JSON.parse(process.argv[1]);
+const instance = process.argv[2];
 const results = await Promise.all(events.map(async (event) => {
   const started = Date.now();
   const response = await fetch('http://127.0.0.1:3000/webhooks/evolution', {
     method: 'POST',
     headers: { 'content-type': 'application/json', 'x-webhook-secret': process.env.WEBHOOK_SECRET },
-    body: JSON.stringify({ event, instance: 'operator', data: { texto: 'SENTINELA-CONTEUDO' }, date_time: 'x' }),
+    body: JSON.stringify({ event, instance, data: { texto: 'SENTINELA-CONTEUDO' }, date_time: 'x' }),
     signal: AbortSignal.timeout(20000),
   });
   const body = await response.text();
@@ -187,16 +195,17 @@ process.stdout.write(JSON.stringify(results));
 `;
 
 /** Envia avisos sintéticos, todos ao mesmo tempo. */
-export async function sendNotices(context, events) {
+export async function sendNotices(context, events, instance = 'operator') {
   const output = await compose(
     context,
-    ...['exec', '-T', 'backend', 'node', '--input-type=module', '-e', SENDER, JSON.stringify(events)],
+    ...['exec', '-T', 'backend', 'node', '--input-type=module', '-e', SENDER],
+    ...[JSON.stringify(events), instance],
   );
   return JSON.parse(output);
 }
 
-export async function sendConfirmed(context, events) {
-  const results = await sendNotices(context, events);
+export async function sendConfirmed(context, events, instance) {
+  const results = await sendNotices(context, events, instance);
   expect(
     results.every((result) => result.status === 200),
     `avisos não confirmados: ${results.map((result) => result.status).join(' ')}`,
@@ -444,3 +453,55 @@ export async function expectOperatorGone(context, oldCookie) {
     expect(!environment.includes(secret), `${service} ainda recebe o segredo antigo`);
   }
 }
+
+/** Instâncias da integração, pelos nomes. */
+export async function instanceNames(context) {
+  const rows = await integration(context, 'SELECT name FROM "Instance" ORDER BY name');
+  return rows ? rows.split('\n') : [];
+}
+
+/** Instância criada direto na integração, como um resíduo que o backend não conhece. */
+export async function createInstanceDirect(context, name) {
+  const script = CREATE_INSTANCE.replace("'operator'", 'process.argv[1]');
+  const result = await context.compose([
+    ...['exec', '-T', 'backend', 'node', '--input-type=module', '-e', script, name],
+  ]);
+  expect(result.code === 0, `a integração não criou a instância ${name.slice(0, 3)}`);
+}
+
+/** Vínculos gravados, por situação, sem a conta. */
+export const links = (context) =>
+  query(context, 'SELECT link_name, link_state FROM connection WHERE link_name IS NOT NULL ORDER BY link_name');
+
+/** Os mesmos volumes: nenhum é recriado. */
+export async function volumeStamps(context, names) {
+  const result = await context.docker([
+    ...['volume', 'inspect', '--format', '{{.Name}} {{.CreatedAt}}'],
+    ...names.map((volume) => `${context.project}_${volume}`),
+  ]);
+  expect(result.code === 0, 'volume ausente');
+  return result.stdout;
+}
+
+/**
+ * Conta comum criada pelo administrador, já com senha definitiva e com o acesso aberto. Devolve o
+ * necessário para chamar a API em nome dela.
+ */
+export async function commonAccount(context, label, ownerCookie) {
+  const account = context.account(label);
+  const created = await api(context, 'POST', '/api/accounts', { cookie: ownerCookie, body: account });
+  expect(created.status === 201, `criação de conta: ${created.status}`);
+  const cookie = await login(context, account);
+  const { password } = context.account(`${label}def`);
+  const changed = await api(context, 'PUT', '/api/session/password', {
+    cookie,
+    account: account.name,
+    body: { currentPassword: account.password, newPassword: password },
+  });
+  expect(changed.status === 204, `troca da senha provisória: ${changed.status}`);
+  return { ...account, password, cookie };
+}
+
+/** A conexão com `operator` fica sem dono até o administrador ser criado e passa a ser dele (US3.3). */
+export const ownership = (context) =>
+  query(context, "SELECT link_name || '|' || link_state || '|' || (account_id IS NOT NULL) FROM connection");

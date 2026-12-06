@@ -125,11 +125,16 @@ partes. Não há cadastro público, e-mail nem senha padrão.
   maiúsculas não diferenciam. Não muda depois.
 - **Senha**: 12 a 128 caracteres, diferente do nome.
 - **Administrador**: existe exatamente um, criado por `pnpm admin:create` na máquina do ambiente;
-  repetir o comando falha sem alterar nada. A sessão de WhatsApp, o pareamento, o QR code e os avisos
-  são somente dele.
+  repetir o comando falha sem alterar nada. Tem a própria conexão de WhatsApp, como toda conta.
 - **Contas comuns**: o administrador as cria na interface, com uma senha provisória que ele entrega à
   pessoa; no primeiro acesso ela é obrigada a trocá-la. Ele também pode desativar, reativar e definir
-  uma nova senha provisória. Contas não são excluídas, e ainda não têm WhatsApp.
+  uma nova senha provisória. Contas não são excluídas.
+- **WhatsApp por conta**: toda conta ativa, depois de definir a senha definitiva, tem a própria
+  conexão: pareia, desconecta e vê os avisos somente da sua. Ninguém vê a conexão de outra conta,
+  nem o administrador. Cada conexão usa uma instância própria na integração. Defina uma nova senha
+  a uma conta pareada e a conexão dela é **encerrada** (a instância é removida), pois a redefinição
+  pode ser a retirada do acesso de alguém: ela depende de a integração estar disponível. Veja o
+  [roteiro de pareamento](docs/whatsapp-pairing.md).
 - **Acesso**: vale por até 8 horas; sair, trocar ou redefinir a senha e desativar a conta encerram os
   acessos na hora.
 - **Tentativas**: 5 senhas erradas seguidas em 15 minutos bloqueiam o nome por 15 minutos.
@@ -148,6 +153,16 @@ confirmação, encerra os acessos anteriores e remove o bloqueio, com o ambiente
 Os dois comandos exigem o ambiente no ar e o armazenamento disponível. A senha nunca é passada por
 argumento, variável de ambiente ou arquivo. Sem terminal (automação), leem uma linha por pedido da
 entrada padrão.
+
+## Atualizar um ambiente da feature 003
+
+Os dados, os avisos e o pareamento são preservados: não rode `pnpm env:clean`.
+
+1. Atualize o código e rode `pnpm install --frozen-lockfile`.
+2. Rode `pnpm env:up`. Não é preciso editar o `.env`.
+
+A sessão e os avisos que já existiam passam a ser do administrador, sem novo pareamento; as contas
+comuns ganham a própria área de WhatsApp, vazia. Voltar ao código da 003 não é suportado.
 
 ## Atualizar um ambiente da feature 002
 
@@ -237,11 +252,11 @@ tocam o seu ambiente nem o seu `.env`.
 |---|---|---|
 | `pnpm test:storage` | etapas da estrutura, importação, concorrência, prazos e reconexão contra PostgreSQL real | Docker |
 | `pnpm test:browser` | leiaute de 320 a 1920 pontos nos dois idiomas, teclado, toque, contraste e origem dos recursos | navegador de teste |
-| `pnpm test:environment` | atualizações a partir da 001 e da 002, administrador e contas, isolamento, indisponibilidade e recuperação, prazos de subida e credenciais | Docker; passa de 20 minutos |
+| `pnpm test:environment` | atualizações a partir da 001, da 002 e da 003, administrador e contas, WhatsApp por conta na integração real,  isolamento, indisponibilidade e recuperação, prazos de subida e credenciais | Docker; passa de 20 minutos |
 | `pnpm verify:real` | os três anteriores, nessa ordem | Docker e navegador de teste |
 
-`pnpm test:environment novo` roda um cenário só (`atualizacao`, `atualizacao-002`, `novo`,
-`indisponibilidade`, `prazo` ou `credencial`).
+`pnpm test:environment novo` roda um cenário só (`atualizacao`, `atualizacao-002`, `atualizacao-003`,
+`novo`, `indisponibilidade`, `prazo`, `credencial` ou `conexoes`).
 
 Antes de abrir um PR, nesta ordem: `pnpm run pipeline`, `pnpm check:env`, `pnpm check:secrets`,
 `pnpm check:retention` e `pnpm verify:real`.

@@ -11,7 +11,8 @@ As duas aplicações são organizadas por **área funcional**: um assunto, com t
 |---|---|
 | `status` | estado das ligações |
 | `accounts` | contas, login, acesso, gestão pelo administrador e comandos do administrador |
-| `session` | sessão de WhatsApp e pareamento |
+| `connections` | conexão de WhatsApp de cada conta: vínculo, trava, redefinição de senha e conferência de resíduo (backend) |
+| `session` | sessão de WhatsApp e pareamento da conta |
 | `notices` | avisos recebidos |
 
 Cada área tem um `index.ts`, sua única entrada pública. O que serve a mais de uma área e não é de
@@ -106,7 +107,7 @@ Em todos os casos, o teste vem antes do código e usa somente dados sintéticos.
    rota declare nada; as exceções são declaradas na própria rota, com `@SignedIn()` (qualquer conta
    autenticada) ou `@Public()` (sem login), e exigem decisão explícita. Acrescente a rota ao
    inventário de `apps/backend/test/authorization.test.ts`, que reprova rota não coberta. Requisição
-   que altera estado já exige o cabeçalho próprio. Rota usada por outro serviço é `@Public()` para a
+   que altera estado já exige o cabeçalho próprio. Rota protegida confere também o cabeçalho `x-account-name` (a conta que a tela mostra) e a chamada da web o envia; uma rota nova não precisa declarar nada, mas o teste de autorização a cobre. Rota usada por outro serviço é `@Public()` para a
    guarda e autentica antes de interpretar o corpo.
 3. **Validação de entrada**: leia somente os campos necessários, confira tipo, formato e tamanho e
    recuse o restante. Texto recebido não é repassado nem gravado sem conjunto fechado.

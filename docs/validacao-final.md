@@ -23,9 +23,11 @@ Itens que dependem de pessoa, conta ou chave reais. Agentes acrescentam itens e 
   3 minutos.
 - [ ] 003 / SC-005: com pessoas, o administrador cria uma conta e a outra pessoa entra e troca a senha
   provisória em até 3 minutos no total.
-- [ ] 003 / número real: executar o roteiro de `docs/whatsapp-pairing.md` com login do administrador
-  (parear, ver a sessão e os avisos, desconectar) e conferir que uma conta comum não vê nada disso.
-- [ ] 003 / número real: atualizar um ambiente da 002 com número pareado, criar o administrador e
+- [ ] 003 / número real (reescrito na 004): executar o roteiro de `docs/whatsapp-pairing.md` com login do
+  administrador (parear, ver a sessão e os avisos, desconectar) e conferir que uma conta comum, com a
+  própria conexão, não vê nada disso, e que o administrador não vê a dela.
+- [ ] 003 / número real: atualizar um ambiente da 002 com número pareado (a partir da 004, a sessão e
+  os avisos ficam com o administrador e a conta comum ganha a área própria), criar o administrador e
   confirmar que a sessão continua, sem novo pareamento, e que os avisos permanecem (US3.1).
 - [ ] 003: revisão humana dos textos novos em inglês e em espanhol (login, troca de senha e gestão de
   contas) e do glossário (`docs/glossary.md`).
@@ -34,3 +36,17 @@ Itens que dependem de pessoa, conta ou chave reais. Agentes acrescentam itens e 
   worktree `.worktrees/003-accounts-auth`, que guarda o `.env` sintético dele, rodar
   `COMPOSE_PROJECT_NAME=whatsapp-agent-003 pnpm env:clean` (sem a variável, o comando apagaria os dados
   de `whatsapp-agent_*`), remover somente as imagens `whatsapp-agent-003-*` e apagar o `.env`.
+- [ ] 004 / números reais: dois números reais isolados, cada um pareado em uma conta distinta; conferir
+  que os avisos e a sessão de cada conta são somente dela e que nenhuma conta enxerga a da outra
+  (roteiro 15 a 17 de `docs/whatsapp-pairing.md`; SC-001, SC-002).
+- [ ] 004 / número real: atualizar um ambiente da 003 já pareado e conferir que a sessão continua, sem
+  novo pareamento, com o administrador, e que a conta comum tem a própria área, vazia (US3.1).
+- [ ] 004 / número real: redefinir a senha de uma conta pareada, confirmar a redefinição na interface e
+  conferir no celular que o aparelho deixou de estar vinculado (roteiro 18); remover pelo celular uma
+  sessão e conferir que a conta volta a poder parear (roteiro 19).
+- [ ] 004 / SC-007: revisão humana dos textos novos em inglês e em espanhol (área de WhatsApp da conta
+  comum, aviso de privacidade, confirmação da redefinição) e do glossário (`docs/glossary.md`:
+  conexão, vínculo, resíduo).
+- [ ] 004 / limpeza: não há ambiente manual nem projeto compose persistente desta feature; os cenários
+  de `pnpm test:environment` removem os projetos `whatsapp-agent-verify-*`. Se algum sobrar por falha da
+  limpeza, removê-lo com `docker compose -p whatsapp-agent-verify-<cenário> down --volumes --rmi local`.

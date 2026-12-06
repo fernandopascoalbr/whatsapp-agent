@@ -57,10 +57,12 @@ describe('seleção de cenários', () => {
     assert.deepEqual(SCENARIOS, [
       'atualizacao',
       'atualizacao-002',
+      'atualizacao-003',
       'novo',
       'indisponibilidade',
       'prazo',
       'credencial',
+      'conexoes',
     ]);
   });
 

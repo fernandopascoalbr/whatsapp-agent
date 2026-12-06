@@ -28,6 +28,9 @@ Maiúsculas iniciais e a concordância de gênero e número seguem a frase.
 | pareamento / parear | Pairing / Pair | Emparejamiento / Emparejar |
 | QR code | QR code | Código QR |
 | aviso | Notification | Notificación |
+| conexão (de WhatsApp de uma conta) | Connection | Conexión |
+| vínculo (nome da instância da conexão) | Link | Vínculo |
+| resíduo (instância sem vínculo vigente) | Leftover instance | Instancia residual |
 
 ## Estados
 

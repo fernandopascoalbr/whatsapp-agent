@@ -20,6 +20,7 @@ import {
   login,
   notices,
   operatorLogin,
+  ownership,
   previousEnvironment,
   psql,
   repeat,
@@ -61,7 +62,9 @@ export default async function scenario(context) {
   await env(context, 'up');
   context.log('código atual no ar sobre os mesmos volumes');
   expectEqual((await health(context)).administrator, 'missing', 'administrador logo após atualizar');
+  expectEqual(await ownership(context), 'operator|linked|false', 'conexão antes do administrador');
   await createAdministrator(context);
+  expectEqual(await ownership(context), 'operator|linked|true', 'conexão do administrador criado depois');
   await expectOperatorGone(context, operator);
 
   async function expectPreserved(moment) {

@@ -8,6 +8,7 @@ import type { InboundMessage } from '../src/storage/index.js';
 import { HEADER, seedAccount, signIn } from './accounts.js';
 import { FakeEvolution } from './fake-evolution.js';
 import { FakeStorage } from './fake-storage.js';
+import { MESSAGE_DATA } from './notice-data.js';
 import { TEST_SECRETS, testEnv } from './test-env.js';
 
 const evolution = new FakeEvolution(TEST_SECRETS.EVOLUTION_API_KEY);
@@ -257,6 +258,48 @@ describe('rotas de leitura da caixa de entrada', () => {
       expect((await call('put', '/api/inbox/retention', old).send({ days: 90 })).status).toBe(401);
       expect((await call('delete', '/api/inbox/history', old).send({ confirm: true })).status).toBe(401);
       expect(await overview()).toBe(30);
+    });
+  });
+
+  describe('conta desativada (US2.7, FR-011, SC-004)', () => {
+    const LINK = `wa-${'ef'.repeat(16)}`;
+    const notify = (id: string, timestamp: number) =>
+      request(app.getHttpServer())
+        .post('/webhooks/evolution')
+        .set('x-webhook-secret', TEST_SECRETS.WEBHOOK_SECRET)
+        .send({
+          event: 'messages.upsert',
+          instance: LINK,
+          date_time: 'x',
+          data: { ...MESSAGE_DATA, key: { ...MESSAGE_DATA.key, id }, messageTimestamp: timestamp },
+        });
+    const now = () => Math.floor(Date.now() / 1000);
+    const anaId = () => 'id-sentinela.ana';
+    const items = async (as: string) => (await call('get', '/api/inbox/conversations', as)).body.items;
+
+    it('não lê com o acesso encerrado; reativada, lê o guardado e coleta só o posterior', async () => {
+      await collect(ana, 'sentinela.ana', [{ text: 'guardada' }]);
+      const connection = storage.connections.list.find((item) => item.accountId === anaId())!;
+      connection.link = { name: LINK, state: 'linked' };
+      await storage.accounts.setActive(anaId(), false);
+      for (const path of ['', '/conversations', '/contacts', '/media']) {
+        expect((await call('get', `/api/inbox${path}`, ana)).status).toBe(401);
+      }
+      // Desativada: o aviso só conta, nada é guardado.
+      const saved = storage.inbox.saved.length;
+      const total = storage.connections.read(anaId()).total;
+      expect((await notify('desativada', now() + 5)).status).toBe(200);
+      expect(storage.inbox.saved).toHaveLength(saved);
+      expect(storage.connections.read(anaId()).total).toBe(total + 1);
+      await storage.accounts.setActive(anaId(), true);
+      ana = await signIn(app, 'sentinela.ana');
+      expect(await items(ana)).toHaveLength(1);
+      expect((await notify('anterior', now() - 120)).status).toBe(200);
+      expect(storage.inbox.saved).toHaveLength(saved);
+      expect((await notify('posterior', now() + 5)).status).toBe(200);
+      expect(storage.inbox.saved).toHaveLength(saved + 1);
+      const messages = (await call('get', `/api/inbox/conversations/${(await items(ana))[0].id}/messages`, ana)).body.items;
+      expect(messages.map((message: { text: string }) => message.text)).toEqual(expect.arrayContaining(['guardada', 'SENTINELA-CONTEUDO']));
     });
   });
 

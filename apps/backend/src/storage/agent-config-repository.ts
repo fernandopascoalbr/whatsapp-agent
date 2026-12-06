@@ -150,7 +150,11 @@ export const agentSettings = (use: Use): AgentSettingsStore => ({
       const row = connection.rows[0];
       if (!row) return { config: null, collecting: false, tokens, pendingCount: 0 };
       const id = row.id as string;
-      const pending = await query("SELECT count(*)::int AS n FROM agent_run WHERE connection_id = $1 AND state = 'draft'", [id]);
+      const pending = await query(
+        `SELECT count(*)::int AS n FROM agent_run r JOIN connection c ON c.id = r.connection_id AND c.seal = r.seal
+         WHERE r.connection_id = $1 AND r.state = 'draft'`,
+        [id],
+      );
       return {
         config: (await loadConfig(query, id)) ?? null,
         // Mesmo critério de `lockConnection`: aceite da 005 na versão vigente e coleta iniciada.

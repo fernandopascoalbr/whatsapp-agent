@@ -1,13 +1,20 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { EvolutionClient, IntegrationError } from '../../integrations/evolution/index.js';
 import { SendLimiter } from '../../shared/send-limiter.js';
-import { STORAGE, type Storage, type DispatchStart } from '../../storage/index.js';
+import { type DispatchStart, type MessageItem, type RejectResult, STORAGE, type Storage } from '../../storage/index.js';
 import type { AgentDispatcher } from './runner.service.js';
 
 export type ApprovalResult =
-  | { outcome: 'sent' | 'failed' }
+  | { outcome: 'sent' | 'failed'; item?: MessageItem; refusal?: 'not_connected' | 'limited' }
   | { outcome: 'cancelled'; reason: string }
   | { outcome: 'obsolete' | 'expired' | 'refused' | 'absent' };
+
+/** Resultado interno do envio: o que a aprovação precisa para responder (item e causa da recusa da 005). */
+interface Delivery {
+  outcome: 'sent' | 'failed';
+  item?: MessageItem;
+  refusal?: 'not_connected' | 'limited';
+}
 
 /**
  * Envio da resposta do agente e aprovação de rascunho (FR-010, FR-011). Depois de `beginDispatch` o envio
@@ -33,21 +40,32 @@ export class DraftsService implements AgentDispatcher {
     }
     const start = await this.storage.agent.gate.beginDispatch(runId, this.clock(), edited, accountId);
     if (start.outcome !== 'dispatch') return start;
-    return { outcome: await this.deliver(start) };
+    return this.send(start);
   }
 
+  /** Rejeita o rascunho; um segundo clique ou outro estado é indisponível. */
+  reject(accountId: string, runId: string, access: Buffer): Promise<RejectResult> {
+    return this.storage.agent.reject(accountId, runId, access, this.clock());
+  }
+
+  /** Entrega do executor: só o resultado do envio. */
   async deliver(start: DispatchStart): Promise<'sent' | 'failed'> {
+    return (await this.send(start)).outcome;
+  }
+
+  private async send(start: DispatchStart): Promise<Delivery> {
     const { connections, inbox, agent } = this.storage;
-    const settle = async (outcome: 'sent' | 'failed') => {
+    const settle = async (outcome: 'sent' | 'failed', rest: Omit<Delivery, 'outcome'> = {}): Promise<Delivery> => {
       await agent.settle(start.runId, outcome, this.clock());
-      return outcome;
+      return { outcome, ...rest };
     };
+    const refuse = (refusal: NonNullable<Delivery['refusal']>) => settle('failed', { refusal });
     const link = await connections.findLink(start.accountId);
-    if (link?.state !== 'linked') return settle('failed');
+    if (link?.state !== 'linked') return refuse('not_connected');
     try {
-      if ((await this.evolution.instanceState(link.name)) !== 'open') return settle('failed');
+      if ((await this.evolution.instanceState(link.name)) !== 'open') return refuse('not_connected');
     } catch (error) {
-      if (error instanceof IntegrationError) return settle('failed');
+      if (error instanceof IntegrationError) return refuse('not_connected');
       throw error;
     }
     const begin = await inbox.beginSend({
@@ -60,19 +78,22 @@ export class DraftsService implements AgentDispatcher {
       origin: start.origin,
       allow: () => this.limiter.allow(start.accountId),
     });
-    if (begin.outcome === 'existing') return settle(begin.item.send?.state === 'sent' ? 'sent' : 'failed');
+    if (begin.outcome === 'existing') {
+      return settle(begin.item.send?.state === 'sent' ? 'sent' : 'failed', { item: begin.item });
+    }
+    if (begin.outcome === 'limited') return refuse('limited');
+    if (begin.outcome === 'not_connected') return refuse('not_connected');
     if (begin.outcome !== 'started') return settle('failed');
     // A integração é acionada uma só vez: quem chegou aqui é o único dono da linha `sending`.
     const result = await this.evolution.sendText(link.name, begin.number, start.text);
     if (result.outcome === 'sent') {
       const done = await inbox.finishSend({ id: begin.id, linkName: link.name, externalId: result.id });
-      return settle(done === 'sent' ? 'sent' : 'failed');
+      if (done !== 'sent') return refuse('not_connected');
+      return settle('sent', { item: { ...begin.item, send: { state: 'sent' } } });
     }
-    await inbox.failSend(
-      begin.id,
-      result.outcome === 'failed' ? 'failed' : 'unconfirmed',
-      result.outcome === 'failed' ? result.error : null,
-    );
-    return settle('failed');
+    const state = result.outcome === 'failed' ? 'failed' : 'unconfirmed';
+    const error = result.outcome === 'failed' ? result.error : null;
+    await inbox.failSend(begin.id, state, error);
+    return settle('failed', { item: { ...begin.item, send: { state, ...(error ? { error } : {}) } } });
   }
 }

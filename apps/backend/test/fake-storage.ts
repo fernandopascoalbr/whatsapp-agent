@@ -49,6 +49,8 @@ export class FakeStorage implements Storage {
     Object.assign(this, state);
     this.inbox.store = this.connections;
     this.agent.fake.isValid = (access, now) => this.accounts.isValid(access, now);
+    this.agent.contactOf = (id, contactId, now) => this.inbox.directContact(id, contactId, now);
+    this.inbox.manualOf = (id, number) => this.agent.marks.has(`${id}|${number}`);
     this.agent.fake.collecting = (id) => {
       const settings = this.connections.scope(id)?.settings;
       return settings?.collectFrom != null && settings.acceptedVersion === CURRENT_ACCEPT_VERSION;

@@ -1,6 +1,7 @@
 /** Armazenamento do agente: o serializador e a fila do executor; credenciais, configuração e registro nas fases seguintes. */
 import { INTERRUPTED_MS, STALE_MS, type AgentStore } from './agent.js';
 import { agentCredentials, agentSettings } from './agent-config-repository.js';
+import { agentRecords } from './agent-records-repository.js';
 import { agentGate } from './agent-gate-repository.js';
 import type { Hooks } from './inbox.js';
 import { lockDueRuns } from './inbox-agent-sql.js';
@@ -10,6 +11,7 @@ export const agentStore = (use: Use, hooks: () => Hooks | undefined): AgentStore
   gate: agentGate(use, hooks),
   credentials: agentCredentials(use),
   config: agentSettings(use),
+  ...agentRecords(use),
 
   claimDue: (now, limit) =>
     use((query) =>

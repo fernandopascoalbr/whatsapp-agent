@@ -1,47 +1,10 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { ApiException } from '../../shared/safe-exception.filter.js';
-import {
-  type Cursor,
-  type MessageKind,
-  type Page,
-  type Paged,
-  STORAGE,
-  type Storage,
-} from '../../storage/index.js';
+import { type MessageKind, STORAGE, type Storage } from '../../storage/index.js';
+import { absent, bad, iso, listed, pageOf, UUID } from '../../shared/paging.js';
 import { CURRENT_ACCEPT_VERSION } from './policy.js';
 
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const MEDIA_KINDS: readonly string[] = ['image', 'audio', 'video', 'document', 'sticker', 'location', 'contact'];
-const DEFAULT_LIMIT = 50;
-const MAX_LIMIT = 100;
-const bad = () => new ApiException(400, 'BAD_REQUEST');
-const absent = () => new ApiException(404, 'NOT_FOUND');
-const iso = (date: Date) => date.toISOString();
-
-/** Cursor opaco: horário e identificador da última linha vista. */
-const encode = (cursor: Cursor | null): string | null =>
-  cursor ? Buffer.from(`${iso(cursor.at)}|${cursor.id}`).toString('base64url') : null;
-
-function decode(text: string): Cursor {
-  const [at, id, ...extra] = Buffer.from(text, 'base64url').toString().split('|');
-  const date = new Date(at ?? '');
-  if (extra.length > 0 || !id || !UUID.test(id) || Number.isNaN(date.getTime())) throw bad();
-  return { at: date, id };
-}
-
-function pageOf(query: object): Page {
-  const { limit, before } = query as { limit?: unknown; before?: unknown };
-  if (limit !== undefined && (typeof limit !== 'string' || !/^[0-9]{1,4}$/.test(limit))) throw bad();
-  if (before !== undefined && typeof before !== 'string') throw bad();
-  const size = limit === undefined ? DEFAULT_LIMIT : Number(limit);
-  if (size < 1) throw bad();
-  return { limit: Math.min(size, MAX_LIMIT), ...(before === undefined ? {} : { before: decode(before) }) };
-}
-
-const listed = <T, U>(result: Paged<T>, item: (row: T) => U) => ({
-  items: result.items.map(item),
-  next: encode(result.next),
-});
 
 /** Quem pede: a conta e o hash do acesso dela. */
 interface Requester {
@@ -108,7 +71,18 @@ export class InboxService {
   }
 
   async contacts(accountId: string, query: object) {
-    return listed(await this.storage.inbox.contacts(accountId, pageOf(query), new Date()), (item) => item);
+    const { manual } = query as { manual?: unknown };
+    if (manual !== undefined && manual !== 'true' && manual !== 'false') throw bad();
+    const result = await this.storage.inbox.contacts(accountId, pageOf(query), new Date(), manual === 'true');
+    return listed(result, (item) => item);
+  }
+
+  /** Marca ou desmarca o contato como manual (FR-013); contato inexistente, de grupo ou alheio: `404`. */
+  async setManual({ account, token }: Requester, contactId: string, manual: boolean): Promise<void> {
+    if (!UUID.test(contactId)) throw absent();
+    const result = await this.storage.agent.setManual(account.id, contactId, manual, token, new Date());
+    if (result === 'denied') throw new ApiException(401, 'UNAUTHORIZED');
+    if (result === 'absent') throw absent();
   }
 
   async media(accountId: string, query: { kind?: unknown }) {

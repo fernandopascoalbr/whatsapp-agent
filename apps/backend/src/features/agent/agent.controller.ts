@@ -1,6 +1,7 @@
-import { Body, Controller, Delete, Get, HttpCode, Inject, Param, Post, Put } from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, Inject, Param, Post, Put, Query } from '@nestjs/common';
 import { type Access, CurrentAccess, OwnAccount, stored } from '../accounts/index.js';
 import { AgentService } from './agent.service.js';
+import { RecordsService } from './records.service.js';
 import { CredentialsService, providerOf } from './credentials.service.js';
 
 /** Rotas do agente (contracts/http-api.md): a conta vem sempre do acesso, nunca do caminho ou do corpo. */
@@ -10,6 +11,7 @@ export class AgentController {
   constructor(
     @Inject(AgentService) private readonly agent: AgentService,
     @Inject(CredentialsService) private readonly credentials: CredentialsService,
+    @Inject(RecordsService) private readonly records: RecordsService,
   ) {}
 
   @Get()
@@ -57,5 +59,27 @@ export class AgentController {
   removeCredential(@CurrentAccess() access: Access, @Param('provider') provider: string): Promise<void> {
     const name = providerOf(provider);
     return stored(() => this.credentials.remove(access, name));
+  }
+
+  @Get('drafts')
+  drafts(@CurrentAccess() { account }: Access, @Query() query: object) {
+    return stored(() => this.records.list(account.id, query));
+  }
+
+  @Post('drafts/:id/approve')
+  @HttpCode(200)
+  approve(@CurrentAccess() { account }: Access, @Param('id') id: string, @Body() body: unknown) {
+    return stored(() => this.records.approve(account.id, id, body));
+  }
+
+  @Post('drafts/:id/reject')
+  @HttpCode(204)
+  reject(@CurrentAccess() access: Access, @Param('id') id: string): Promise<void> {
+    return stored(() => this.records.reject(access, id));
+  }
+
+  @Get('runs')
+  runs(@CurrentAccess() { account }: Access, @Query() query: object) {
+    return stored(() => this.records.runs(account.id, query));
   }
 }

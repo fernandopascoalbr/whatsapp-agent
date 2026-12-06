@@ -42,13 +42,15 @@ export interface ConversationItem {
   kind: 'direct' | 'group';
   name: string | null;
   number: string | null;
+  /** Só nas conversas individuais (006). */
+  manual?: boolean;
   lastAt: string | null;
   last: { kind: MessageKind; text: string | null; origin: string } | null;
 }
 
 export interface MessageItem {
   id: string;
-  origin: 'received' | 'phone' | 'platform';
+  origin: 'received' | 'phone' | 'platform' | 'agent';
   kind: MessageKind;
   text: string | null;
   truncated: boolean;
@@ -70,6 +72,7 @@ export interface ContactItem {
   conversationId: string;
   name: string | null;
   number: string | null;
+  manual?: boolean;
 }
 
 export interface MediaItem {

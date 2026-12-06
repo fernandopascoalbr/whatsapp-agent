@@ -32,6 +32,8 @@ export interface RunnerOptions {
 @Injectable()
 export class AgentRunner {
   private timer: NodeJS.Timeout | undefined;
+  /** A recuperação do reinício só vale depois de lida do banco; sem armazenamento, repete na volta seguinte. */
+  private recovered = false;
   private readonly active = new Set<string>();
   private readonly intervalMs: number;
   private readonly clock: () => Date;
@@ -49,7 +51,7 @@ export class AgentRunner {
   /** Na subida, recupera as chamadas interrompidas pelo reinício; depois, uma volta a cada intervalo. */
   async start(): Promise<void> {
     if (this.timer) return;
-    await this.guarded(() => this.agent.recoverInterrupted(this.clock()).then(() => undefined));
+    await this.recover();
     this.timer = setInterval(() => void this.tick(), this.intervalMs);
   }
 
@@ -60,6 +62,7 @@ export class AgentRunner {
 
   /** Uma volta: expira rascunhos, reivindica as vencidas e processa. Voltas podem se sobrepor sem risco. */
   async tick(): Promise<void> {
+    if (!this.recovered) await this.recover();
     await this.guarded(async () => {
       await this.agent.expireDrafts(this.clock());
       const due = await this.agent.claimDue(this.clock(), BATCH);
@@ -90,6 +93,13 @@ export class AgentRunner {
     } finally {
       this.active.delete(runId);
     }
+  }
+
+  private async recover(): Promise<void> {
+    await this.guarded(async () => {
+      await this.agent.recoverInterrupted(this.clock());
+      this.recovered = true;
+    });
   }
 
   private async guarded(work: () => Promise<void>): Promise<void> {

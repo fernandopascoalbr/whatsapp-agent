@@ -57,6 +57,18 @@ export class InboxController {
     return stored(() => this.inbox.contacts(account.id, query));
   }
 
+  @Put('contacts/:id/manual')
+  @HttpCode(204)
+  mark(@CurrentAccess() access: Access, @Param('id') id: string): Promise<void> {
+    return stored(() => this.inbox.setManual(access, id, true));
+  }
+
+  @Delete('contacts/:id/manual')
+  @HttpCode(204)
+  unmark(@CurrentAccess() access: Access, @Param('id') id: string): Promise<void> {
+    return stored(() => this.inbox.setManual(access, id, false));
+  }
+
   @Get('media')
   media(@CurrentAccess() { account }: Access, @Query() query: { kind?: unknown }) {
     return stored(() => this.inbox.media(account.id, query));

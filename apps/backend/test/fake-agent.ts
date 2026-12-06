@@ -19,8 +19,12 @@ import {
   type CallFailure,
   type CallOutcome,
   type CallStart,
+  type DraftItem,
   type FinishCallResult,
   INTERRUPTED_MS,
+  type Page,
+  type Paged,
+  type RunItem,
   type RuleReason,
   STALE_MS,
 } from '../src/storage/index.js';
@@ -37,6 +41,23 @@ export interface FakeRun {
   callStartedAt: Date | null;
   draftText: string | null;
   draftExpiresAt: Date | null;
+  conversationId: string;
+  createdAt: Date;
+}
+
+/** Página por (horário, id) decrescente, como as leituras do PostgreSQL. */
+function slice<T extends { id: string }>(rows: T[], page: Page, at: (row: T) => Date): Paged<T> {
+  const sorted = [...rows].sort((a, b) => at(b).getTime() - at(a).getTime() || (a.id < b.id ? 1 : -1));
+  const after = page.before
+    ? sorted.filter((row) => {
+        const t = at(row).getTime();
+        const c = page.before!.at.getTime();
+        return t < c || (t === c && row.id < page.before!.id);
+      })
+    : sorted;
+  const items = after.slice(0, page.limit);
+  const last = items[items.length - 1];
+  return { items, next: after.length > page.limit && last ? { at: at(last), id: last.id } : null };
 }
 
 const ALL_DAY: WindowRange[][] = Array.from({ length: 7 }, () => [{ start: 0, end: 1440 }]);
@@ -174,6 +195,51 @@ export class FakeAgentStore implements AgentStore {
       return 'saved';
     },
   };
+  /** Marcas de contato manual: `conta|número`. */
+  readonly marks = new Set<string>();
+  /** Contato de conversa individual da conta (o armazenamento falso liga isto à caixa de entrada). */
+  contactOf: (accountId: string, contactId: string, now: Date) => { number: string } | undefined = () => undefined;
+
+  async setManual(accountId: string, contactId: string, manual: boolean, access: Buffer, now: Date) {
+    if (!this.settings.isValid(access, now)) return 'denied' as const;
+    const found = this.contactOf(accountId, contactId, now);
+    if (!found) return 'absent' as const;
+    const key = `${accountId}|${found.number}`;
+    const had = this.marks.has(key);
+    if (manual) this.marks.add(key);
+    else this.marks.delete(key);
+    const config = this.settings.configs.get(accountId);
+    if (had !== manual && config) this.settings.bumpPublic(config, accountId);
+    return 'saved' as const;
+  }
+
+  async listDrafts(accountId: string, page: Page, now: Date): Promise<Paged<DraftItem>> {
+    const rows = [...this.runs.values()]
+      .filter((r) => r.accountId === accountId && r.state === 'draft' && (r.draftExpiresAt?.getTime() ?? 0) > now.getTime())
+      .map((r): DraftItem => ({ id: r.id, conversationId: r.conversationId, text: r.draftText ?? '', createdAt: r.createdAt, expiresAt: r.draftExpiresAt as Date }));
+    return slice(rows, page, (r) => r.createdAt);
+  }
+
+  async listRuns(accountId: string, page: Page): Promise<Paged<RunItem>> {
+    const rows = [...this.runs.values()]
+      .filter((r) => r.accountId === accountId)
+      .map((r): RunItem => ({ id: r.id, conversationId: r.conversationId, state: r.state, reason: r.reason, mode: r.mode, at: r.createdAt }));
+    return slice(rows, page, (r) => r.at);
+  }
+
+  async reject(accountId: string, runId: string, access: Buffer, now: Date) {
+    if (!this.settings.isValid(access, now)) return 'denied' as const;
+    const run = this.runs.get(runId);
+    if (!run || run.accountId !== accountId) return 'absent' as const;
+    if (run.state !== 'draft') return 'unavailable' as const;
+    if ((run.draftExpiresAt?.getTime() ?? 0) <= now.getTime()) {
+      this.set(run, 'expired');
+      return 'unavailable' as const;
+    }
+    this.set(run, 'rejected', 'user');
+    return 'rejected' as const;
+  }
+
   /** Controles dos testes de configuração. */
   get fake(): FakeAgentSettings {
     return this.settings;
@@ -193,6 +259,8 @@ export class FakeAgentStore implements AgentStore {
       reason: null,
       mode: 'automatic',
       triggerAt: changes.dueAt,
+      conversationId: 'conversa-sintetica',
+      createdAt: changes.dueAt,
       callStartedAt: null,
       draftText: null,
       draftExpiresAt: null,
@@ -223,7 +291,7 @@ export class FakeAgentStore implements AgentStore {
         ruleVersion: 0,
         accountId: run.accountId,
         connectionId: 'conexao-sintetica',
-        conversationId: 'conversa-sintetica',
+        conversationId: run.conversationId,
         triggerMessageId: 'mensagem-sintetica',
         provider: 'anthropic',
         model: null,
@@ -270,7 +338,7 @@ export class FakeAgentStore implements AgentStore {
         origin: changed ? 'platform' : 'agent',
         accountId: run.accountId,
         connectionId: 'conexao-sintetica',
-        conversationId: 'conversa-sintetica',
+        conversationId: run.conversationId,
       };
     },
   };

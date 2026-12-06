@@ -61,3 +61,71 @@ export async function lockDueRuns(
   );
   return rows.map((row) => ({ id: row.id as string, triggerAt: row.at as Date }));
 }
+
+/**
+ * Contato de conversa individual do selo vigente da conta (e dentro do prazo): conexão e número.
+ * Grupo, contato de outra conta, selado ou vencido: `undefined`.
+ */
+export async function directContact(
+  query: Query,
+  accountId: string,
+  contactId: string,
+  now: Date,
+): Promise<{ connectionId: string; number: string } | undefined> {
+  const { rows } = await query(
+    `SELECT c.id, ct.number
+     FROM connection c
+     JOIN conversation cv ON cv.connection_id = c.id AND cv.seal = c.seal AND cv.kind = 'direct'
+     JOIN contact ct ON ct.id = cv.contact_id
+     WHERE c.account_id = $1 AND ct.id = $2
+       AND cv.last_at > $3::timestamptz - c.retention_days * interval '1 day'
+     LIMIT 1`,
+    [accountId, contactId, now],
+  );
+  const row = rows[0];
+  return row ? { connectionId: row.id as string, number: row.number as string } : undefined;
+}
+
+/** Mensagem do contexto enviado ao provedor (FR-008). */
+export interface ContextRow {
+  at: Date;
+  origin: string;
+  kind: string;
+  text: string | null;
+}
+
+const WINDOW_MS = 24 * 60 * 60_000;
+
+/**
+ * Gatilho e mensagens da mesma conversa nas 24 h anteriores a ele (até 50, as mais novas). Mensagem da dona
+ * que não saiu (`sending`, `failed`, `unconfirmed`) não entra. Selo ou conversa mudados: `undefined`.
+ */
+export async function contextMessages(
+  query: Query,
+  triggerMessageId: string,
+): Promise<{ trigger: ContextRow; history: ContextRow[] } | undefined> {
+  const found = await query(
+    `SELECT m.conversation_id, m.at, m.origin, m.kind, m.text
+     FROM message m JOIN conversation cv ON cv.id = m.conversation_id AND cv.seal = m.seal
+     WHERE m.id = $1`,
+    [triggerMessageId],
+  );
+  const head = found.rows[0];
+  if (!head) return undefined;
+  const at = head.at as Date;
+  const { rows } = await query(
+    `SELECT m.at, m.origin, m.kind, m.text FROM message m
+     JOIN conversation cv ON cv.id = m.conversation_id AND cv.seal = m.seal
+     WHERE m.conversation_id = $1 AND m.id <> $2 AND m.at < $3 AND m.at >= $4
+       AND (m.origin = 'received' OR m.send_state IS NULL OR m.send_state = 'sent')
+     ORDER BY m.at DESC, m.id DESC LIMIT 50`,
+    [head.conversation_id, triggerMessageId, at, new Date(at.getTime() - WINDOW_MS)],
+  );
+  const row = (r: Record<string, unknown>): ContextRow => ({
+    at: r.at as Date,
+    origin: r.origin as string,
+    kind: r.kind as string,
+    text: (r.text as string | null) ?? null,
+  });
+  return { trigger: row(head), history: rows.map(row) };
+}

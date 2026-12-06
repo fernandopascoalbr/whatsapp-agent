@@ -38,6 +38,10 @@ export {
   type AgentRun,
   type AgentRunReason,
   type AgentRunState,
+  type DraftItem,
+  type ManualResult,
+  type RejectResult,
+  type RunItem,
   type AiProvider,
   type WindowRange,
 } from './agent.js';
@@ -49,6 +53,7 @@ export {
   type ConversationItem,
   type Cursor,
   type FinishSend,
+  type ContextRow,
   type Hooks,
   IMAGE_QUOTA_BYTES,
   type ImageRefusal,

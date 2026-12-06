@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { type InboxSettings, type InboxStore, CURRENT_ACCEPT_VERSION } from './inbox.js';
 import { sendStore } from './inbox-send-repository.js';
+import { contextMessages } from './inbox-agent-sql.js';
 import { purgeBatch, purgeExpired } from './inbox-purge.js';
 import { readContacts, readConversations, readImage, readMedia, readMessages } from './inbox-sql.js';
 import { lockAccess, transaction, type Use } from './transaction.js';
@@ -69,6 +70,10 @@ export const inboxStore = (use: Use): InboxStore => ({
       transaction(query, async () => {
         if (!(await lockAccess(query, access, now))) return false;
         await query('SELECT 1 FROM connection WHERE account_id = $1 FOR UPDATE', [accountId]);
+        // "Apagar tudo" leva as marcas de contato manual; rascunhos e registros caem com as mensagens.
+        await query('DELETE FROM contact_mark WHERE connection_id IN (SELECT id FROM connection WHERE account_id = $1)', [
+          accountId,
+        ]);
         await query(
           'UPDATE connection SET seal = seal + 1, erase_seal = seal + 1 WHERE account_id = $1',
           [accountId],
@@ -80,9 +85,12 @@ export const inboxStore = (use: Use): InboxStore => ({
   conversations: (accountId, page, now) => use((query) => readConversations(query, accountId, page, now)),
   messages: (accountId, conversationId, page, now) =>
     use((query) => readMessages(query, accountId, conversationId, page, now)),
-  contacts: (accountId, page, now) => use((query) => readContacts(query, accountId, page, now)),
+  contacts: (accountId, page, now, manualOnly) =>
+    use((query) => readContacts(query, accountId, page, now, manualOnly === true)),
   media: (accountId, kind, page, now) => use((query) => readMedia(query, accountId, kind, page, now)),
   image: (accountId, messageId, now) => use((query) => readImage(query, accountId, messageId, now)),
+
+  contextMessages: (triggerMessageId) => use((query) => contextMessages(query, triggerMessageId)),
 
   ...sendStore(use),
 

@@ -119,7 +119,7 @@ describe('envio do agente', () => {
     const t = setup();
     const run = t.agent.add({ dueAt: ago(1000), mode: 'approval' });
     await t.runner.tick();
-    expect(await t.drafts.approve(ACCOUNT, run.id, 'texto editado sintetico')).toEqual({ outcome: 'sent' });
+    expect(await t.drafts.approve(ACCOUNT, run.id, 'texto editado sintetico')).toMatchObject({ outcome: 'sent' });
     expect(t.begins[0]).toMatchObject({ key: run.id, origin: 'platform', text: 'texto editado sintetico' });
     expect(t.sentTexts).toEqual(['texto editado sintetico']);
   });
@@ -132,7 +132,7 @@ describe('envio do agente', () => {
     expect(await t.drafts.approve(ACCOUNT, run.id, 'a'.repeat(4097))).toEqual({ outcome: 'refused' });
     expect(await t.drafts.approve('outra-conta', run.id)).toEqual({ outcome: 'absent' });
     expect(run.state).toBe('draft');
-    expect(await t.drafts.approve(ACCOUNT, run.id, 'a'.repeat(4096))).toEqual({ outcome: 'sent' });
+    expect(await t.drafts.approve(ACCOUNT, run.id, 'a'.repeat(4096))).toMatchObject({ outcome: 'sent' });
   });
 
   it('aprovação de rascunho com 24 h: expired, sem envio', async () => {

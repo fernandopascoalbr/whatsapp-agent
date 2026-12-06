@@ -1,4 +1,6 @@
 /** Tipos do agente de IA (data-model da 006). Nenhum acesso ao banco aqui. */
+import type { Page, Paged } from './inbox.js';
+
 export type AiProvider = 'anthropic' | 'openai';
 export type AgentMode = 'approval' | 'automatic';
 export type AgentPausedReason = 'auth' | 'token_unreadable';
@@ -270,6 +272,28 @@ export interface AgentSettingsStore {
   resume(accountId: string, access: Buffer, now: Date): Promise<ConfigResult>;
 }
 
+/** Rascunho pendente de aprovação (sem nada além do necessário para a tela). */
+export interface DraftItem {
+  id: string;
+  conversationId: string;
+  text: string;
+  createdAt: Date;
+  expiresAt: Date;
+}
+
+/** Linha do registro: resultado por gatilho, nunca com texto (FR-016). */
+export interface RunItem {
+  id: string;
+  conversationId: string;
+  state: AgentRunState;
+  reason: AgentRunReason | null;
+  mode: AgentMode;
+  at: Date;
+}
+
+export type ManualResult = 'saved' | 'absent' | 'denied';
+export type RejectResult = 'rejected' | 'unavailable' | 'absent' | 'denied';
+
 export interface AgentStore {
   readonly gate: AgentGate;
   readonly credentials: AgentCredentialStore;
@@ -283,6 +307,17 @@ export interface AgentStore {
   recoverInterrupted(now: Date): Promise<number>;
   /** Rascunhos com 24 h ou mais viram `expired`. */
   expireDrafts(now: Date): Promise<number>;
+  /**
+   * Marca (`manual`) ou desmarca o contato de conversa individual da conexão, por número, e muda a regra
+   * na mesma transação. Idempotente. Contato inexistente, de grupo ou de outra conta: `absent`.
+   */
+  setManual(accountId: string, contactId: string, manual: boolean, access: Buffer, now: Date): Promise<ManualResult>;
+  /** Rascunhos `draft` vigentes da conexão (selo vigente, não vencidos), dos mais novos. */
+  listDrafts(accountId: string, page: Page, now: Date): Promise<Paged<DraftItem>>;
+  /** `draft` vira `rejected`; qualquer outro estado: `unavailable`; execução alheia ou inexistente: `absent`. */
+  reject(accountId: string, runId: string, access: Buffer, now: Date): Promise<RejectResult>;
+  /** Registro das execuções do selo vigente, das mais novas. */
+  listRuns(accountId: string, page: Page, now: Date): Promise<Paged<RunItem>>;
   /** Fim do envio: `dispatching` vira `sent` ou `failed` (`send_failed`). */
   settle(runId: string, outcome: 'sent' | 'failed', now: Date): Promise<void>;
 }

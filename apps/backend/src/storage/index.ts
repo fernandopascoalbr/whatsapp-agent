@@ -6,6 +6,17 @@ export type {
   Role,
   StoredAccount,
 } from './accounts.js';
+export type {
+  AgentConfig,
+  AgentDecision,
+  AgentMode,
+  AgentPausedReason,
+  AgentRun,
+  AgentRunReason,
+  AgentRunState,
+  AiProvider,
+  WindowRange,
+} from './agent.js';
 export type { ConnectionStore, Link, LinkState } from './connections.js';
 export {
   type BeginSend,

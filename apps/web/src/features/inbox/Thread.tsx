@@ -115,6 +115,7 @@ export function Thread({
                     )}
                     {message.origin === 'phone' && <Badge>{t('inbox.origin.phone')}</Badge>}
                     {message.origin === 'platform' && <Badge>{t('inbox.origin.platform')}</Badge>}
+                    {message.origin === 'agent' && <Badge>{t('inbox.origin.agent')}</Badge>}
                     <span>{formatDate(message.at)}</span>
                   </span>
                   <Body message={message} onFailure={onFailure} />

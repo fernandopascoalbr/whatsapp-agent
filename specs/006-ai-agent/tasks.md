@@ -105,10 +105,10 @@ description: "Tarefas da feature 006-ai-agent"
 
 **Teste independente**: testes de componente com API simulada e, no fim, `pnpm verify`.
 
-- [ ] T031 [US1] `apps/web/src/features/agent/api.ts` (rotas de contracts/http-api.md, `x-account-name`), `AgentPanel.tsx` com abas por estado local, cartão "Agente" no `Workspace`, catálogos en e es (textos da tela, códigos de erro novos, estados e motivos) e teste de completude de idiomas existente estendido (FR-019); teste do painel com API simulada
-- [ ] T032 [US1] Aba Provedores (`Providers.tsx`): campo de token que nunca é preenchido de volta, máscara, substituir e remover, aviso "chave ausente" quando `available = false`, estado `unreadable`, mensagens de recusa sem token; teste de que o valor digitado some do estado ao salvar e nunca aparece no DOM depois (US1.1 a US1.3)
-- [ ] T033 [US5] Aba Configuração (`Settings.tsx`): modelo (sugestão por provedor), provedor, modo (aprovação padrão), prompt com contador de 4.000, editor de horários por dia (até 3 faixas, fuso IANA com busca, validação igual à do backend), estado ligado ou pausado e motivo; teste dos caminhos inválidos (US5.1 a US5.3)
-- [ ] T034 [US1] [US7] Aviso de privacidade do agente e fluxo de ligar (`AgentNotice.tsx`): texto do FR-014 (dados, prompt, provedor, finalidade, custo e token da dona, resposta em nome dela, aviso de cancelamento durante a chamada), aceite versionado, faixa de pausa com botão "retomar", mudança de versão exige novo aceite; teste do fluxo (FR-014, US7.3)
+- [X] T031 [US1] `apps/web/src/features/agent/api.ts` (rotas de contracts/http-api.md, `x-account-name`), `AgentPanel.tsx` com abas por estado local, cartão "Agente" no `Workspace`, catálogos en e es (textos da tela, códigos de erro novos, estados e motivos) e teste de completude de idiomas existente estendido (FR-019); teste do painel com API simulada
+- [X] T032 [US1] Aba Provedores (`Providers.tsx`): campo de token que nunca é preenchido de volta, máscara, substituir e remover, aviso "chave ausente" quando `available = false`, estado `unreadable`, mensagens de recusa sem token; teste de que o valor digitado some do estado ao salvar e nunca aparece no DOM depois (US1.1 a US1.3)
+- [X] T033 [US5] Aba Configuração (`Settings.tsx`): modelo (sugestão por provedor), provedor, modo (aprovação padrão), prompt com contador de 4.000, editor de horários por dia (até 3 faixas, fuso IANA com busca, validação igual à do backend), estado ligado ou pausado e motivo; teste dos caminhos inválidos (US5.1 a US5.3)
+- [X] T034 [US1] [US7] Aviso de privacidade do agente e fluxo de ligar (`AgentNotice.tsx`): texto do FR-014 (dados, prompt, provedor, finalidade, custo e token da dona, resposta em nome dela, aviso de cancelamento durante a chamada), aceite versionado, faixa de pausa com botão "retomar", mudança de versão exige novo aceite; teste do fluxo (FR-014, US7.3)
 
 **Verificação da fase**: `pnpm verify` (código 0).
 

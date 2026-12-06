@@ -7,7 +7,7 @@ import type { MessageKey } from '../i18n';
  * próxima ação; o de uma consulta periódica (`access`, `session`, `renewal`, `notices`, `inbox`) sai quando
  * ela volta a ter sucesso.
  */
-const SOURCES = ['pair', 'action', 'access', 'session', 'renewal', 'notices', 'inbox', 'accounts'] as const;
+const SOURCES = ['pair', 'action', 'access', 'session', 'renewal', 'notices', 'inbox', 'agent', 'accounts'] as const;
 export type Source = (typeof SOURCES)[number];
 
 /** Códigos do backend que têm mensagem própria; os demais são falha genérica. */
@@ -29,6 +29,11 @@ const BY_CODE: Record<string, MessageKey> = {
   SESSION_NOT_CONNECTED: 'error.sessionNotConnected',
   SEND_KEY_REUSED: 'error.sendKeyReused',
   SEND_RATE_LIMIT: 'error.sendRateLimit',
+  AI_TOKEN_REJECTED: 'error.aiTokenRejected',
+  AI_PROVIDER_UNAVAILABLE: 'error.aiProviderUnavailable',
+  AI_KEY_MISSING: 'error.aiKeyMissing',
+  AGENT_NOT_READY: 'error.agentNotReady',
+  DRAFT_NOT_AVAILABLE: 'error.draftNotAvailable',
 };
 
 /** A mensagem de uma falha: a do código do backend ou a genérica. */

@@ -108,6 +108,28 @@ export function fakeBackend() {
       sealedAt: null as string | null,
       linkState: 'linked',
     },
+    agent: {
+      overview: {
+        noticeVersion: 1,
+        accepted: false,
+        enabled: false,
+        pausedReason: null as string | null,
+        provider: null as string | null,
+        model: null as string | null,
+        mode: 'approval',
+        prompt: null as string | null,
+        usingDefaultPrompt: true,
+        timezone: 'UTC',
+        windows: Array.from({ length: 7 }, () => [{ start: 0, end: 1440 }]),
+        defaults: { model: { anthropic: 'claude-test', openai: 'gpt-test' } },
+        pendingCount: 0,
+      },
+      available: true,
+      tokens: new Map<string, string>(),
+      unreadable: new Set<string>(),
+      tokenFailure: undefined as Response | undefined,
+      saveFailure: undefined as Response | undefined,
+    },
     calls: [] as {
       url: string;
       method: string;
@@ -121,6 +143,49 @@ export function fakeBackend() {
       backend.calls
         .filter((call) => call.url !== '/api/health')
         .map((call) => `${call.method} ${call.url}`),
+    agentRoute: (method: string, url: string, body: string) => {
+      const { agent } = backend;
+      const path = url.split('?')[0] as string;
+      const input = body ? (JSON.parse(body) as Record<string, unknown>) : {};
+      if (method === 'GET' && path === '/api/agent') return json(agent.overview);
+      if (method === 'PUT' && path === '/api/agent') {
+        if (agent.saveFailure) return agent.saveFailure.clone();
+        Object.assign(agent.overview, input, { usingDefaultPrompt: input.prompt == null });
+        return noContent();
+      }
+      if (method === 'POST' && path === '/api/agent/accept') {
+        if (input.version !== agent.overview.noticeVersion) return failure(409, 'ACCEPT_VERSION_OUTDATED');
+        agent.overview.accepted = true;
+        return noContent();
+      }
+      if (method === 'POST' && path === '/api/agent/resume') {
+        if (agent.unreadable.size > 0) return failure(409, 'AGENT_NOT_READY');
+        agent.overview.pausedReason = null;
+        return noContent();
+      }
+      if (method === 'GET' && path === '/api/agent/credentials') {
+        return json({
+          available: agent.available,
+          items: [...agent.tokens.keys()].map((provider) => ({
+            provider,
+            mask: '••••1234',
+            state: agent.unreadable.has(provider) ? 'unreadable' : 'ok',
+          })),
+        });
+      }
+      const credential = /^\/api\/agent\/credentials\/(anthropic|openai)$/.exec(path);
+      if (credential && method === 'PUT') {
+        if (agent.tokenFailure) return agent.tokenFailure.clone();
+        agent.tokens.set(credential[1] as string, String(input.token));
+        agent.unreadable.delete(credential[1] as string);
+        return noContent();
+      }
+      if (credential && method === 'DELETE') {
+        agent.tokens.delete(credential[1] as string);
+        return noContent();
+      }
+      return failure(404, 'NOT_FOUND');
+    },
     inboxRoute: (method: string, url: string, body: string) => {
       const { inbox } = backend;
       const path = url.split('?')[0] as string;
@@ -258,6 +323,7 @@ export function fakeBackend() {
       if (url.startsWith('/api/accounts') && own.role !== 'administrator') {
         return failure(403, 'FORBIDDEN');
       }
+      if (url.startsWith('/api/agent')) return backend.agentRoute(method, url, body);
       if (url.startsWith('/api/inbox')) return backend.inboxRoute(method, url, body);
       switch (route) {
         case 'GET /api/whatsapp/session': {

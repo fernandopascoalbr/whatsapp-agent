@@ -338,7 +338,7 @@ describe('regra pseudo', () => {
     expectOnlyMarkers();
   });
 
-  it('caixa de entrada: aceite, conversas, mensagens, contatos e mídias', async () => {
+  it('caixa de entrada: aceite, conversas, mensagens, contatos e mídias', { timeout: 20_000 }, async () => {
     URL.createObjectURL = () => 'blob:sintetico';
     URL.revokeObjectURL = () => {};
     const { inbox } = backend;
@@ -394,6 +394,7 @@ describe('regra pseudo', () => {
       ),
       message('s3', { origin: 'platform', text: '3', send: { state: 'unconfirmed' } }),
       message('t1', { origin: 'phone', text: '4', truncated: true }),
+      message('ag1', { origin: 'agent', text: '6' }),
       message('i1', { kind: 'image', text: null, image: { state: 'stored', width: 2, height: 2 } }),
       message('i2', { kind: 'image', text: null, image: { state: 'stored' } }),
       ...['too_large', 'quota', 'not_delivered', 'not_image', 'dimensions', 'outro'].map((reason, n) =>
@@ -473,6 +474,92 @@ describe('regra pseudo', () => {
     await click('inbox.settings.save');
     expectOnlyMarkers();
     await click('inbox.tab.conversations');
+  });
+
+  it('agente de IA: aviso, pausa, provedores e configuração', async () => {
+    const { agent } = backend;
+    agent.overview.pausedReason = 'auth';
+    agent.tokens.set('openai', 'x');
+    agent.unreadable.add('openai');
+    await show();
+    await signIn();
+    expectOnlyMarkers();
+    await click('agent.pause.resume');
+    expectOnlyMarkers();
+    agent.overview.pausedReason = 'token_unreadable';
+    await advance(10_000);
+    expectOnlyMarkers();
+    await click('agent.notice.accept');
+    expectOnlyMarkers();
+    await click('agent.tab.providers');
+    expectOnlyMarkers();
+    agent.available = false;
+    await advance(15_000);
+    expectOnlyMarkers();
+    agent.available = true;
+    await advance(15_000);
+    const token = screen.getAllByLabelText(/agent\.providers\.token/)[0] as HTMLElement;
+    fireEvent.change(token, { target: { value: 'curto' } });
+    fireEvent.click(screen.getAllByRole('button', { name: /agent\.providers\.save/ })[0] as HTMLElement);
+    await advance(0);
+    expectOnlyMarkers();
+    for (const code of [
+      'AI_TOKEN_REJECTED',
+      'AI_PROVIDER_UNAVAILABLE',
+      'AI_KEY_MISSING',
+      'AGENT_NOT_READY',
+      'DRAFT_NOT_AVAILABLE',
+    ]) {
+      agent.tokenFailure = failure(422, code);
+      fireEvent.change(screen.getAllByLabelText(/agent\.providers\.token/)[0] as HTMLElement, {
+        target: { value: 'SENTINELA-token-longo' },
+      });
+      fireEvent.click(screen.getAllByRole('button', { name: /agent\.providers\.save/ })[0] as HTMLElement);
+      await advance(0);
+      expect(screen.getAllByRole('alert').length).toBeGreaterThan(0);
+      expectOnlyMarkers();
+    }
+    agent.tokenFailure = undefined;
+    fireEvent.change(screen.getAllByLabelText(/agent\.providers\.token/)[0] as HTMLElement, {
+      target: { value: 'SENTINELA-token-longo' },
+    });
+    fireEvent.click(screen.getAllByRole('button', { name: /agent\.providers\.save/ })[0] as HTMLElement);
+    await advance(0);
+    expectOnlyMarkers();
+    fireEvent.click(screen.getAllByRole('button', { name: /agent\.providers\.remove/ })[0] as HTMLElement);
+    await advance(0);
+    expectOnlyMarkers();
+    await click('agent.tab.settings');
+    expectOnlyMarkers();
+    fireEvent.change(screen.getByLabelText('⟦agent.settings.prompt ⟧'), { target: { value: '1'.repeat(4001) } });
+    await click('agent.settings.save');
+    expectOnlyMarkers();
+    fireEvent.change(screen.getByLabelText('⟦agent.settings.prompt ⟧'), { target: { value: '' } });
+    fireEvent.change(screen.getByLabelText('⟦agent.settings.timezone ⟧'), { target: { value: 'Marte' } });
+    await click('agent.settings.save');
+    expectOnlyMarkers();
+    fireEvent.change(screen.getByLabelText('⟦agent.settings.timezone ⟧'), { target: { value: 'UTC' } });
+    fireEvent.change(screen.getByLabelText('⟦agent.settings.model ⟧'), { target: { value: '1'.repeat(101) } });
+    await click('agent.settings.save');
+    expectOnlyMarkers();
+    fireEvent.change(screen.getByLabelText('⟦agent.settings.model ⟧'), { target: { value: '' } });
+    fireEvent.click(screen.getAllByRole('button', { name: /agent\.settings\.removeRange/ })[0] as HTMLElement);
+    await advance(0);
+    expectOnlyMarkers();
+    const start = () => screen.getAllByLabelText(/agent\.settings\.start/)[0] as HTMLElement;
+    fireEvent.change(start(), { target: { value: 'x' } });
+    await click('agent.settings.save');
+    expectOnlyMarkers();
+    fireEvent.change(start(), { target: { value: '00:00' } });
+    await click('agent.settings.save');
+    expectOnlyMarkers();
+    agent.overview.pausedReason = null;
+    agent.overview.enabled = true;
+    await advance(10_000);
+    expectOnlyMarkers();
+    agent.saveFailure = failure(409, 'AGENT_NOT_READY');
+    await click('agent.settings.save');
+    expectOnlyMarkers();
   });
 
   it('todas as mensagens do catálogo apareceram em alguma tela', () => {

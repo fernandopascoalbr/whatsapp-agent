@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import type { AccountStore, AttemptState, StoredAccount } from './accounts.js';
 import { insertPreserved, lockPreserved } from './connections-repository.js';
 import type { Query } from './migrations/index.js';
-import { transaction, type Use } from './transaction.js';
+import { lockAccess, transaction, type Use } from './transaction.js';
 
 const COLUMNS = `account.id, account.name, account.password_hash, account.role, account.active,
   account.must_change_password, account.created_at`;
@@ -106,28 +106,45 @@ export const accountStore = (use: Use): AccountStore => ({
       }),
     ),
 
-  replacePassword: (id, hash, mustChange, attemptKey) =>
+  // Quem grava senha condicionada a um acesso trava a conta alvo e só depois o acesso, a ordem de
+  // quem desativa: as duas operações nunca esperam uma pela outra em círculo.
+  replacePassword: (id, hash, mustChange, attemptKey, requester) =>
     use((query) =>
       transaction(query, async () => {
-        await query(
-          'UPDATE account SET password_hash = $2, must_change_password = $3 WHERE id = $1',
+        if (requester) {
+          await query('SELECT 1 FROM account WHERE id = $1 FOR NO KEY UPDATE', [id]);
+          if (!(await lockAccess(query, requester.token, requester.now))) return false;
+        }
+        const { rows } = await query(
+          'UPDATE account SET password_hash = $2, must_change_password = $3 WHERE id = $1 RETURNING id',
           [id, hash, mustChange],
         );
         await query('DELETE FROM access WHERE account_id = $1', [id]);
         await lockAttempts(query, attemptKey);
         await query('DELETE FROM login_attempt WHERE name_key = $1', [attemptKey]);
+        return rows.length > 0;
       }),
     ),
 
-  changePassword: (id, expectedHash, hash, keep) =>
+  changePassword: (id, expectedHash, hash, keep, now) =>
     use((query) =>
       transaction(query, async () => {
-        const { rows } = await query(
-          `UPDATE account SET password_hash = $3, must_change_password = false
-           WHERE id = $1 AND password_hash = $2 AND active RETURNING id`,
-          [id, expectedHash, hash],
+        const account = await query(
+          `SELECT 1 FROM account WHERE id = $1 AND password_hash = $2 AND active
+           FOR NO KEY UPDATE`,
+          [id, expectedHash],
         );
-        if (rows.length === 0) return false;
+        if (account.rows.length === 0) return false;
+        const access = await query(
+          `SELECT 1 FROM access WHERE token_hash = $2 AND account_id = $1 AND expires_at > $3
+           FOR SHARE`,
+          [id, keep, now],
+        );
+        if (access.rows.length === 0) return false;
+        await query(
+          'UPDATE account SET password_hash = $2, must_change_password = false WHERE id = $1',
+          [id, hash],
+        );
         await query('DELETE FROM access WHERE account_id = $1 AND token_hash <> $2', [id, keep]);
         return true;
       }),

@@ -306,23 +306,23 @@ describe('contas sobre o PostgreSQL real', () => {
       const otherKey = attemptKey('outra', 'segredo sintético');
       await keep(accounts, KEY, block('bloqueado'));
       await keep(accounts, otherKey, block('bloqueado'));
-      await accounts.replacePassword(owner.id, 'scrypt$sintetico$2', false, KEY);
+      expect(await accounts.replacePassword(owner.id, 'scrypt$sintetico$2', false, KEY)).toBe(true);
       expect(await accounts.findAdministrator()).toEqual({ ...owner, passwordHash: 'scrypt$sintetico$2' });
       expect(await accounts.findAccess(token('um'), NOW)).toBeUndefined();
       expect(await accounts.findAccess(token('dois'), NOW)).toEqual(other);
       expect(await read(accounts, KEY)).toBeUndefined();
       expect(await read(accounts, otherKey)).toEqual(block('bloqueado'));
       expect(await opened(accounts, owner, 'tres')).toBe(false);
-      expect(await accounts.changePassword(owner.id, owner.passwordHash, 'scrypt$sintetico$3', token('um'))).toBe(false);
+      expect(await accounts.changePassword(owner.id, owner.passwordHash, 'scrypt$sintetico$3', token('um'), NOW)).toBe(false);
     });
 
     it('trocar a própria senha mantém o acesso em uso e apaga os demais', async () => {
       const accounts = await store();
       const owner = await created(accounts, account());
       for (const label of ['um', 'dois', 'tres']) await opened(accounts, owner, label);
-      expect(await accounts.changePassword(owner.id, 'scrypt$outro', 'scrypt$sintetico$2', token('um'))).toBe(false);
+      expect(await accounts.changePassword(owner.id, 'scrypt$outro', 'scrypt$sintetico$2', token('um'), NOW)).toBe(false);
       expect(await rowCount('access')).toBe(3);
-      expect(await accounts.changePassword(owner.id, owner.passwordHash, 'scrypt$sintetico$2', token('dois'))).toBe(true);
+      expect(await accounts.changePassword(owner.id, owner.passwordHash, 'scrypt$sintetico$2', token('dois'), NOW)).toBe(true);
       expect(await accounts.findAccess(token('dois'), NOW)).toEqual({
         ...owner,
         passwordHash: 'scrypt$sintetico$2',
@@ -336,7 +336,7 @@ describe('contas sobre o PostgreSQL real', () => {
       const owner = await created(accounts, account());
       await accounts.setActive(owner.id, false);
       expect(await opened(accounts, owner, 'um')).toBe(false);
-      expect(await accounts.changePassword(owner.id, owner.passwordHash, 'scrypt$sintetico$2', token('um'))).toBe(false);
+      expect(await accounts.changePassword(owner.id, owner.passwordHash, 'scrypt$sintetico$2', token('um'), NOW)).toBe(false);
       expect(await rowCount('access')).toBe(0);
     });
 
@@ -353,13 +353,171 @@ describe('contas sobre o PostgreSQL real', () => {
         await holder.query(`UPDATE account SET ${change} WHERE id = $1`, [owner.id]);
         await holder.query('DELETE FROM access WHERE account_id = $1', [owner.id]);
         const opening = opened(accounts, owner, 'um');
-        const changing = accounts.changePassword(owner.id, owner.passwordHash, 'scrypt$sintetico$2', token('um'));
+        const changing = accounts.changePassword(owner.id, owner.passwordHash, 'scrypt$sintetico$2', token('um'), NOW);
         await delay(500);
         await holder.query('COMMIT');
         expect(await Promise.all([opening, changing])).toEqual([false, false]);
         expect(await rowCount('access')).toBe(0);
       } finally {
         await holder.end();
+      }
+    });
+  });
+
+  describe('senha condicionada ao acesso (FR-012, US4.6)', () => {
+    const NEXT = 'scrypt$sintetico$2';
+
+    /** Tudo o que uma gravação de senha poderia tocar. */
+    const snapshot = async () =>
+      Promise.all(
+        [
+          'SELECT * FROM account ORDER BY name',
+          'SELECT * FROM access ORDER BY token_hash',
+          'SELECT * FROM login_attempt ORDER BY name_key',
+        ].map(async (sql) => (await admin.query(sql)).rows),
+      );
+
+    for (const [title, end, at] of [
+      ['saída', (a: Store) => a.endAccess(token('um')), NOW],
+      ['expiração', async () => {}, later(8 * HOUR)],
+      [
+        'desativação seguida de reativação',
+        async (a: Store, owner: StoredAccount) => {
+          await a.setActive(owner.id, false);
+          await a.setActive(owner.id, true);
+        },
+        NOW,
+      ],
+      [
+        'redefinição',
+        async (a: Store, owner: StoredAccount) => {
+          await a.replacePassword(owner.id, owner.passwordHash, true, KEY);
+        },
+        NOW,
+      ],
+    ] as const) {
+      it(`trocar a própria senha é recusado depois de ${title}, sem apagar acesso algum`, async () => {
+        const accounts = await store();
+        const owner = await created(accounts, account());
+        await opened(accounts, owner, 'um');
+        await end(accounts, owner);
+        // Outro acesso da mesma conta, ainda válido no instante da troca.
+        await accounts.openAccess(owner.id, owner.passwordHash, token('outro'), NOW, later(9 * HOUR));
+        const before = await snapshot();
+        expect(await accounts.changePassword(owner.id, owner.passwordHash, NEXT, token('um'), at)).toBe(false);
+        expect(await snapshot()).toEqual(before);
+      });
+    }
+
+    it('o acesso mantido tem de ser da própria conta', async () => {
+      const accounts = await store();
+      const owner = await created(accounts, account());
+      const other = await created(accounts, account({ name: 'outra' }));
+      await opened(accounts, owner, 'um');
+      await opened(accounts, other, 'dois');
+      const before = await snapshot();
+      expect(await accounts.changePassword(owner.id, owner.passwordHash, NEXT, token('dois'), NOW)).toBe(false);
+      expect(await snapshot()).toEqual(before);
+    });
+
+    /** Outra transação encerra o acesso e só confirma depois de a operação estar à espera. */
+    async function whileEnding<T>(label: string, operation: () => Promise<T>): Promise<T> {
+      const holder = new pg.Client(connection);
+      await holder.connect();
+      try {
+        await holder.query('BEGIN');
+        await holder.query('DELETE FROM access WHERE token_hash = $1', [token(label)]);
+        let done = false;
+        const pending = operation().finally(() => (done = true));
+        await delay(500);
+        expect(done).toBe(false);
+        await holder.query('COMMIT');
+        return await pending;
+      } finally {
+        await holder.end();
+      }
+    }
+
+    it('uma saída em curso prevalece sobre a troca da própria senha', async () => {
+      const accounts = await store();
+      const owner = await created(accounts, account());
+      await opened(accounts, owner, 'um');
+      await opened(accounts, owner, 'dois');
+      const changed = await whileEnding('um', () =>
+        accounts.changePassword(owner.id, owner.passwordHash, NEXT, token('um'), NOW),
+      );
+      expect(changed).toBe(false);
+      expect((await accounts.findByName(owner.name))?.passwordHash).toBe(owner.passwordHash);
+      expect(await accounts.findAccess(token('dois'), NOW)).toBeDefined();
+    });
+
+    async function resetting() {
+      const accounts = await store();
+      const boss = await created(accounts, administrator());
+      const target = await created(accounts, account());
+      await opened(accounts, boss, 'chefe');
+      await opened(accounts, target, 'um');
+      await keep(accounts, KEY, block('bloqueado'));
+      const reset = (now = NOW) =>
+        accounts.replacePassword(target.id, NEXT, true, KEY, { token: token('chefe'), now });
+      return { accounts, boss, target, reset };
+    }
+
+    it('redefinir com o acesso de quem pede válido grava a senha e encerra os acessos do alvo', async () => {
+      const { accounts, target, reset } = await resetting();
+      expect(await reset()).toBe(true);
+      expect(await accounts.findByName(target.name)).toEqual({ ...target, passwordHash: NEXT });
+      expect(await accounts.findAccess(token('um'), NOW)).toBeUndefined();
+      expect(await accounts.findAccess(token('chefe'), NOW)).toBeDefined();
+      expect(await read(accounts, KEY)).toBeUndefined();
+    });
+
+    it.each(['encerrado', 'expirado'])(
+      'redefinir com o acesso de quem pede %s não muda senha, acessos nem bloqueio',
+      async (case_) => {
+        const { accounts, reset } = await resetting();
+        if (case_ === 'encerrado') await accounts.endAccess(token('chefe'));
+        const before = await snapshot();
+        expect(await reset(case_ === 'expirado' ? later(8 * HOUR) : NOW)).toBe(false);
+        expect(await snapshot()).toEqual(before);
+      },
+    );
+
+    it('uma saída em curso de quem pede prevalece sobre a redefinição', async () => {
+      const { accounts, target, reset } = await resetting();
+      expect(await whileEnding('chefe', () => reset())).toBe(false);
+      expect(await accounts.findByName(target.name)).toEqual(target);
+      expect(await accounts.findAccess(token('um'), NOW)).toBeDefined();
+      expect(await read(accounts, KEY)).toBeDefined();
+    });
+
+    it('sem quem pede (comando do administrador), grava mesmo sem acesso algum', async () => {
+      const { accounts, boss } = await resetting();
+      await accounts.endAccess(token('chefe'));
+      expect(await accounts.replacePassword(boss.id, NEXT, false, KEY)).toBe(true);
+      expect((await accounts.findAdministrator())?.passwordHash).toBe(NEXT);
+    });
+
+    it('nenhum impasse com desativação concorrente', async () => {
+      const [first, second] = [await store(), await store()];
+      await created(first, administrator());
+      const boss = (await first.findAdministrator()) as StoredAccount;
+      await opened(first, boss, 'chefe');
+      const target = await created(first, account());
+      let hash = target.passwordHash;
+      for (let round = 0; round < 30; round += 1) {
+        await first.setActive(target.id, true);
+        await first.openAccess(target.id, hash, token(`volta.${round}`), NOW, later(HOUR));
+        const next = `scrypt$sintetico$troca${round}`;
+        const results = await Promise.all([
+          first.changePassword(target.id, hash, next, token(`volta.${round}`), NOW),
+          second.replacePassword(target.id, next, true, KEY, { token: token('chefe'), now: NOW }),
+          second.setActive(target.id, false),
+        ]);
+        expect(results[1]).toBe(true);
+        hash = next;
+        expect((await first.findByName(target.name))?.active).toBe(false);
+        expect(await rowCount('access')).toBe(1);
       }
     });
   });
@@ -471,7 +629,8 @@ describe('contas sobre o PostgreSQL real', () => {
       () => accounts.create(account()),
       () => accounts.setActive(id, false),
       () => accounts.replacePassword(id, 'x', false, KEY),
-      () => accounts.changePassword(id, 'x', 'y', KEY),
+      () => accounts.changePassword(id, 'x', 'y', KEY, NOW),
+      () => accounts.replacePassword(id, 'x', false, KEY, { token: KEY, now: NOW }),
       () => accounts.openAccess(id, 'x', KEY, NOW, NOW),
       () => accounts.findAccess(KEY, NOW),
       () => accounts.endAccess(KEY),

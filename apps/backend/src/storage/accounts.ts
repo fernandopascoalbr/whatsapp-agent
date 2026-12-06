@@ -39,13 +39,28 @@ export interface AccountStore {
   create(account: NewAccount): Promise<'created' | 'name-in-use' | 'administrator-exists'>;
   /** Desativar apaga os acessos. */
   setActive(id: string, active: boolean): Promise<void>;
-  /** Grava senha e marca; apaga os acessos e o controle de tentativas, em uma transação. */
-  replacePassword(id: string, hash: string, mustChange: boolean, attemptKey: Buffer): Promise<void>;
   /**
-   * Troca pela própria pessoa, só se a conta está ativa e o hash ainda é o conferido: mantém o
-   * acesso `keep` e apaga os demais.
+   * Grava senha e marca; apaga os acessos e o controle de tentativas, em uma transação. Com
+   * `requester`, só se o acesso de quem pede ainda vale. `false`: nada mudou.
    */
-  changePassword(id: string, expectedHash: string, hash: string, keep: Buffer): Promise<boolean>;
+  replacePassword(
+    id: string,
+    hash: string,
+    mustChange: boolean,
+    attemptKey: Buffer,
+    requester?: { token: Buffer; now: Date },
+  ): Promise<boolean>;
+  /**
+   * Troca pela própria pessoa, só se a conta está ativa, o hash ainda é o conferido e o acesso
+   * `keep` ainda é dela e não expirou em `now`: mantém esse acesso e apaga os demais.
+   */
+  changePassword(
+    id: string,
+    expectedHash: string,
+    hash: string,
+    keep: Buffer,
+    now: Date,
+  ): Promise<boolean>;
   /** Só se a conta está ativa e o hash ainda é o conferido. */
   openAccess(
     id: string,

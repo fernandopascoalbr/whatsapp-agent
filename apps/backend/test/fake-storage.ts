@@ -3,7 +3,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { FakeAccounts } from './fake-accounts.js';
 import { FakeConnections } from './fake-connections.js';
 import { FakeInbox } from './fake-inbox.js';
-import type { AgentStore } from '../src/storage/agent.js';
+import { FakeAgentStore } from './fake-agent.js';
 import type { InboundMessage, RecordResult } from '../src/storage/index.js';
 import {
   type Notices,
@@ -30,14 +30,8 @@ export class FakeStorage implements Storage {
     (id, now) => this.connections.reactivated(id, now),
     (id, at) => this.connections.sealed(id, at),
   );
-  /** O serializador do agente só existe no PostgreSQL real; o executor simulado nasce na T014. */
-  readonly agent: AgentStore = {
-    gate: {
-      beginCall: () => Promise.reject(new Error('agente simulado: ver fake-agent.ts')),
-      finishCall: () => Promise.reject(new Error('agente simulado: ver fake-agent.ts')),
-      beginDispatch: () => Promise.reject(new Error('agente simulado: ver fake-agent.ts')),
-    },
-  };
+  /** Agente em memória (`fake-agent.ts`); as regras de FR-005 são provadas no PostgreSQL real. */
+  readonly agent = new FakeAgentStore();
   /** Conteúdo da caixa de entrada em memória. */
   readonly inbox = new FakeInbox();
   /** Conexões e avisos em memória; também responde pela caixa de entrada. */

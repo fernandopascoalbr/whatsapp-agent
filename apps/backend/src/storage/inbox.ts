@@ -129,6 +129,8 @@ export interface BeginSend {
   key: string;
   text: string;
   now: Date;
+  /** Origem da linha: `agent` para a resposta automática; a aprovação editada e o envio manual são `platform`. */
+  origin?: 'agent' | 'platform';
   /**
    * Chamada só quando uma linha nova seria criada (repetição de chave, conversa ausente e grupo não
    * chegam aqui); `false` recusa por limite.

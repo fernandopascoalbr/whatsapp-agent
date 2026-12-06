@@ -96,7 +96,7 @@ export async function adoptable(
 ): Promise<string | undefined> {
   const { rows } = await query(
     `SELECT m.id FROM message m
-     WHERE m.connection_id = $1 AND m.seal = $2 AND m.conversation_id = $3 AND m.origin = 'platform'
+     WHERE m.connection_id = $1 AND m.seal = $2 AND m.conversation_id = $3 AND m.origin IN ('platform', 'agent')
        AND m.send_state = 'unconfirmed' AND m.external_id IS NULL AND m.text = $4 AND m.at >= $5
      ORDER BY m.at, m.id LIMIT 1 FOR UPDATE`,
     [connectionId, seal, conversationId, text, new Date(now.getTime() - maxAgeMs)],

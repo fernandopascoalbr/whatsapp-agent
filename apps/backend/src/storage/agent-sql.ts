@@ -1,4 +1,5 @@
 /** Único lugar com `FROM agent`, `agent_run`, `ai_credential` e `contact_mark` do serializador. */
+import { randomUUID } from 'node:crypto';
 import { AGENT_NOTICE_VERSION, type AgentRun, type AgentRunReason, type AgentRunState } from './agent.js';
 import { CURRENT_ACCEPT_VERSION } from './inbox.js';
 import type { Query } from './migrations/index.js';
@@ -186,4 +187,83 @@ export async function startDispatch(
        decision = COALESCE($4, decision), updated_at = $2 WHERE id = $1`,
     [runId, now, text, decision],
   );
+}
+
+/** Espera entre a última mensagem do contato e a avaliação (FR-007). */
+export const TRIGGER_DELAY_MS = 10_000;
+
+/**
+ * Gatilho (FR-007): upsert da execução `waiting` da conversa, com o gatilho na última mensagem e o prazo
+ * empurrado. Sem agente `enabled` na conexão, nada acontece. Chamada na transação travada da coleta.
+ */
+export async function scheduleTrigger(
+  query: Query,
+  connectionId: string,
+  seal: number,
+  conversationId: string,
+  messageId: string,
+  now: Date,
+): Promise<void> {
+  await query(
+    `INSERT INTO agent_run (id, connection_id, conversation_id, trigger_message_id, seal, state, mode,
+       due_at, created_at, updated_at)
+     SELECT $1, $2, $3, $4, $5, 'waiting', a.mode, $6, $7, $7 FROM agent a
+     WHERE a.connection_id = $2 AND a.enabled
+     ON CONFLICT (conversation_id) WHERE state = 'waiting' DO UPDATE
+       SET trigger_message_id = EXCLUDED.trigger_message_id, due_at = EXCLUDED.due_at,
+         mode = EXCLUDED.mode, updated_at = EXCLUDED.updated_at`,
+    [randomUUID(), connectionId, conversationId, messageId, seal, new Date(now.getTime() + TRIGGER_DELAY_MS), now],
+  );
+}
+
+/** Rascunhos pendentes da conversa ficam obsoletos (FR-021, FR-022). */
+export async function obsoleteDrafts(
+  query: Query,
+  conversationId: string,
+  now: Date,
+  reason: AgentRunReason,
+): Promise<void> {
+  await query(
+    `UPDATE agent_run SET state = 'obsolete', reason = $3, updated_at = $2
+     WHERE conversation_id = $1 AND state = 'draft'`,
+    [conversationId, now, reason],
+  );
+}
+
+/** A dona respondeu por fora do agente: rascunho obsoleto e execução `waiting` cancelada (FR-022). */
+export async function ownerTookOver(query: Query, conversationId: string, now: Date): Promise<void> {
+  await obsoleteDrafts(query, conversationId, now, 'owner_replied');
+  await query(
+    `UPDATE agent_run SET state = 'cancelled', reason = 'owner_replied', updated_at = $2
+     WHERE conversation_id = $1 AND state = 'waiting'`,
+    [conversationId, now],
+  );
+}
+
+/**
+ * Mudança de regra que invalida tudo o que está pendente na conexão (desligar, pausar, trocar de
+ * provedor, remover token, perder aceite): rascunhos obsoletos. Na transação que trava a conexão.
+ */
+export async function obsoleteConnectionDrafts(
+  query: Query,
+  connectionId: string,
+  now: Date,
+  reason: AgentRunReason,
+): Promise<void> {
+  await query(
+    `UPDATE agent_run SET state = 'obsolete', reason = $3, updated_at = $2
+     WHERE connection_id = $1 AND state = 'draft'`,
+    [connectionId, now, reason],
+  );
+}
+
+/** Pausa por token recusado (FR-009): na transação que travou a conexão. */
+export async function pauseForAuth(query: Query, connectionId: string, now: Date): Promise<void> {
+  await query(
+    `UPDATE agent SET paused_reason = 'auth', updated_at = $2
+     WHERE connection_id = $1 AND paused_reason IS NULL`,
+    [connectionId, now],
+  );
+  await bumpRuleVersion(query, connectionId);
+  await obsoleteConnectionDrafts(query, connectionId, now, 'paused');
 }

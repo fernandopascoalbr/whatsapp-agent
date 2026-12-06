@@ -58,7 +58,7 @@ export interface FakeMessage {
   seal: number;
   externalId: string | null;
   at: Date;
-  origin: 'received' | 'phone' | 'platform';
+  origin: 'received' | 'phone' | 'platform' | 'agent';
   kind: string;
   text: string | null;
   textTruncated: boolean;
@@ -321,7 +321,7 @@ export class FakeInbox implements InboxStore {
           (item) =>
             mine(item) &&
             item.conversationId === conversation.id &&
-            item.origin === 'platform' &&
+            (item.origin === 'platform' || item.origin === 'agent') &&
             item.sendState === 'unconfirmed' &&
             item.externalId === null &&
             item.text === message.text &&
@@ -381,7 +381,7 @@ export class FakeInbox implements InboxStore {
     if (!input.allow()) return { outcome: 'limited' };
     const row: FakeMessage = {
       id: randomUUID(), connection, conversationId: thread.id, seal: settings.seal, externalId: null,
-      at: input.now, origin: 'platform', kind: 'text', text: input.text, textTruncated: false,
+      at: input.now, origin: input.origin ?? 'platform', kind: 'text', text: input.text, textTruncated: false,
       authorName: null, authorNumber: null, mediaBytes: null, mediaState: null, mediaReason: null,
       imageMime: null, imageBytes: null, imageWidth: null, imageHeight: null, image: null,
       sendState: 'sending', sendError: null, sendKey: input.key, sendKeyAt: input.now,

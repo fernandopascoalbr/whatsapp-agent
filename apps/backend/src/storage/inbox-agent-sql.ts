@@ -46,3 +46,18 @@ export async function ownerMessagesAfter(
   );
   return rows.map((row) => ({ sendKey: (row.send_key as string | null) ?? null }));
 }
+
+/** Execuções vencidas, travadas com `SKIP LOCKED`, e a hora do gatilho de cada uma. */
+export async function lockDueRuns(
+  query: Query,
+  now: Date,
+  limit: number,
+): Promise<{ id: string; triggerAt: Date }[]> {
+  const { rows } = await query(
+    `SELECT r.id, m.at FROM agent_run r JOIN message m ON m.id = r.trigger_message_id
+     WHERE r.state = 'waiting' AND r.due_at <= $1 ORDER BY r.due_at LIMIT $2
+     FOR UPDATE OF r SKIP LOCKED`,
+    [now, limit],
+  );
+  return rows.map((row) => ({ id: row.id as string, triggerAt: row.at as Date }));
+}

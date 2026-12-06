@@ -6,9 +6,9 @@ import pg from 'pg';
 import { bumpRuleVersion, lockConnection } from '../src/storage/agent-sql.js';
 import type { BeginCallResult, FinishCallResult, BeginDispatchResult } from '../src/storage/agent.js';
 import type { PostgresStorage } from '../src/storage/postgres-storage.js';
-import { connection, HOUR, later, NOW, Pauses, useInbox } from './inbox-harness.js';
+import { connection, direct, HOUR, later, LINK, NOW, Pauses, useInbox } from './inbox-harness.js';
 
-export { HOUR, later, NOW, Pauses, useInbox };
+export { direct, HOUR, later, LINK, NOW, Pauses, useInbox };
 export type Sql = (sql: string, values?: unknown[]) => Promise<{ rows: Record<string, unknown>[] }>;
 
 export const ALL_DAY = JSON.stringify(
@@ -174,6 +174,7 @@ async function buildScenario(t: Inbox, storage: PostgresStorage, options: Scenar
 
     return {
       storage,
+      linkName: session.name,
       accountId,
       connectionId,
       conversationId,
@@ -252,5 +253,26 @@ export function useAgent(prefix: string) {
     return { begin, finish, dispatch };
   }
 
-  return { ...t, scenario, changes, drive };
+  /** Conexão vinculada com agente ligado e token, sem mensagens: o gatilho nasce da coleta (T012). */
+  async function armed(storage: PostgresStorage, mode: 'approval' | 'automatic' = 'automatic', enabled = true) {
+    const session = await t.linked(storage);
+    const connectionId = (await t.rows('SELECT id FROM connection WHERE account_id = $1', [session.owner.id]))[0]
+      ?.id as string;
+    await t.admin().query(
+      `INSERT INTO agent (connection_id, enabled, provider, model, mode, timezone, windows,
+         accepted_version, accepted_at, active_from, rule_version, updated_at)
+       VALUES ($1, $5, 'anthropic', 'modelo-sintetico', $2, 'UTC', $3::jsonb, 1, $4, $4, 0, $4)`,
+      [connectionId, mode, ALL_DAY, NOW, enabled],
+    );
+    await t.admin().query(
+      `INSERT INTO ai_credential (account_id, provider, secret, mask, created_at)
+       VALUES ($1, 'anthropic', '\\x00', '••••0000', $2)`,
+      [session.owner.id, NOW],
+    );
+    const runs = () =>
+      t.rows('SELECT id, state, reason, trigger_message_id, due_at, mode FROM agent_run ORDER BY created_at, id');
+    return { ...session, accountId: session.owner.id, connectionId, runs };
+  }
+
+  return { ...t, scenario, changes, drive, armed };
 }

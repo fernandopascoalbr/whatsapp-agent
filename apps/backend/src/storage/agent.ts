@@ -205,9 +205,26 @@ export type BeginDispatchResult =
 export interface AgentGate {
   beginCall(runId: string, now: Date): Promise<BeginCallResult>;
   finishCall(runId: string, result: CallOutcome, now: Date): Promise<FinishCallResult>;
-  beginDispatch(runId: string, now: Date, edited?: string): Promise<BeginDispatchResult>;
+  /** `accountId` presente: execução de outra conta é `absent`, antes de qualquer mudança. */
+  beginDispatch(runId: string, now: Date, edited?: string, accountId?: string): Promise<BeginDispatchResult>;
 }
+
+/** Gatilho velho demais (mais de 10 min) não é respondido (FR-007). */
+export const STALE_MS = 10 * 60_000;
+/** `calling` há mais que isto no reinício: o processo caiu no meio da chamada. */
+export const INTERRUPTED_MS = 60_000;
 
 export interface AgentStore {
   readonly gate: AgentGate;
+  /**
+   * Execuções vencidas, reivindicadas com `FOR UPDATE SKIP LOCKED` (dois executores nunca pegam a mesma);
+   * as de gatilho com mais de 10 min viram `ignored` (`stale`) aqui e não voltam. O estado das demais não muda.
+   */
+  claimDue(now: Date, limit: number): Promise<string[]>;
+  /** `calling` há mais de 60 s vira `failed` (`interrupted`) e continua contando nos tetos. */
+  recoverInterrupted(now: Date): Promise<number>;
+  /** Rascunhos com 24 h ou mais viram `expired`. */
+  expireDrafts(now: Date): Promise<number>;
+  /** Fim do envio: `dispatching` vira `sent` ou `failed` (`send_failed`). */
+  settle(runId: string, outcome: 'sent' | 'failed', now: Date): Promise<void>;
 }

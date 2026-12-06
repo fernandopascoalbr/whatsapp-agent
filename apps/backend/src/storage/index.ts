@@ -9,6 +9,10 @@ export type {
 export { type Evaluation, evaluate, insideWindow, isValidTimezone, parseWindows } from './agent-rules.js';
 export {
   AGENT_NOTICE_VERSION,
+  INTERRUPTED_MS,
+  STALE_MS,
+  type CallStart,
+  type DispatchStart,
   LIMIT_PER_CONNECTION,
   LIMIT_PER_CONVERSATION,
   RULE_REASONS,

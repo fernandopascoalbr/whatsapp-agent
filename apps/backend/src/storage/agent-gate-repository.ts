@@ -17,6 +17,7 @@ import {
   loadAgent,
   loadRun,
   lockConnection,
+  pauseForAuth,
   setState,
   startCall,
   startDispatch,
@@ -151,6 +152,11 @@ export const agentGate = (use: Use, hooks: () => Hooks | undefined): AgentGate =
         await hooks()?.at('agent:finish:locked');
         const { run, agent, snapshot } = locked;
         if (!result.ok) {
+          // Token recusado: pausa o agente, na mesma transação e sob a mesma trava (FR-009). Se a regra
+          // mudou durante a chamada (token trocado), a recusa é do token antigo e não pausa.
+          if (result.reason === 'auth' && agent && agent.ruleVersion === run.ruleVersionAtCall) {
+            await pauseForAuth(query, run.connectionId, now);
+          }
           await setState(query, runId, now, 'failed', result.reason);
           await hooks()?.at('agent:finish:commit');
           return { outcome: 'failed', reason: result.reason };
@@ -183,7 +189,7 @@ export const agentGate = (use: Use, hooks: () => Hooks | undefined): AgentGate =
       }),
     ),
 
-  beginDispatch: (runId, now, edited) =>
+  beginDispatch: (runId, now, edited, accountId) =>
     use((query) =>
       transaction(query, async () => {
         const first = await loadRun(query, runId);
@@ -193,6 +199,7 @@ export const agentGate = (use: Use, hooks: () => Hooks | undefined): AgentGate =
         if (!locked) return { outcome: 'absent' };
         await hooks()?.at('agent:dispatch:locked');
         const { run, agent, snapshot, connection } = locked;
+        if (accountId !== undefined && connection.accountId !== accountId) return { outcome: 'absent' };
         // A segunda aprovação em paralelo espera a trava e vê `dispatching` aqui.
         if (run.state !== 'calling' && run.state !== 'draft') return { outcome: 'refused' };
         const draft = run.state === 'draft';

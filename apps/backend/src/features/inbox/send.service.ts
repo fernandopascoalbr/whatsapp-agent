@@ -2,7 +2,7 @@ import { Inject, Injectable } from '@nestjs/common';
 import { EvolutionClient, IntegrationError } from '../../integrations/evolution/index.js';
 import { ApiException } from '../../shared/safe-exception.filter.js';
 import { type MessageItem, type SendStart, STORAGE, type Storage } from '../../storage/index.js';
-import { SendLimiter } from './send-limiter.js';
+import { SendLimiter } from '../../shared/send-limiter.js';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 export const MAX_TEXT = 4096;

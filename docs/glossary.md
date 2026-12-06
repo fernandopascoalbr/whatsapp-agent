@@ -1,0 +1,78 @@
+# Glossário da interface
+
+Um termo em inglês e um em espanhol para cada conceito que a interface mostra ou anuncia. Toda
+mensagem dos catálogos (`apps/web/src/shared/i18n/messages/en.ts` e `es.ts`) que citar um destes
+conceitos usa o termo registrado aqui, conferido na revisão antes do merge e na revisão humana de
+[validação final](validacao-final.md).
+
+Maiúsculas iniciais e a concordância de gênero e número seguem a frase.
+
+## Conceitos
+
+| Conceito | en | es |
+|---|---|---|
+| backend | Backend | Backend |
+| integração de WhatsApp | WhatsApp integration | Integración de WhatsApp |
+| armazenamento | Storage | Almacenamiento |
+| conta | Account | Cuenta |
+| nome de acesso | Access name | Nombre de acceso |
+| senha | Password | Contraseña |
+| senha provisória | Provisional password | Contraseña provisional |
+| administrador | Administrator | Administrador |
+| conta comum | Common account | Cuenta común |
+| papel (da conta) | Role | Rol |
+| gestão de contas | Account management | Gestión de cuentas |
+| acesso (entrada em vigor de uma conta) | Access | Acceso |
+| tentativa (de entrar ou de conferir a senha) | Attempt | Intento |
+| sessão | Session | Sesión |
+| pareamento / parear | Pairing / Pair | Emparejamiento / Emparejar |
+| QR code | QR code | Código QR |
+| aviso | Notification | Notificación |
+| conexão (de WhatsApp de uma conta) | Connection | Conexión |
+| vínculo (nome da instância da conexão) | Link | Vínculo |
+| resíduo (instância sem vínculo vigente) | Leftover instance | Instancia residual |
+
+## Estados
+
+| Estado | en | es |
+|---|---|---|
+| verificando | checking | comprobando |
+| disponível | available | disponible |
+| indisponível | unavailable | no disponible |
+| não autenticada (integração) | not authenticated | no autenticada |
+| desconhecido | unknown | desconocido |
+| conectado | connected | conectado |
+| conectando | connecting | conectando |
+| não conectado | not connected | no conectado |
+| integração indisponível (sessão) | WhatsApp integration unavailable | Integración de WhatsApp no disponible |
+| ativa (conta) | active | activa |
+| desativada (conta) | disabled | desactivada |
+
+## Ações
+
+| Ação | en | es |
+|---|---|---|
+| entrar | Sign in | Entrar |
+| sair | Sign out | Salir |
+| desconectar | Disconnect | Desconectar |
+| trocar a senha | Change password | Cambiar contraseña |
+| criar conta | Create account | Crear cuenta |
+| desativar | Deactivate | Desactivar |
+| reativar | Reactivate | Reactivar |
+| confirmar a redefinição | Confirm and set password | Confirmar y definir contraseña |
+| cancelar | Cancel | Cancelar |
+| informação de privacidade (antes de parear) | Before you pair | Antes de emparejar |
+
+## Tipos de aviso
+
+| Tipo recebido | en | es |
+|---|---|---|
+| `messages.upsert` | New messages | Mensajes nuevos |
+| `connection.update` | Connection changes | Cambios de conexión |
+| `other` | Other | Otros |
+| tipo que a interface não conhece | unknown | desconocido |
+
+## Fora do catálogo
+
+O nome do produto "WhatsApp Agent", os nomes dos idiomas no seletor ("English" e "Español") e os
+dados exibidos (datas, horas e quantidades, formatados pelo idioma ativo).

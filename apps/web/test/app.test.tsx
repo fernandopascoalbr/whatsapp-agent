@@ -1,6 +1,7 @@
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { App } from '../src/App';
+import { App } from '../src/app/App';
+import { renderIn } from './render';
 
 describe('página inicial', () => {
   // Nenhum teste sai da máquina: as chamadas ficam pendentes.
@@ -11,7 +12,7 @@ describe('página inicial', () => {
   });
 
   it('exibe o título do projeto', () => {
-    render(<App />);
+    renderIn('en', <App />);
     expect(screen.getByRole('heading', { level: 1, name: 'WhatsApp Agent' })).toBeTruthy();
   });
 });

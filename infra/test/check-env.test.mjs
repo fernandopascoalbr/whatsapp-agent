@@ -3,7 +3,11 @@ import { describe, it } from 'node:test';
 
 import { findViolations, runCheckEnv } from '../scripts/check-env.mjs';
 
-const mount = (source, target) => ({ type: 'volume', source, target, volume: {} });
+const mount = (source, target, extra = {}) => ({ type: 'volume', source, target, volume: {}, ...extra });
+
+// Valores sintéticos: a conferência os identifica nas partes que podem recebê-los.
+const POSTGRES = 'SENTINELA-postgres';
+const APPDB = 'SENTINELA-appdb';
 
 /** Configuração sintética conforme o plan, no formato de `docker compose config --format json`. */
 function valid() {
@@ -16,8 +20,15 @@ function valid() {
       },
       backend: {
         build: { dockerfile: 'apps/backend/Dockerfile', target: 'runtime' },
-        networks: { edge: null, integration: null },
-        volumes: [mount('backend_data', '/data')],
+        networks: { edge: null, integration: null, storage: null },
+        volumes: [mount('backend_data', '/data', { read_only: true })],
+        environment: { APP_DB_PASSWORD: APPDB, APP_DB_HOST: 'appdb' },
+      },
+      appdb: {
+        build: { dockerfile: 'infra/appdb/Dockerfile' },
+        networks: { storage: null },
+        volumes: [mount('appdb_data', '/var/lib/postgresql/data')],
+        environment: { APP_DB_PASSWORD: APPDB, POSTGRES_USER: 'appdb_admin' },
       },
       evolution: {
         build: { dockerfile: 'infra/evolution/Dockerfile' },
@@ -62,16 +73,18 @@ function valid() {
           LOG_BAILEYS: 'fatal',
           CHECKPOINT_DISABLE: '1',
           NPM_CONFIG_UPDATE_NOTIFIER: 'false',
+          DATABASE_CONNECTION_URI: `postgresql://evolution:${POSTGRES}@postgres:5432/evolution`,
         },
       },
       postgres: {
         image: 'postgres:17.12-alpine3.24',
         networks: { data: null },
         volumes: [mount('postgres_data', '/var/lib/postgresql/data')],
+        environment: { POSTGRES_PASSWORD: POSTGRES },
       },
     },
-    networks: { edge: {}, integration: {}, data: { internal: true } },
-    volumes: { postgres_data: {}, evolution_instances: {}, backend_data: {} },
+    networks: { edge: {}, integration: {}, data: { internal: true }, storage: { internal: true } },
+    volumes: { postgres_data: {}, evolution_instances: {}, backend_data: {}, appdb_data: {} },
   };
 }
 
@@ -102,6 +115,21 @@ describe('check:env', () => {
     ['web alcançando o banco', (c) => (c.services.web.networks.data = null), /web/],
     ['volume fora do plan', (c) => (c.volumes.outro = {}), /outro/],
     ['montagem do host', (c) => c.services.backend.volumes.push({ type: 'bind', source: '/x', target: '/x' }), /backend/],
+    ['porta no appdb', (c) => (c.services.appdb.ports = [{ host_ip: '127.0.0.1', target: 5432 }]), /appdb/],
+    ['rede storage não interna', (c) => (c.networks.storage = {}), /storage/],
+    ['appdb ausente', (c) => delete c.services.appdb, /appdb/],
+    ['volume do appdb ausente', (c) => delete c.volumes.appdb_data, /volumes/],
+    ['backend_data com escrita', (c) => delete c.services.backend.volumes[0].read_only, /backend/],
+    ['web alcançando o appdb', (c) => (c.services.web.networks.storage = null), /web: não pode compartilhar rede com appdb/],
+    ['evolution alcançando o appdb', (c) => (c.services.evolution.networks.storage = null), /evolution: não pode compartilhar rede com appdb/],
+    ['backend alcançando o postgres', (c) => (c.services.backend.networks.data = null), /backend: não pode compartilhar rede com postgres/],
+    ['senha da integração no backend', (c) => (c.services.backend.environment.OUTRO = POSTGRES), /backend: não pode receber POSTGRES_PASSWORD/],
+    ['senha da integração no appdb', (c) => (c.services.appdb.environment.POSTGRES_PASSWORD = POSTGRES), /appdb: não pode receber POSTGRES_PASSWORD/],
+    ['senha do armazenamento na evolution', (c) => (c.services.evolution.environment.X = `a:${APPDB}@b`), /evolution: não pode receber APP_DB_PASSWORD/],
+    ['senha do armazenamento no postgres', (c) => (c.services.postgres.environment.APP_DB_PASSWORD = APPDB), /postgres: não pode receber APP_DB_PASSWORD/],
+    ['senha do armazenamento na web', (c) => (c.services.web.environment = { X: APPDB }), /web: não pode receber APP_DB_PASSWORD/],
+    ['senha do armazenamento no build da web', (c) => (c.services.web.build.args = { X: APPDB }), /web: não pode receber APP_DB_PASSWORD/],
+    ['appdb sem a senha do backend', (c) => delete c.services.appdb.environment.APP_DB_PASSWORD, /APP_DB_PASSWORD/],
     ['filtro de log contornado', (c) => (c.services.evolution.entrypoint = ['node']), /evolution/],
     ['comando da evolution trocado', (c) => (c.services.evolution.command = ['x']), /evolution/],
     ['imagem da evolution sem o filtro', (c) => (c.services.evolution = { ...c.services.evolution, build: undefined, image: 'evoapicloud/evolution-api:v2.3.8' }), /evolution/],
@@ -114,9 +142,15 @@ describe('check:env', () => {
     });
   }
 
+  it('nenhuma violação repete o valor de uma senha', () => {
+    const found = violations((c) => (c.services.web.environment = { A: APPDB, B: POSTGRES }));
+    assert.ok(found.length >= 2);
+    assert.doesNotMatch(found.join('\n'), /SENTINELA/);
+  });
+
   it('reprova cada chave de retenção ou telemetria diferente ou ausente', () => {
     for (const key of Object.keys(valid().services.evolution.environment)) {
-      if (key.startsWith('LOG_')) continue;
+      if (key.startsWith('LOG_') || key === 'DATABASE_CONNECTION_URI') continue;
       const changed = violations((c) => (c.services.evolution.environment[key] = 'outro'));
       assert.match(changed.join('\n'), new RegExp(key), key);
       const removed = violations((c) => delete c.services.evolution.environment[key]);

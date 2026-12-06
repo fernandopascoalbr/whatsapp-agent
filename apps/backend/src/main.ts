@@ -1,6 +1,9 @@
 import { createApp } from './app.js';
-import { ConfigError } from './config.js';
-import { log, logConfigError } from './log.js';
+import { PurgeService } from './features/accounts/index.js';
+import { ResidueService } from './features/connections/index.js';
+import { ConfigError } from './shared/config.js';
+import { log, logConfigError } from './shared/log.js';
+import { STORAGE, type Storage } from './storage/index.js';
 
 // A saída padrão do Node para falhas não tratadas imprime a exceção, que pode citar dados.
 function fail(): never {
@@ -14,10 +17,22 @@ try {
   const app = await createApp();
   await app.listen(3000);
   log('started');
+  // Depois de escutar e sem esperar: o backend responde mesmo sem armazenamento (FR-026).
+  const storage = app.get<Storage>(STORAGE);
+  storage.start();
+  const purge = app.get(PurgeService);
+  purge.start();
+  const residue = app.get(ResidueService);
+  residue.start();
   for (const signal of ['SIGTERM', 'SIGINT'] as const) {
     process.once(signal, () => {
       log('stopping');
-      app.close().then(() => process.exit(0), fail);
+      purge.stop();
+      residue.stop();
+      app
+        .close()
+        .then(() => storage.stop())
+        .then(() => process.exit(0), fail);
     });
   }
 } catch (error) {

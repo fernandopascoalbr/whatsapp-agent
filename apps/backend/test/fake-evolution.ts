@@ -7,6 +7,14 @@ import { setTimeout as delay } from 'node:timers/promises';
 /** Marcador presente em tudo o que a Evolution falsa responde. */
 export const EVOLUTION_BODY_SENTINEL = 'SENTINELA-CORPO-EVOLUTION';
 
+/** Campos pessoais que a listagem real devolve e que a aplicação não pode ler nem repassar. */
+const PERSONAL = {
+  ownerJid: '00000000000@s.whatsapp.net',
+  number: '00000000000',
+  profileName: 'SENTINELA-PERFIL',
+  token: 'SENTINELA-TOKEN-INSTANCIA',
+};
+
 export interface RecordedCall {
   method: string;
   path: string;
@@ -14,20 +22,43 @@ export interface RecordedCall {
   body: unknown;
 }
 
+/** Um pedido retido: já chegou ou vai chegar, e o teste decide o destino dele. */
+export interface Held {
+  /** Resolvida quando o pedido chega. */
+  readonly arrived: Promise<void>;
+  /** Executa agora e responde. */
+  respond(): Promise<void>;
+  /** Derruba a ligação sem executar: pedido abandonado. */
+  drop(): Promise<void>;
+  /** Efeito atrasado: executa um pedido já derrubado (ou cujo prazo venceu), sem responder. */
+  execute(): Promise<void>;
+}
+
+interface Pending {
+  response: ServerResponse;
+  run(): [number, unknown];
+}
+
+interface Hold {
+  route: string;
+  arrive(pending: Pending): void;
+}
+
 export class FakeEvolution {
   calls: RecordedCall[] = [];
-  /** `undefined` = a instância não existe (404). */
-  instanceState: string | undefined;
+  /** Instâncias por nome, com o estado delas. */
+  instances = new Map<string, string>();
   /** QR devolvido por create e connect; `null` = resposta sem QR. */
   qrCode: string | null = 'data:image/png;base64,SENTINELAQR1';
   /** `connect` em sessão restaurável passa o estado a `open`. */
   connectRestores = false;
   /** Força o status de todas as respostas. */
   forcedStatus: number | undefined;
-  /** Status forçado por "MÉTODO /caminho". */
+  /** Status forçado por "MÉTODO /caminho"; uma chave terminada em `/` vale para o prefixo. */
   routeStatus = new Map<string, number>();
   delayMs = 0;
 
+  private holds: Hold[] = [];
   private server: Server | undefined;
   private port = 0;
 
@@ -54,17 +85,45 @@ export class FakeEvolution {
 
   reset(): void {
     this.calls = [];
-    this.instanceState = undefined;
+    this.instances.clear();
     this.qrCode = 'data:image/png;base64,SENTINELAQR1';
     this.connectRestores = false;
     this.forcedStatus = undefined;
     this.routeStatus.clear();
     this.delayMs = 0;
+    this.holds = [];
   }
 
   /** Chamadas no formato "MÉTODO /caminho". */
   routes(): string[] {
     return this.calls.map((call) => `${call.method} ${call.path}`);
+  }
+
+  /** Somente as chamadas que acionam a integração (spec, "Acionar"). */
+  triggers(): string[] {
+    return this.routes().filter(
+      (route) => !route.includes('/fetchInstances') && !route.includes('/connectionState/'),
+    );
+  }
+
+  /** Retém o próximo pedido da rota; uma rota terminada em `/` vale para o prefixo. */
+  hold(route: string): Held {
+    let arrive!: (pending: Pending) => void;
+    const received = new Promise<Pending>((resolve) => (arrive = resolve));
+    this.holds.push({ route, arrive });
+    return {
+      arrived: received.then(() => {}),
+      respond: async () => {
+        const { response, run } = await received;
+        this.send(response, ...run());
+      },
+      drop: async () => {
+        (await received).response.destroy();
+      },
+      execute: async () => {
+        (await received).run();
+      },
+    };
   }
 
   private async handle(request: IncomingMessage, response: ServerResponse): Promise<void> {
@@ -73,50 +132,82 @@ export class FakeEvolution {
     const method = request.method ?? '';
     const path = request.url ?? '';
     const apikey = request.headers.apikey as string | undefined;
-    this.calls.push({ method, path, apikey, body: raw ? JSON.parse(raw) : undefined });
+    const body = raw ? (JSON.parse(raw) as unknown) : undefined;
+    this.calls.push({ method, path, apikey, body });
     if (this.delayMs > 0) await delay(this.delayMs);
 
-    const [status, body] = this.answer(method, path, apikey);
-    response.writeHead(status, { 'content-type': 'application/json' });
-    response.end(JSON.stringify({ ...body, detail: EVOLUTION_BODY_SENTINEL }));
+    const route = `${method} ${path}`;
+    const run = () => this.answer(route, apikey, body);
+    const index = this.holds.findIndex((hold) => matches(hold.route, route));
+    if (index < 0) return this.send(response, ...run());
+    const [hold] = this.holds.splice(index, 1);
+    hold!.arrive({ response, run });
   }
 
-  private answer(method: string, path: string, apikey?: string): [number, object] {
-    if (apikey !== this.apiKey) return [401, {}];
-    const forced = this.forcedStatus ?? this.routeStatus.get(`${method} ${path}`);
-    if (forced !== undefined) return [forced, {}];
-    const exists = this.instanceState !== undefined;
-    const instance = { instanceName: 'operator', state: this.instanceState };
-    const qr = this.qrCode === null ? {} : { base64: this.qrCode };
+  private send(response: ServerResponse, status: number, body: unknown): void {
+    if (response.destroyed) return;
+    response.writeHead(status, { 'content-type': 'application/json' });
+    const marked = Array.isArray(body)
+      ? body
+      : { ...(body as object), detail: EVOLUTION_BODY_SENTINEL };
+    response.end(JSON.stringify(marked));
+  }
 
-    switch (`${method} ${path}`) {
-      case 'GET /instance/fetchInstances':
-        return [200, {}];
-      case 'GET /instance/connectionState/operator':
-        return exists ? [200, { instance }] : [404, {}];
-      case 'POST /instance/create':
-        if (exists) return [403, {}];
-        this.instanceState = 'connecting';
-        return [201, { instance, qrcode: qr }];
-      case 'GET /instance/connect/operator':
-        if (!exists) return [404, {}];
+  /** Executa o pedido sobre as instâncias e devolve a resposta. */
+  private answer(route: string, apikey: string | undefined, body: unknown): [number, unknown] {
+    if (apikey !== this.apiKey) return [401, {}];
+    const forced =
+      this.forcedStatus ?? [...this.routeStatus].find(([key]) => matches(key, route))?.[1];
+    if (forced !== undefined) return [forced, {}];
+
+    if (route === 'GET /instance/fetchInstances') {
+      const rows = [...this.instances].map(([name, connectionStatus]) => ({
+        name,
+        connectionStatus,
+        ...PERSONAL,
+        detail: EVOLUTION_BODY_SENTINEL,
+      }));
+      return [200, rows];
+    }
+    const qr = this.qrCode === null ? {} : { base64: this.qrCode };
+    if (route === 'POST /instance/create') {
+      const name = (body as { instanceName: string }).instanceName;
+      if (this.instances.has(name)) return [403, {}];
+      this.instances.set(name, 'connecting');
+      return [201, { instance: { instanceName: name, state: 'connecting' }, qrcode: qr }];
+    }
+
+    const found = /^(GET|DELETE) \/instance\/(connectionState|connect|logout|delete)\/([^/]+)$/.exec(
+      route,
+    );
+    if (!found) return [404, {}];
+    const [, method, action, name = ''] = found;
+    const state = this.instances.get(name);
+    if (state === undefined) return [404, {}];
+    const instance = { instanceName: name, state };
+
+    switch (`${method} ${action}`) {
+      case 'GET connectionState':
+        return [200, { instance }];
+      case 'GET connect':
         if (this.connectRestores) {
-          this.instanceState = 'open';
+          this.instances.set(name, 'open');
           return [200, { instance: { ...instance, state: 'open' } }];
         }
-        if (this.qrCode !== null) this.instanceState = 'connecting';
+        if (this.qrCode !== null) this.instances.set(name, 'connecting');
         return [200, qr];
-      case 'DELETE /instance/logout/operator':
-        if (!exists) return [404, {}];
-        if (this.instanceState === 'close') return [400, {}];
-        this.instanceState = 'close';
+      case 'DELETE logout':
+        if (state === 'close') return [400, {}];
+        this.instances.set(name, 'close');
         return [200, {}];
-      case 'DELETE /instance/delete/operator':
-        if (!exists) return [404, {}];
-        this.instanceState = undefined;
+      case 'DELETE delete':
+        this.instances.delete(name);
         return [200, {}];
       default:
         return [404, {}];
     }
   }
 }
+
+const matches = (key: string, route: string) =>
+  key.endsWith('/') ? route.startsWith(key) : route === key;

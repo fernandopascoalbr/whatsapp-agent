@@ -35,6 +35,17 @@ function apiLocation(config) {
   return '';
 }
 
+/** Prazo da interface para parear, desconectar e redefinir senha (plano): o proxy espera mais. */
+const INTERFACE_DEADLINE_SECONDS = 125;
+
+/** Segundos de um valor de tempo do nginx (`130s`, `2m`); `undefined` se não for entendido. */
+function seconds(value) {
+  const match = /^(\d+)(ms|s|m|h)?$/.exec(value);
+  if (!match) return undefined;
+  const factor = { ms: 0.001, s: 1, m: 60, h: 3600 }[match[2] ?? 's'];
+  return Number(match[1]) * factor;
+}
+
 function nginxProblems(template) {
   const config = template.replace(/#.*$/gm, '');
   const api = apiLocation(config);
@@ -51,19 +62,40 @@ function nginxProblems(template) {
   if (directives(api, 'proxy_max_temp_file_size').length === 0 || temporary.some((v) => v !== '0')) {
     problems.push('proxy_max_temp_file_size');
   }
+  const reads = directives(api, 'proxy_read_timeout').map(seconds);
+  if (reads.length !== 1 || !(reads[0] >= INTERFACE_DEADLINE_SECONDS)) {
+    problems.push('proxy_read_timeout');
+  }
   return problems;
 }
 
-/** Itens da lista `command:` do serviço `postgres`. */
-function postgresCommand(compose) {
-  const service = /^ {2}postgres:\n((?:(?: {4}.*)?\n)*)/m.exec(compose)?.[1] ?? '';
+/** Corpo de um serviço do compose, sem comentários. */
+const serviceBlock = (compose, name) =>
+  new RegExp(`^ {2}${name}:\\n((?:(?: {4}.*)?\\n)*)`, 'm').exec(compose.replace(/^\s*#.*\n/gm, ''))?.[1] ??
+  '';
+
+/** Corpo de uma chave de um serviço, como `healthcheck` ou `depends_on`. */
+const section = (compose, name, key) =>
+  new RegExp(`^ {4}${key}:\\n((?: {6}.*\\n)*)`, 'm').exec(serviceBlock(compose, name))?.[1] ?? '';
+
+/** Prazo de subida (FR-026): armazenamento pronto até cerca de 160 s ainda leva ao sucesso. */
+const SLOW_HEALTH = ['interval: 2s', 'timeout: 2s', 'retries: 3', 'start_period: 165s'];
+
+const healthProblems = (compose, name, probe) =>
+  [probe, ...SLOW_HEALTH].filter(
+    (line) => !section(compose, name, 'healthcheck').split('\n').some((found) => found.includes(line)),
+  );
+
+/** Itens da lista `command:` de um serviço com PostgreSQL. */
+function postgresCommand(compose, name) {
+  const service = serviceBlock(compose, name);
   const list = /^ {4}command:\n((?: {6}.*\n)*)/m.exec(service)?.[1] ?? '';
   return [...list.matchAll(/^ {6}- +["']?([^"'\n#]+?)["']?\s*$/gm)].map((match) => match[1]);
 }
 
 /** O PostgreSQL usa a última ocorrência: toda ocorrência precisa ter o valor exigido. */
-function postgresProblems(compose) {
-  const command = postgresCommand(compose);
+function postgresProblems(compose, name = 'postgres') {
+  const command = postgresCommand(compose, name);
   return Object.entries(POSTGRES_SETTINGS)
     .filter(([key, value]) => {
       const found = command.flatMap((item, index) =>
@@ -83,6 +115,7 @@ server {
         }
         proxy_pass http://$backend;
         proxy_max_temp_file_size 0;
+        proxy_read_timeout 130s;
     }
     location / {
         try_files $uri =404;
@@ -129,7 +162,7 @@ describe('verificação do nginx (entradas sintéticas)', () => {
       'proxy_pass http://backend:3000;',
       ['proxy_pass'],
     ],
-    ['com proxy_pass fora de /api/', 'location /api/ {', 'location / {', ['proxy_pass', 'request_uri', 'proxy_max_temp_file_size']],
+    ['com proxy_pass fora de /api/', 'location /api/ {', 'location / {', ['proxy_pass', 'request_uri', 'proxy_max_temp_file_size', 'proxy_read_timeout']],
     ['sem a recusa de $request_uri', 'return 404;', '', ['request_uri']],
     ['com recusa de outro prefixo', '"^/api/"', '"^/"', ['request_uri']],
     ['sem proxy_max_temp_file_size', 'proxy_max_temp_file_size 0;', '', ['proxy_max_temp_file_size']],
@@ -138,6 +171,13 @@ describe('verificação do nginx (entradas sintéticas)', () => {
       'proxy_max_temp_file_size 0;',
       'proxy_max_temp_file_size 1m;',
       ['proxy_max_temp_file_size'],
+    ],
+    ['sem proxy_read_timeout', 'proxy_read_timeout 130s;', '', ['proxy_read_timeout']],
+    [
+      'com prazo menor que o da interface',
+      'proxy_read_timeout 130s;',
+      'proxy_read_timeout 30s;',
+      ['proxy_read_timeout'],
     ],
   ]) {
     it(`reprova configuração ${name}`, () => {
@@ -175,6 +215,28 @@ describe('verificação do PostgreSQL (entradas sintéticas)', () => {
   });
 });
 
+describe('verificação de saúde e dependências (entradas sintéticas)', () => {
+  const HEALTH = `services:
+  backend:
+    healthcheck:
+      test: ["CMD", "probe"]
+      interval: 2s
+      timeout: 2s
+      retries: 3
+      start_period: 165s
+`;
+
+  it('aceita os tempos exigidos', () => {
+    assert.deepEqual(healthProblems(HEALTH, 'backend', 'probe'), []);
+  });
+
+  for (const line of SLOW_HEALTH) {
+    it(`reprova sem ${line}`, () => {
+      assert.deepEqual(healthProblems(changed(HEALTH, line, ''), 'backend', 'probe'), [line]);
+    });
+  }
+});
+
 describe('proteções do repositório', () => {
   it('o nginx do web mantém as proteções', () => {
     assert.deepEqual(nginxProblems(read('apps/web/nginx.conf.template')), []);
@@ -182,5 +244,28 @@ describe('proteções do repositório', () => {
 
   it('o postgres do compose mantém os parâmetros de log', () => {
     assert.deepEqual(postgresProblems(read('compose.yaml')), []);
+  });
+
+  const compose = read('compose.yaml');
+
+  it('o appdb do compose usa os mesmos parâmetros de log do postgres', () => {
+    assert.deepEqual(postgresProblems(compose, 'appdb'), []);
+  });
+
+  it('backend e appdb têm o prazo de subida de FR-026', () => {
+    assert.deepEqual(healthProblems(compose, 'backend', 'http://127.0.0.1:3000/health/ready'), []);
+    assert.deepEqual(healthProblems(compose, 'appdb', '/appdb/provisioned.sh'), []);
+  });
+
+  it('o backend não depende de nenhuma parte e a web só espera que ele inicie', () => {
+    assert.ok(serviceBlock(compose, 'backend').length > 0);
+    assert.doesNotMatch(serviceBlock(compose, 'backend'), /depends_on/);
+    assert.match(section(compose, 'web', 'depends_on'), /backend:\n\s+condition: service_started\n/);
+  });
+
+  it('o appdb roda com init e reinicia sozinho', () => {
+    const appdb = serviceBlock(compose, 'appdb');
+    assert.match(appdb, /^ {4}init: true$/m);
+    assert.match(appdb, /^ {4}restart: unless-stopped$/m);
   });
 });

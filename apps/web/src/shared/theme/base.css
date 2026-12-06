@@ -1,0 +1,15 @@
+/* Estilos de base. Fontes do sistema e nenhum recurso de outra origem (FR-015). */
+@import 'tailwindcss';
+@import './tokens.css';
+
+@layer base {
+  body {
+    @apply bg-background font-sans text-foreground antialiased;
+  }
+
+  /* Foco visível em todo controle (FR-018). */
+  :focus-visible {
+    outline: 2px solid var(--color-ring);
+    outline-offset: 2px;
+  }
+}

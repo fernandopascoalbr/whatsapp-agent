@@ -10,14 +10,19 @@ import { parseEnv } from 'node:util';
 const script = fileURLToPath(new URL('../scripts/preflight.mjs', import.meta.url));
 const exampleFile = fileURLToPath(new URL('../../.env.example', import.meta.url));
 
-const SECRETS = ['OPERATOR_SECRET', 'EVOLUTION_API_KEY', 'WEBHOOK_SECRET', 'POSTGRES_PASSWORD'];
+const SECRETS = [
+  'EVOLUTION_API_KEY',
+  'WEBHOOK_SECRET',
+  'POSTGRES_PASSWORD',
+  'APP_DB_PASSWORD',
+];
 
 // Valores fictícios, com um marcador para detectar qualquer impressão.
 const VALID = {
-  OPERATOR_SECRET: 'SENTINELA-operador',
   EVOLUTION_API_KEY: 'SENTINELA-evolution',
   WEBHOOK_SECRET: 'SENTINELA-webhook',
   POSTGRES_PASSWORD: 'SENTINELA_postgres-1',
+  APP_DB_PASSWORD: 'SENTINELA-appdb 1!',
 };
 
 let folder;
@@ -96,15 +101,23 @@ describe('preflight', () => {
 
   it('lista todos os itens com problema de uma vez', () => {
     const result = run(
-      envFile({ OPERATOR_SECRET: '', WEBHOOK_SECRET: 'CHANGE_ME_x', WEB_PORT: '1' }),
+      envFile({ EVOLUTION_API_KEY: '', WEBHOOK_SECRET: 'CHANGE_ME_x', WEB_PORT: '1' }),
     );
     assertRejected(result, [...SECRETS, 'WEB_PORT']);
   });
 
   it('variável do shell prevalece sobre o arquivo', () => {
-    const file = envFile({ ...VALID, OPERATOR_SECRET: 'CHANGE_ME_x' });
-    assert.equal(run(file, { OPERATOR_SECRET: 'SENTINELA-shell' }).code, 0);
+    const file = envFile({ ...VALID, EVOLUTION_API_KEY: 'CHANGE_ME_x' });
+    assert.equal(run(file, { EVOLUTION_API_KEY: 'SENTINELA-shell' }).code, 0);
     assertRejected(run(envFile(VALID), { WEBHOOK_SECRET: '' }), ['WEBHOOK_SECRET']);
+  });
+
+  it('aceita um .env da 002 em que OPERATOR_SECRET sobrou, com qualquer valor (US3.2)', () => {
+    for (const value of ['SENTINELA-antigo', 'CHANGE_ME_operator_secret', '', 'SENTINELA$x']) {
+      const result = run(envFile({ ...VALID, OPERATOR_SECRET: value }));
+      assert.equal(result.code, 0, result.output);
+      assert.doesNotMatch(result.output, /OPERATOR_SECRET|SENTINELA/);
+    }
   });
 
   it('arquivo .env inexistente: avisa e lista todos os obrigatórios', () => {
@@ -116,6 +129,12 @@ describe('preflight', () => {
 
 describe('.env.example', () => {
   const text = () => readFileSync(exampleFile, 'utf8');
+
+  it('não pede o segredo de operador, que deixou de existir (FR-015)', () => {
+    assert.doesNotMatch(text(), /OPERATOR|operador/i);
+    const compose = readFileSync(fileURLToPath(new URL('../../compose.yaml', import.meta.url)), 'utf8');
+    assert.doesNotMatch(compose, /OPERATOR/);
+  });
 
   it('declara exatamente os itens do contrato', () => {
     assert.deepEqual(Object.keys(parseEnv(text())).sort(), [...SECRETS, 'WEB_PORT'].sort());

@@ -134,10 +134,10 @@ description: "Tarefas da feature 006-ai-agent"
 
 ## Phase 10: Cenários reais e atualização (complexidade: alta; usa Docker)
 
-- [ ] T043 `infra/verify/compose.agent.yaml` com serviço de provedor simulado (Anthropic e OpenAI) e cenário `infra/verify/scenarios/agente.mjs`: token válido e recusado, cifra comprovada no banco real (nenhuma coluna contém a sentinela), rascunho aprovado, automático, grupo, manual e fora da janela sem chamada ao simulado (SC-001, SC-002, SC-004)
-- [ ] T044 Cenário `atualizacao-005.mjs` com o código real do merge da 005 (padrão `atualizacao-004.mjs`): dados preservados, agente desligado, função de token indica "chave ausente" sem `AI_TOKEN_KEY` e funciona depois dela (US7.4)
-- [ ] T045 Varredura de logs de `appdb`, `backend`, `web`, `evolution` e `postgres` com sentinelas de token, prompt, texto, nome e número, inclusive com erros forçados do provedor simulado (`auth`, `quota`, `timeout`, resposta inválida); `check:secrets` com `AI_TOKEN_KEY` (SC-002, SC-007)
-- [ ] T046 `pnpm check:retention` real depois do cenário, `agent-limits-concurrency` e `agent-race-matrix` dentro de `test:storage`; registrar o resultado de cada um em `docs/validacao-final.md` (SC-001, SC-006, SC-008)
+- [X] T043 `infra/verify/compose.agent.yaml` com serviço de provedor simulado (Anthropic e OpenAI) e cenário `infra/verify/scenarios/agente.mjs`: token válido e recusado, cifra comprovada no banco real (nenhuma coluna contém a sentinela), rascunho aprovado, automático, grupo, manual e fora da janela sem chamada ao simulado (SC-001, SC-002, SC-004)
+- [X] T044 Cenário `atualizacao-005.mjs` com o código real do merge da 005 (padrão `atualizacao-004.mjs`): dados preservados, agente desligado, função de token indica "chave ausente" sem `AI_TOKEN_KEY` e funciona depois dela (US7.4)
+- [X] T045 Varredura de logs de `appdb`, `backend`, `web`, `evolution` e `postgres` com sentinelas de token, prompt, texto, nome e número, inclusive com erros forçados do provedor simulado (`auth`, `quota`, `timeout`, resposta inválida); `check:secrets` com `AI_TOKEN_KEY` (SC-002, SC-007)
+- [X] T046 `pnpm check:retention` real depois do cenário, `agent-limits-concurrency` e `agent-race-matrix` dentro de `test:storage`; registrar o resultado de cada um em `docs/validacao-final.md` (SC-001, SC-006, SC-008)
 
 **Verificação da fase**: `pnpm test:environment` (código 0).
 

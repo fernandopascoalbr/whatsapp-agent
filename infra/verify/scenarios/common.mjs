@@ -629,3 +629,25 @@ export async function inboxContent(context, account) {
 
 export const messageCount = async (context, account) =>
   (await inboxContent(context, account)).reduce((sum, item) => sum + item.messages.length, 0);
+
+/** Provedor de IA simulado (compose.agent.yaml), alcançado de dentro do backend. */
+export const AGENT_OVERRIDE = 'compose.yaml:infra/verify/compose.agent.yaml';
+
+const SIMULATOR_CALL = `
+const [method, path, body] = process.argv.slice(1);
+const response = await fetch('http://provider:8080' + path, {
+  method,
+  ...(body && { body, headers: { 'content-type': 'application/json' } }),
+  signal: AbortSignal.timeout(20000),
+});
+process.stdout.write(response.status === 204 ? '{}' : await response.text());
+`;
+
+export async function simulator(context, method, path, body) {
+  const output = await compose(
+    context,
+    ...['exec', '-T', 'backend', 'node', '--input-type=module', '-e', SIMULATOR_CALL],
+    ...[method, path, ...(body ? [JSON.stringify(body)] : [])],
+  );
+  return JSON.parse(output);
+}

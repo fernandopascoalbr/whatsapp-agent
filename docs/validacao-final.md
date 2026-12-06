@@ -84,3 +84,20 @@ Itens que dependem de pessoa, conta ou chave reais. Agentes acrescentam itens e 
   de aceite, aprovação, registro, pendentes) e do glossário (`docs/glossary.md`, seção "Agente de IA").
 - [ ] 006 / base legal e LGPD: a base legal e a revisão jurídica do envio de conteúdo de terceiros ao
   provedor de IA ficam como pendência da 008 (hardening); a 006 não as declara concluídas.
+
+## 006 / resultados automatizados da fase 10 (sobre 8f59c58 mais o commit da fase)
+
+Executados com provedor simulado (`infra/verify/compose.agent.yaml`); nenhum provedor real alcançado.
+
+- `pnpm test:environment agente atualizacao-005`: código 0 (agente 177 s, atualizacao-005 66 s). Cobre token
+  recusado e provedor fora (nada gravado), cifra (sentinela do token em hex, base64 e texto ausente de todas as
+  colunas de todas as tabelas), rascunho aprovado, automático, grupo, manual e fora da janela (0 chamadas ao
+  simulado), erros forçados `quota`, `invalid_response`, `timeout` e `auth` (esta pausa e a retomada funciona),
+  varredura de logs de `appdb`, `backend`, `web`, `evolution` e `postgres`, `check:env`, `check:secrets` (com
+  `AI_TOKEN_KEY`) e `check:retention` reais depois do cenário (SC-001, SC-002, SC-004, SC-007).
+- Atualização da 005 (merge 453ece4): dados e vínculo preservados, agente desligado, "chave ausente" sem
+  `AI_TOKEN_KEY` (503 `AI_KEY_MISSING`, `available=false`) e token aceito depois dela (US7.4).
+- `pnpm test:storage`: 32 arquivos, 381 testes, código 0, incluindo `agent-limits-concurrency` (SC-008),
+  `agent-race-matrix` (SC-001) e o novo `agent-runner-real` (AgentRunner real sobre o PostgreSQL real).
+- Limite do que foi provado: a instância do cenário não está conectada, então o envio automático e a aprovação
+  terminam em recusa ou falha estável; a entrega real continua na pendência de número real acima.

@@ -1,0 +1,18 @@
+# Somente para os cenários `agente` e `atualizacao-005` de test:environment: um provedor de IA simulado
+# (Anthropic e OpenAI) na rede do backend, que passa a usá-lo pelas variáveis AI_*_BASE_URL. Aplicado por
+# COMPOSE_FILE, sobre o compose.yaml. Nenhum provedor real é alcançado.
+services:
+  provider:
+    image: node:24.23.0-alpine3.24
+    command: ["node", "/simulator/provider.mjs"]
+    volumes:
+      - ./infra/verify/ai-provider-simulator.mjs:/simulator/provider.mjs:ro
+    networks: [edge]
+    restart: "no"
+  backend:
+    depends_on:
+      provider:
+        condition: service_started
+    environment:
+      AI_ANTHROPIC_BASE_URL: "http://provider:8080"
+      AI_OPENAI_BASE_URL: "http://provider:8080"

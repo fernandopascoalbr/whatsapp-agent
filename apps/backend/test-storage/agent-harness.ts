@@ -182,6 +182,7 @@ async function buildScenario(t: Inbox, storage: PostgresStorage, options: Scenar
       runId,
       number,
       owner: session.owner,
+      access: session.access,
       mutate,
       state,
       conversation,

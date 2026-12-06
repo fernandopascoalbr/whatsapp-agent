@@ -3,7 +3,7 @@ import type { NestExpressApplication } from '@nestjs/platform-express';
 import request from 'supertest';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createApp } from '../src/app.js';
-import { CURRENT_ACCEPT_VERSION } from '../src/storage/index.js';
+import { AGENT_NOTICE_VERSION, CURRENT_ACCEPT_VERSION } from '../src/storage/index.js';
 import { COMMON, HEADER, login, NAME_HEADER, PASSWORD, seedAccount, type Seed, signedIn } from './accounts.js';
 import { captureOutput, type Capture } from './capture-output.js';
 import { FakeEvolution } from './fake-evolution.js';
@@ -40,6 +40,13 @@ const ROUTES: readonly (readonly [Method, string, Level])[] = [
   ['get', '/api/inbox/contacts', 'account'],
   ['get', '/api/inbox/media', 'account'],
   ['get', '/api/inbox/images/:id', 'account'],
+  ['get', '/api/agent', 'account'],
+  ['put', '/api/agent', 'account'],
+  ['post', '/api/agent/accept', 'account'],
+  ['post', '/api/agent/resume', 'account'],
+  ['get', '/api/agent/credentials', 'account'],
+  ['put', '/api/agent/credentials/:provider', 'account'],
+  ['delete', '/api/agent/credentials/:provider', 'account'],
   ['get', '/api/accounts', 'administrator'],
   ['post', '/api/accounts', 'administrator'],
   ['put', '/api/accounts/status', 'administrator'],
@@ -64,6 +71,15 @@ const BODIES: Partial<Record<string, object>> = {
   'PUT /api/inbox/retention': { days: 30 },
   'DELETE /api/inbox/history': { confirm: true },
   'POST /api/inbox/conversations/:id/messages': { text: 'SENTINELA-resposta', key: '3f2b8c1e-6a4d-4b7e-9c10-0a1b2c3d4e5f' },
+  'PUT /api/agent': {
+    enabled: false,
+    provider: 'anthropic',
+    mode: 'approval',
+    timezone: 'UTC',
+    windows: Array.from({ length: 7 }, () => []),
+  },
+  'POST /api/agent/accept': { version: AGENT_NOTICE_VERSION },
+  'PUT /api/agent/credentials/:provider': { token: 'SENTINELA-token-ia-0001' },
   'POST /api/accounts': { name: 'sentinela.nova', password: PASSWORD },
   'PUT /api/accounts/status': { name: TARGET, status: 'disabled' },
   'PUT /api/accounts/password': { name: TARGET, password: 'SENTINELA-senha-nova' },
@@ -121,7 +137,8 @@ describe('autorização', () => {
     const concrete = path.replace(':id', '3f2b8c1e-6a4d-4b7e-9c10-0a1b2c3d4e5f');
     const response = await call(method, concrete, cookie).send(BODIES[title(method, path)]);
     // O envio recusa antes por vínculo não conectado (409), sem consultar a conversa.
-    expect(item ? [404, 409] : [200, 201, 204]).toContain(response.status);
+    // `resume` sem pausa é 409 da própria rota (AGENT_NOT_READY).
+    expect(item || path.endsWith('/resume') ? [404, 409] : [200, 201, 204]).toContain(response.status);
   }
 
   function expectNoEffect(accountCalls: string[]) {

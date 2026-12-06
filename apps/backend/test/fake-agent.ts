@@ -2,7 +2,15 @@
 // PostgreSQL real; aqui `blocked` faz o papel de "a regra proíbe". Somente dados sintéticos.
 import { randomUUID } from 'node:crypto';
 import {
+  AGENT_NOTICE_VERSION,
+  type AgentConfig,
+  type AgentCredentialStore,
   type AgentMode,
+  type AgentSettingsStore,
+  type AiProvider,
+  type ConfigResult,
+  type StoredCredential,
+  type WindowRange,
   type AgentRunReason,
   type AgentRunState,
   type AgentStore,
@@ -31,7 +39,145 @@ export interface FakeRun {
   draftExpiresAt: Date | null;
 }
 
+const ALL_DAY: WindowRange[][] = Array.from({ length: 7 }, () => [{ start: 0, end: 1440 }]);
+
+/** Credenciais e configuração em memória, com as mesmas condições do repositório PostgreSQL. */
+export class FakeAgentSettings implements AgentCredentialStore {
+  readonly credentialRows = new Map<string, Map<AiProvider, StoredCredential>>();
+  readonly configs = new Map<string, AgentConfig>();
+  /** Rascunhos tornados obsoletos e versões de regra incrementadas, por conta. */
+  readonly obsoleted: { accountId: string; reason: string }[] = [];
+  draftCount = 0;
+  /** Acesso válido e coleta vigente da conta: ligados à conta e à conexão falsas por `FakeStorage`. */
+  isValid: (access: Buffer, now: Date) => boolean = () => true;
+  collecting: (accountId: string) => boolean = () => true;
+
+  private tokens(accountId: string) {
+    let map = this.credentialRows.get(accountId);
+    if (!map) this.credentialRows.set(accountId, (map = new Map()));
+    return map;
+  }
+
+  private bump(config: AgentConfig, accountId: string, reason?: string) {
+    config.ruleVersion += 1;
+    if (reason) this.obsoleted.push({ accountId, reason });
+  }
+
+  private config(accountId: string): AgentConfig {
+    let config = this.configs.get(accountId);
+    if (!config) {
+      config = {
+        connectionId: `conexao-${accountId}`, enabled: false, pausedReason: null, provider: null, model: null,
+        mode: 'approval', prompt: null, timezone: 'UTC', windows: ALL_DAY, acceptedVersion: null,
+        acceptedAt: null, activeFrom: null, ruleVersion: 0, updatedAt: new Date(0),
+      };
+      this.configs.set(accountId, config);
+    }
+    return config;
+  }
+
+  async list(accountId: string) {
+    return [...this.tokens(accountId).values()];
+  }
+  async find(accountId: string, provider: AiProvider) {
+    return this.tokens(accountId).get(provider)?.secret;
+  }
+  async save(accountId: string, provider: AiProvider, secret: Buffer, mask: string, access: Buffer, now: Date) {
+    if (!this.isValid(access, now)) return false;
+    this.tokens(accountId).set(provider, { provider, mask, secret });
+    return true;
+  }
+  async remove(accountId: string, provider: AiProvider, access: Buffer, now: Date) {
+    if (!this.isValid(access, now)) return false;
+    this.tokens(accountId).delete(provider);
+    const config = this.configs.get(accountId);
+    if (config?.provider === provider) {
+      config.enabled = false;
+      this.bump(config, accountId, 'no_token');
+    }
+    return true;
+  }
+  async markUnreadable(accountId: string, provider: AiProvider) {
+    const config = this.configs.get(accountId);
+    if (config?.provider === provider && config.pausedReason === null) {
+      config.pausedReason = 'token_unreadable';
+      this.bump(config, accountId, 'paused');
+    }
+  }
+  /** Redefinição por outra pessoa (FR-003). */
+  reset(accountId: string) {
+    this.credentialRows.delete(accountId);
+    const config = this.configs.get(accountId);
+    if (config) {
+      config.enabled = false;
+      this.bump(config, accountId, 'off');
+    }
+  }
+
+  async settings(accountId: string) {
+    return {
+      config: this.configs.get(accountId) ?? null,
+      collecting: this.collecting(accountId),
+      tokens: [...this.tokens(accountId).keys()],
+      pendingCount: this.draftCount,
+    };
+  }
+  /** Linha sem aceite criada ao salvar a configuração antes de aceitar. */
+  async accept_(accountId: string): Promise<AgentConfig> {
+    return this.config(accountId);
+  }
+  bumpPublic(config: AgentConfig, accountId: string, reason?: string) {
+    this.bump(config, accountId, reason);
+  }
+  async accept(accountId: string, access: Buffer, now: Date) {
+    if (!this.isValid(access, now)) return false;
+    const config = this.config(accountId);
+    if (config.acceptedVersion !== AGENT_NOTICE_VERSION) {
+      config.acceptedVersion = AGENT_NOTICE_VERSION;
+      config.acceptedAt = now;
+    }
+    this.bump(config, accountId);
+    return true;
+  }
+  async resume(accountId: string, access: Buffer, now: Date): Promise<ConfigResult> {
+    if (!this.isValid(access, now)) return 'denied';
+    const config = this.configs.get(accountId);
+    if (!config?.pausedReason || !config.provider || !this.tokens(accountId).has(config.provider)) return 'not_ready';
+    config.pausedReason = null;
+    config.activeFrom = now;
+    this.bump(config, accountId);
+    return 'saved';
+  }
+}
+
 export class FakeAgentStore implements AgentStore {
+  private readonly settings = new FakeAgentSettings();
+  readonly credentials: AgentCredentialStore = this.settings;
+  readonly config: AgentSettingsStore = {
+    settings: (id) => this.settings.settings(id),
+    accept: (id, access, now) => this.settings.accept(id, access, now),
+    resume: (id, access, now) => this.settings.resume(id, access, now),
+    save: async (accountId, input, access, now) => {
+      const s = this.settings;
+      if (!s.isValid(access, now)) return 'denied';
+      const before = s.configs.get(accountId);
+      const has = s.credentialRows.get(accountId)?.has(input.provider) ?? false;
+      if (input.enabled && (!s.collecting(accountId) || before?.acceptedVersion !== AGENT_NOTICE_VERSION || !has)) {
+        return 'not_ready';
+      }
+      const config = s.configs.get(accountId) ?? (await s.accept_(accountId));
+      const changed = before?.provider != null && before.provider !== input.provider;
+      if (input.enabled && (!config.enabled || changed)) config.activeFrom = now;
+      const wasEnabled = config.enabled;
+      Object.assign(config, input, { updatedAt: now });
+      s.bumpPublic(config, accountId, wasEnabled && !input.enabled ? 'off' : changed ? 'rule_changed' : undefined);
+      return 'saved';
+    },
+  };
+  /** Controles dos testes de configuração. */
+  get fake(): FakeAgentSettings {
+    return this.settings;
+  }
   readonly runs = new Map<string, FakeRun>();
   /** A regra proíbe: `beginCall` grava `ignored` com este motivo. */
   blocked: RuleReason | null = null;

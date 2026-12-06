@@ -214,8 +214,66 @@ export const STALE_MS = 10 * 60_000;
 /** `calling` há mais que isto no reinício: o processo caiu no meio da chamada. */
 export const INTERRUPTED_MS = 60_000;
 
+/** Credencial gravada: o segredo cifrado nunca sai do armazenamento além do que a cifra abre. */
+export interface StoredCredential {
+  provider: AiProvider;
+  mask: string;
+  secret: Buffer;
+}
+
+export interface AgentCredentialStore {
+  list(accountId: string): Promise<StoredCredential[]>;
+  find(accountId: string, provider: AiProvider): Promise<Buffer | undefined>;
+  /** Substitui o anterior na mesma transação. `false`: o acesso de quem pede não vale mais. */
+  save(
+    accountId: string,
+    provider: AiProvider,
+    secret: Buffer,
+    mask: string,
+    access: Buffer,
+    now: Date,
+  ): Promise<boolean>;
+  /** Remover o do provedor ativo desliga o agente e torna os rascunhos obsoletos. */
+  remove(accountId: string, provider: AiProvider, access: Buffer, now: Date): Promise<boolean>;
+  /** Token ilegível: pausa os agentes da conta que usam o provedor (`token_unreadable`). */
+  markUnreadable(accountId: string, provider: AiProvider, now: Date): Promise<void>;
+}
+
+export interface AgentSettings {
+  /** Sem linha de agente: ainda desligado e sem aceite. */
+  config: AgentConfig | null;
+  /** Coleta da 005 vigente. */
+  collecting: boolean;
+  /** Provedores com token gravado. */
+  tokens: AiProvider[];
+  pendingCount: number;
+}
+
+export interface ConfigInput {
+  enabled: boolean;
+  provider: AiProvider;
+  model: string | null;
+  mode: AgentMode;
+  prompt: string | null;
+  timezone: string;
+  windows: WindowRange[][];
+}
+
+export type ConfigResult = 'saved' | 'not_ready' | 'denied';
+
+export interface AgentSettingsStore {
+  settings(accountId: string): Promise<AgentSettings>;
+  /** Valida o que depende do banco (token, aceite, coleta) sob a trava da conexão e grava. */
+  save(accountId: string, input: ConfigInput, access: Buffer, now: Date): Promise<ConfigResult>;
+  accept(accountId: string, access: Buffer, now: Date): Promise<boolean>;
+  /** Limpa a pausa se o token do provedor está gravado; grava o marco de ativação. */
+  resume(accountId: string, access: Buffer, now: Date): Promise<ConfigResult>;
+}
+
 export interface AgentStore {
   readonly gate: AgentGate;
+  readonly credentials: AgentCredentialStore;
+  readonly config: AgentSettingsStore;
   /**
    * Execuções vencidas, reivindicadas com `FOR UPDATE SKIP LOCKED` (dois executores nunca pegam a mesma);
    * as de gatilho com mais de 10 min viram `ignored` (`stale`) aqui e não voltam. O estado das demais não muda.

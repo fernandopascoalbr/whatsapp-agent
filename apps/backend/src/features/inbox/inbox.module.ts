@@ -11,6 +11,6 @@ import { SendService } from './send.service.js';
   imports: [EvolutionModule],
   controllers: [InboxController],
   providers: [InboxService, SendService, SendLimiter, InboxIngestService, InboxPurgeService],
-  exports: [InboxIngestService, InboxPurgeService],
+  exports: [InboxIngestService, InboxPurgeService, SendLimiter],
 })
 export class InboxModule {}

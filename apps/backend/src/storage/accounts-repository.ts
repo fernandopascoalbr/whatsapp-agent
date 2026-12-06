@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import type { AccountStore, AttemptState, StoredAccount } from './accounts.js';
+import { resetAgentAccess } from './agent-sql.js';
 import { insertPreserved, lockPreserved } from './connections-repository.js';
 import type { Hooks } from './inbox.js';
 import type { Query } from './migrations/index.js';
@@ -135,6 +136,7 @@ export const accountStore = (use: Use, hooks: () => Hooks | undefined = () => un
           // Ordem: conta, acesso e só então a conexão; senha e selo saem juntos ou nenhum sai.
           await query('SELECT 1 FROM connection WHERE account_id = $1 FOR UPDATE', [id]);
           await hooks()?.at('seal:locked');
+          await resetAgentAccess(query, id, requester.sealAt, hooks());
           await query(
             'UPDATE connection SET seal = seal + 1, sealed_at = $2 WHERE account_id = $1',
             [id, requester.sealAt],

@@ -4,6 +4,8 @@ import { AgentModule } from '../src/features/agent/index.js';
 import { AI_PROVIDER, type AiClient } from '../src/integrations/ai-provider/index.js';
 import { loadConfig } from '../src/shared/config.js';
 import { ConfigModule } from '../src/shared/config.module.js';
+import { StorageModule } from '../src/storage/index.js';
+import { FakeStorage } from './fake-storage.js';
 import { LocalProviderServer } from './ai-local-server.js';
 import { testEnv } from './test-env.js';
 
@@ -13,8 +15,9 @@ afterAll(() => server.stop());
 afterEach(() => vi.unstubAllGlobals());
 
 async function resolve(env: NodeJS.ProcessEnv): Promise<AiClient> {
+  const config = loadConfig(testEnv(env));
   const moduleRef = await Test.createTestingModule({
-    imports: [ConfigModule.forRoot(loadConfig(testEnv(env))), AgentModule],
+    imports: [ConfigModule.forRoot(config), StorageModule.forRoot(config, new FakeStorage()), AgentModule],
   }).compile();
   return moduleRef.get<AiClient>(AI_PROVIDER);
 }

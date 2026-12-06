@@ -267,3 +267,28 @@ export async function pauseForAuth(query: Query, connectionId: string, now: Date
   await bumpRuleVersion(query, connectionId);
   await obsoleteConnectionDrafts(query, connectionId, now, 'paused');
 }
+
+/**
+ * Redefinição da senha por outra pessoa (FR-003): apaga os tokens da conta e desliga o agente das
+ * conexões dela, na transação da senha e da selagem, com a conexão já travada.
+ */
+export async function resetAgentAccess(
+  query: Query,
+  accountId: string,
+  now: Date,
+  hooks?: { at(point: string): Promise<void> | void },
+): Promise<void> {
+  await query('DELETE FROM ai_credential WHERE account_id = $1', [accountId]);
+  await hooks?.at('reset:credentials-deleted');
+  const { rows } = await query(
+    `UPDATE agent SET enabled = false, updated_at = $2
+     WHERE connection_id IN (SELECT id FROM connection WHERE account_id = $1) RETURNING connection_id`,
+    [accountId, now],
+  );
+  for (const row of rows) {
+    const id = row.connection_id as string;
+    await bumpRuleVersion(query, id);
+    await obsoleteConnectionDrafts(query, id, now, 'off');
+  }
+  await hooks?.at('reset:agent-disabled');
+}

@@ -69,3 +69,5 @@ Itens que dependem de pessoa, conta ou chave reais. Agentes acrescentam itens e 
   imagens passam a ser guardados (passos 3 e 4 do roteiro).
 - [ ] 005 / limpeza: `pnpm env:clean` e a remoção de volumes ou imagens desta feature ficam para o humano,
   com `COMPOSE_PROJECT_NAME` próprio; não tocar nos volumes `whatsapp-agent_*`.
+- [ ] 006 / modelos padrão: conferir com tokens reais que `DEFAULT_MODELS` (`claude-sonnet-4-5`, `gpt-4o-mini`,
+  mostrados em `GET /api/agent`) ainda existem nos provedores e trocar se algum foi aposentado.

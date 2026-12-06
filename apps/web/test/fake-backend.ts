@@ -141,9 +141,10 @@ export function fakeBackend() {
         return failure(403, 'FORBIDDEN');
       }
       switch (route) {
-        case 'GET /api/whatsapp/session':
+        case 'GET /api/whatsapp/session': {
           const mine = backend.current as string;
           return json({ state: backend.states.has(mine) ? backend.states.get(mine) : 'disconnected' });
+        }
         case 'POST /api/whatsapp/session/pairing': {
           if (backend.pairingFailure) return backend.pairingFailure.clone();
           backend.states.set(backend.current as string, 'connecting');

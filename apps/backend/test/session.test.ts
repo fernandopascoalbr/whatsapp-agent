@@ -174,6 +174,7 @@ describe('cliente da Evolution: instâncias', () => {
       logout: 15_000,
       delete: 15_000,
       group: 3000,
+      send: 20_000,
     });
     const timeout = vi.spyOn(AbortSignal, 'timeout');
     await client.checkAvailability();
@@ -184,8 +185,9 @@ describe('cliente da Evolution: instâncias', () => {
     await client.logoutInstance(NAME);
     await client.deleteInstance(NAME);
     await client.groupSubject(NAME, GROUP);
+    await client.sendText(NAME, '5511900000001', 'oi');
     expect(timeout.mock.calls.map(([ms]) => ms)).toEqual([
-      3000, 5000, 20000, 5000, 20000, 15000, 15000, 3000,
+      3000, 5000, 20000, 5000, 20000, 15000, 15000, 3000, 20000,
     ]);
   });
 
@@ -227,6 +229,64 @@ describe('cliente da Evolution: instâncias', () => {
       await evolution.stop();
       try {
         expect(await client.groupSubject(NAME, GROUP)).toBeNull();
+      } finally {
+        await evolution.start();
+      }
+    });
+  });
+
+  describe('envio de texto', () => {
+    const route = `POST /message/sendText/${NAME}`;
+    const NUMBER = '5511900000001';
+
+    it('envia número e texto e lê somente key.id', async () => {
+      expect(await client.sendText(NAME, NUMBER, 'SENTINELA-texto')).toEqual({ outcome: 'sent', id: 'SENTINELA-ENVIO-1' });
+      expect(evolution.calls).toMatchObject([{ method: 'POST', path: `/message/sendText/${NAME}`, body: { number: NUMBER, text: 'SENTINELA-texto' } }]);
+    });
+
+    it('4xx é recusa', async () => {
+      evolution.routeStatus.set('POST /message/', 400);
+      expect(await client.sendText(NAME, NUMBER, 'oi')).toEqual({ outcome: 'failed', error: 'REJECTED' });
+    });
+
+    it('5xx deixa sem confirmação', async () => {
+      evolution.routeStatus.set('POST /message/', 502);
+      expect(await client.sendText(NAME, NUMBER, 'oi')).toEqual({ outcome: 'unconfirmed' });
+    });
+
+    it('prazo esgotado deixa sem confirmação e o pedido ainda pode ser executado', async () => {
+      TIMEOUTS.send = 50;
+      const held = evolution.hold(route);
+      expect(await client.sendText(NAME, NUMBER, 'oi')).toEqual({ outcome: 'unconfirmed' });
+      await held.execute();
+    });
+
+    it('ligação derrubada depois do pedido: sem confirmação', async () => {
+      const held = evolution.hold(route);
+      const result = client.sendText(NAME, NUMBER, 'oi');
+      await held.arrived;
+      await held.drop();
+      expect(await result).toEqual({ outcome: 'unconfirmed' });
+    });
+
+    it.each([
+      ['sem key.id', {}],
+      ['key.id que não é texto', { key: { id: 7 } }],
+      ['key.id com mais de 128 caracteres', { key: { id: 'x'.repeat(129) } }],
+    ])('resposta %s: sem confirmação', async (_name, body) => {
+      const original = globalThis.fetch;
+      vi.spyOn(globalThis, 'fetch').mockImplementation(async () => Response.json(body, { status: 201 }));
+      try {
+        expect(await client.sendText(NAME, NUMBER, 'oi')).toEqual({ outcome: 'unconfirmed' });
+      } finally {
+        globalThis.fetch = original;
+      }
+    });
+
+    it('integração fora antes da resposta: indisponível', async () => {
+      await evolution.stop();
+      try {
+        expect(await client.sendText(NAME, NUMBER, 'oi')).toEqual({ outcome: 'failed', error: 'INTEGRATION_UNAVAILABLE' });
       } finally {
         await evolution.start();
       }

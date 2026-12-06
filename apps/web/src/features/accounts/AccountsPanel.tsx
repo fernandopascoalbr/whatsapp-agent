@@ -1,6 +1,6 @@
 import { type FormEvent, useEffect, useId, useRef, useState } from 'react';
 import { type Alerts, describeFailure } from '../../shared/alerts';
-import { UnauthorizedError } from '../../shared/api';
+import { AccountChangedError, UnauthorizedError, useAccountName } from '../../shared/api';
 import { type MessageKey, useI18n } from '../../shared/i18n';
 import { usePolling } from '../../shared/polling';
 import { Alert, Badge, Button, Card, CardTitle, Input, Label } from '../../shared/ui';
@@ -33,7 +33,7 @@ function useAction(alerts: Alerts, reload: () => Promise<void>) {
       succeeded = true;
       setResult({ done });
     } catch (failure) {
-      if (failure instanceof UnauthorizedError) {
+      if (failure instanceof UnauthorizedError || failure instanceof AccountChangedError) {
         alerts.handle('action', failure);
         return false;
       }
@@ -75,12 +75,15 @@ function NewAccount({ alerts, reload }: ActionProps) {
   const [name, setName] = useState('');
   const [password, setPassword] = useState('');
   const action = useAction(alerts, reload);
+  const account = useAccountName();
 
   async function submit(event: FormEvent) {
     event.preventDefault();
     if (action.busy) return;
     setPassword('');
-    if (await action.run(() => createAccount(name, password), 'accounts.created')) setName('');
+    if (await action.run(() => createAccount(account, name, password), 'accounts.created')) {
+      setName('');
+    }
   }
 
   return (
@@ -123,15 +126,35 @@ function AccountActions({
   const { t } = useI18n();
   const [open, setOpen] = useState(false);
   const [password, setPassword] = useState('');
+  // A redefinição desconecta o WhatsApp da conta: só age depois da confirmação (FR-010).
+  const [confirming, setConfirming] = useState(false);
   const action = useAction(alerts, reload);
+  const screen = useAccountName();
   const toggle = useRef<HTMLButtonElement>(null);
+  const cancel = useRef<HTMLButtonElement>(null);
   const disabled = account.status === 'disabled';
 
-  async function submit(event: FormEvent) {
+  useEffect(() => {
+    if (confirming) cancel.current?.focus();
+  }, [confirming]);
+
+  function ask(event: FormEvent) {
     event.preventDefault();
-    if (action.busy) return;
+    if (!action.busy) setConfirming(true);
+  }
+
+  function dismiss() {
+    setConfirming(false);
     setPassword('');
-    const request = () => setProvisionalPassword(account.name, password);
+    toggle.current?.focus();
+  }
+
+  async function submit() {
+    if (action.busy) return;
+    const secret = password;
+    setPassword('');
+    setConfirming(false);
+    const request = () => setProvisionalPassword(screen, account.name, secret);
     if (await action.run(request, 'accounts.passwordSet')) {
       setOpen(false);
       // O formulário sai da tela: o foco volta ao botão que o abriu.
@@ -147,7 +170,7 @@ function AccountActions({
           aria-describedby={describedBy}
           aria-disabled={action.busy}
           onClick={() =>
-            action.run(() => setAccountStatus(account.name, disabled ? 'active' : 'disabled'))
+            action.run(() => setAccountStatus(screen, account.name, disabled ? 'active' : 'disabled'))
           }
         >
           {t(disabled ? 'accounts.reactivate' : 'accounts.deactivate')}
@@ -159,14 +182,15 @@ function AccountActions({
           aria-expanded={open}
           onClick={() => {
             setPassword('');
+            setConfirming(false);
             setOpen((current) => !current);
           }}
         >
           {t('accounts.newPassword')}
         </Button>
       </div>
-      {open && (
-        <form method="post" onSubmit={submit} className="flex w-full flex-col items-start gap-3">
+      {open && !confirming && (
+        <form method="post" onSubmit={ask} className="flex w-full flex-col items-start gap-3">
           <Label className="w-full">
             {t('accounts.newPassword')}
             <Input
@@ -180,6 +204,23 @@ function AccountActions({
             {t('accounts.savePassword')}
           </Button>
         </form>
+      )}
+      {open && confirming && (
+        <div
+          role="group"
+          aria-label={t('accounts.confirmRegion')}
+          className="flex w-full flex-col items-start gap-3"
+        >
+          <p>{t('accounts.confirmReset')}</p>
+          <div className="flex flex-wrap gap-2">
+            <Button aria-disabled={action.busy} onClick={submit}>
+              {t('accounts.confirm')}
+            </Button>
+            <Button ref={cancel} variant="secondary" onClick={dismiss}>
+              {t('accounts.cancel')}
+            </Button>
+          </div>
+        </div>
       )}
       <Result error={action.error} done={action.done} />
     </>
@@ -217,6 +258,7 @@ function AccountItem({ account, ...actions }: ActionProps & { account: ManagedAc
 /** Gestão de contas do administrador. A falha da consulta vira alerta, exibido pela composição. */
 export function AccountsPanel({ alerts }: { alerts: Alerts }) {
   const { t } = useI18n();
+  const account = useAccountName();
   const [accounts, setAccounts] = useState<ManagedAccount[]>();
   // Só vale a consulta mais recente: a que partiu antes de uma ação não desfaz o resultado dela.
   const latest = useRef(0);
@@ -233,7 +275,7 @@ export function AccountsPanel({ alerts }: { alerts: Alerts }) {
     const asked = (latest.current += 1);
     const stale = () => !mounted.current || asked !== latest.current;
     try {
-      const next = await fetchAccounts();
+      const next = await fetchAccounts(account);
       if (stale()) return;
       setAccounts(next);
       alerts.clear('accounts');

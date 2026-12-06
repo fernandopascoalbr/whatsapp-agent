@@ -1,6 +1,6 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import type { Alerts } from '../../shared/alerts';
-import { RequestError } from '../../shared/api';
+import { RequestError, useAccountName } from '../../shared/api';
 import { type MessageKey, useI18n } from '../../shared/i18n';
 import { usePolling } from '../../shared/polling';
 import { Alert, Badge, type BadgeVariant, Button } from '../../shared/ui';
@@ -23,10 +23,23 @@ const TONES: Record<SessionState, BadgeVariant> = {
   unknown: 'muted',
 };
 
+const PRIVACY: MessageKey[] = [
+  'privacy.arrive',
+  'privacy.noContent',
+  'privacy.machine',
+  'privacy.reset',
+  'privacy.notices',
+  'privacy.disable',
+  'privacy.remove',
+];
+
 /** Sessão de WhatsApp e pareamento, com as ações sobre ela e o alerta visível. */
 export function SessionPanel({ alerts }: { alerts: Alerts }) {
   const { t } = useI18n();
   const { handle, clear } = alerts;
+  const account = useAccountName();
+  // Um pedido de pareamento (renovação) por vez: a integração pode levar até o prazo da interface.
+  const renewing = useRef(false);
   const [state, setState] = useState<SessionState>();
   const [qrCode, setQrCode] = useState<string | null>(null);
   const [hint, setHint] = useState(false);
@@ -35,7 +48,7 @@ export function SessionPanel({ alerts }: { alerts: Alerts }) {
   usePolling(
     async (isCurrent) => {
       try {
-        const next = await fetchSession();
+        const next = await fetchSession(account);
         if (!isCurrent()) return;
         setState(next);
         clear('session');
@@ -64,8 +77,10 @@ export function SessionPanel({ alerts }: { alerts: Alerts }) {
   }
 
   async function renew(isCurrent: () => boolean) {
+    if (renewing.current) return;
+    renewing.current = true;
     try {
-      const next = await requestPairing();
+      const next = await requestPairing(account);
       if (!isCurrent()) return;
       clear('renewal');
       showPairing(next);
@@ -74,8 +89,9 @@ export function SessionPanel({ alerts }: { alerts: Alerts }) {
       // `409`: o número conectou entre duas consultas de estado; a próxima mostra isso.
       if (failure instanceof RequestError && failure.code === 'SESSION_ALREADY_CONNECTED') {
         clear('renewal');
-      }
-      else handle('renewal', failure);
+      } else handle('renewal', failure);
+    } finally {
+      renewing.current = false;
     }
   }
 
@@ -93,7 +109,7 @@ export function SessionPanel({ alerts }: { alerts: Alerts }) {
   const pair = () =>
     act(async () => {
       try {
-        showPairing(await requestPairing());
+        showPairing(await requestPairing(account));
       } catch (failure) {
         handle('pair', failure);
       }
@@ -102,7 +118,7 @@ export function SessionPanel({ alerts }: { alerts: Alerts }) {
   const disconnect = () =>
     act(async () => {
       try {
-        await disconnectSession();
+        await disconnectSession(account);
         setState('disconnected');
         setQrCode(null);
         setHint(false);
@@ -113,6 +129,16 @@ export function SessionPanel({ alerts }: { alerts: Alerts }) {
 
   return (
     <>
+      {state !== 'connected' && (
+        <section aria-label={t('privacy.heading')} className="flex flex-col gap-1">
+          <h3 className="text-base font-semibold">{t('privacy.heading')}</h3>
+          <ul className="list-disc pl-5 text-sm">
+            {PRIVACY.map((key) => (
+              <li key={key}>{t(key)}</li>
+            ))}
+          </ul>
+        </section>
+      )}
       <p data-testid="session-state">
         <Badge variant={state ? TONES[state] : 'muted'}>
           {t('session.status', { state: t(state ? STATES[state] : 'state.checking') })}

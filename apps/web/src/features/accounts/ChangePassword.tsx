@@ -1,6 +1,6 @@
 import { type FormEvent, useEffect, useRef, useState } from 'react';
 import { describeFailure } from '../../shared/alerts';
-import { RequestError, UnauthorizedError } from '../../shared/api';
+import { AccountChangedError, RequestError, UnauthorizedError, useAccountName } from '../../shared/api';
 import { type MessageKey, useI18n } from '../../shared/i18n';
 import { Alert, Button, Input, Label } from '../../shared/ui';
 import { changePassword } from './api';
@@ -23,10 +23,13 @@ interface Props {
   onChanged: () => void;
   /** O acesso acabou; com mensagem quando foi o limite de tentativas. */
   onEnded: (notice?: MessageKey) => void;
+  /** O acesso é de outra conta que a da tela. */
+  onAccountChanged: () => void;
 }
 
-export function ChangePassword({ onChanged, onEnded }: Props) {
+export function ChangePassword({ onChanged, onEnded, onAccountChanged }: Props) {
   const { t } = useI18n();
+  const account = useAccountName();
   const [values, setValues] = useState(EMPTY);
   const [error, setError] = useState<MessageKey>();
   const [changed, setChanged] = useState(false);
@@ -49,13 +52,14 @@ export function ChangePassword({ onChanged, onEnded }: Props) {
     setError(undefined);
     setBusy(true);
     try {
-      await changePassword(current, next);
+      await changePassword(account, current, next);
       if (!mounted.current) return;
       setChanged(true);
       onChanged();
     } catch (failure) {
       if (!mounted.current) return;
-      if (failure instanceof UnauthorizedError) {
+      if (failure instanceof AccountChangedError) onAccountChanged();
+      else if (failure instanceof UnauthorizedError) {
         onEnded(failure.code === 'ACCESS_ENDED' ? 'error.accessEnded' : undefined);
       } else setError(describeRefusal(failure));
     }

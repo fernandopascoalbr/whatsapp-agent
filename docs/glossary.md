@@ -56,6 +56,9 @@ Maiúsculas iniciais e a concordância de gênero e número seguem a frase.
 | criar conta | Create account | Crear cuenta |
 | desativar | Deactivate | Desactivar |
 | reativar | Reactivate | Reactivar |
+| confirmar a redefinição | Confirm and set password | Confirmar y definir contraseña |
+| cancelar | Cancel | Cancelar |
+| informação de privacidade (antes de parear) | Before you pair | Antes de emparejar |
 
 ## Tipos de aviso
 

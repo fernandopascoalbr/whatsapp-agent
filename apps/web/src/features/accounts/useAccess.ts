@@ -12,8 +12,9 @@ export type AccessState =
   | { status: 'signed-in'; identity: Identity; failure?: unknown };
 
 /**
- * Situação do acesso: conferida ao abrir e a cada 10 s enquanto não se sabe que não há acesso. Sem
- * conseguir conferir, o acesso em uso é mantido e a consulta se repete.
+ * Situação do acesso: conferida ao abrir e a cada 5 s enquanto não se sabe que não há acesso (outra
+ * aba pode ter trocado a conta). Sem conseguir conferir, o acesso em uso é mantido e a consulta se
+ * repete.
  */
 export function useAccess() {
   const [state, setState] = useState<AccessState>({ status: 'checking' });
@@ -42,8 +43,8 @@ export function useAccess() {
     [change],
   );
 
-  usePolling(
-    async (isCurrent) => {
+  const check = useCallback(
+    async (isCurrent: () => boolean) => {
       const asked = generation.current;
       const stale = () => !isCurrent() || asked !== generation.current;
       try {
@@ -61,9 +62,19 @@ export function useAccess() {
         }
       }
     },
-    10_000,
-    { active: state.status !== 'anonymous', immediate: state.status === 'checking' },
+    [leave],
   );
 
-  return { state, enter, leave, passwordChanged };
+  // `ACCOUNT_CHANGED`: a tela é descartada e o acesso, conferido na hora.
+  const recheck = useCallback(() => {
+    change(() => ({ status: 'checking' }));
+    void check(() => true);
+  }, [change, check]);
+
+  usePolling(check, 5000, {
+    active: state.status !== 'anonymous',
+    immediate: state.status === 'checking',
+  });
+
+  return { state, enter, leave, passwordChanged, recheck };
 }

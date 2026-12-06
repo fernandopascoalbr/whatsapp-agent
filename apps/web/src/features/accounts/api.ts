@@ -24,9 +24,15 @@ export async function login(name: string, password: string): Promise<Identity> {
   return identity(body);
 }
 
-export const fetchIdentity = async () => identity(await authorized('/api/session'));
+/** Única chamada protegida sem o nome: é ela que diz à tela qual é a conta. */
+export const fetchIdentity = async () => identity(await authorized('/api/session', { account: undefined }));
 
-export const logout = () => authorized('/api/session', { method: 'DELETE' });
+export const logout = (account: string) =>
+  authorized('/api/session', { method: 'DELETE', account });
 
-export const changePassword = (currentPassword: string, newPassword: string) =>
-  authorized('/api/session/password', { method: 'PUT', body: { currentPassword, newPassword } });
+export const changePassword = (account: string, currentPassword: string, newPassword: string) =>
+  authorized('/api/session/password', {
+    method: 'PUT',
+    account,
+    body: { currentPassword, newPassword },
+  });

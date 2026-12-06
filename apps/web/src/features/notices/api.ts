@@ -6,4 +6,5 @@ export interface Notices {
   types: Record<string, { count: number; lastReceivedAt: string }>;
 }
 
-export const fetchNotices = async () => (await authorized('/api/whatsapp/notices')) as Notices;
+export const fetchNotices = async (account: string) =>
+  (await authorized('/api/whatsapp/notices', { account })) as Notices;

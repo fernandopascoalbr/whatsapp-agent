@@ -120,6 +120,10 @@ async function install(page: Page): Promise<FakeApi> {
     if (api.accessFailure) return refuse(api.accessFailure.status, api.accessFailure.code);
     const account = api.account;
     if (!account) return refuse(401, 'UNAUTHORIZED');
+    // Toda rota protegida, menos `GET /api/session`, leva o nome da conta que a tela mostra.
+    if (key !== 'GET /api/session' && request.headers()['x-account-name'] !== account.name) {
+      return refuse(409, 'ACCOUNT_CHANGED');
+    }
     switch (key) {
       case 'GET /api/session':
         return json(account);
@@ -134,7 +138,9 @@ async function install(page: Page): Promise<FakeApi> {
       }
     }
     if (account.passwordChangeRequired) return refuse(403, 'PASSWORD_CHANGE_REQUIRED');
-    if (account.role !== 'administrator') return refuse(403, 'FORBIDDEN');
+    if (path.startsWith('/api/accounts') && account.role !== 'administrator') {
+      return refuse(403, 'FORBIDDEN');
+    }
     switch (key) {
       case 'GET /api/whatsapp/session':
         return json({ state: api.session });
@@ -252,6 +258,16 @@ async function pairing(page: Page, api: FakeApi, locale: Locale) {
   await button(page, locale, 'session.pair').click();
 }
 
+/** Abre a nova senha provisória da conta larga e chega à confirmação. */
+export async function askReset(page: Page, locale: Locale) {
+  const row = accountRow(page, WIDE_NAME);
+  await row.getByRole('button', { name: text(locale, 'accounts.newPassword') }).click();
+  await row.locator('input[type=password]').fill(PASSWORD);
+  await row.getByRole('button', { name: text(locale, 'accounts.savePassword') }).click();
+  await expect(row.getByText(text(locale, 'accounts.confirmReset'))).toBeVisible();
+  return row;
+}
+
 /** Todas as telas e estados existentes. */
 export const SCREENS: Screen[] = [
   {
@@ -304,6 +320,15 @@ export const SCREENS: Screen[] = [
     },
   },
   { name: 'conta comum', open: signedIn(ACCOUNTS.common) },
+  {
+    name: 'conta comum com QR code e aviso de privacidade',
+    async open(page, api, locale) {
+      await signedIn(ACCOUNTS.common, (fake) => fake.fill())(page, api, locale);
+      await expect(page.getByRole('region', { name: text(locale, 'privacy.heading') })).toBeVisible();
+      await button(page, locale, 'session.pair').click();
+      await expect(page.getByRole('img', { name: text(locale, 'session.qrAlt') })).toBeVisible();
+    },
+  },
   { name: 'gestão de contas', open: management },
   {
     name: 'gestão com conta criada',
@@ -332,13 +357,18 @@ export const SCREENS: Screen[] = [
     },
   },
   {
+    name: 'gestão com confirmação da redefinição',
+    async open(page, api, locale) {
+      await management(page, api, locale);
+      await askReset(page, locale);
+    },
+  },
+  {
     name: 'gestão com nova senha provisória definida',
     async open(page, api, locale) {
       await management(page, api, locale);
-      const row = accountRow(page, WIDE_NAME);
-      await row.getByRole('button', { name: text(locale, 'accounts.newPassword') }).click();
-      await row.locator('input[type=password]').fill(PASSWORD);
-      await row.getByRole('button', { name: text(locale, 'accounts.savePassword') }).click();
+      const row = await askReset(page, locale);
+      await row.getByRole('button', { name: text(locale, 'accounts.confirm') }).click();
       await expect(row.getByRole('status')).toHaveText(text(locale, 'accounts.passwordSet'));
     },
   },

@@ -3,6 +3,7 @@ import type { Page } from '@playwright/test';
 import {
   ACCOUNTS,
   accountRow,
+  askReset,
   button,
   expect,
   LOCALES,
@@ -142,6 +143,12 @@ for (const locale of LOCALES) {
       await page.keyboard.press('Tab');
       await page.keyboard.type(PASSWORD);
       await page.keyboard.press('Enter');
+      // A redefinição desconecta o WhatsApp da conta: o foco vai a Cancelar, e só a confirmação age.
+      await expect(row.getByText(text(locale, 'accounts.confirmReset'))).toBeVisible();
+      await expect(action('accounts.cancel')).toBeFocused();
+      await page.keyboard.press('Shift+Tab');
+      await expect(action('accounts.confirm')).toBeFocused();
+      await page.keyboard.press('Enter');
       await expect(row.getByRole('status')).toHaveText(text(locale, 'accounts.passwordSet'));
       await expect(action('accounts.newPassword')).toBeFocused();
       await expect(row.locator('input')).toHaveCount(0);
@@ -165,21 +172,40 @@ for (const locale of LOCALES) {
       }
       await page.keyboard.press('Enter');
       await expect(page.getByRole('status')).toHaveText(text(locale, 'password.changed'));
-      await expect(page.getByText(text(locale, 'account.whatsappUnavailable'))).toBeVisible();
+      await expect(page.getByTestId('session-state')).toBeVisible();
     });
 
-    test('conta comum: sem WhatsApp e sem pedidos a essas rotas', async ({ page, api }) => {
+    test('conta comum: área de WhatsApp com teclado, sem gestão e sem pedidos a ela', async ({
+      page,
+      api,
+    }) => {
       await page.goto('/');
       await signIn(page, locale, ACCOUNTS.common.name);
-      await expect(page.getByText(text(locale, 'account.whatsappUnavailable'))).toBeVisible();
-      expect(await tabThrough(page, 7)).toEqual([
+      await expect(page.getByTestId('session-state')).toBeVisible();
+      expect(await tabThrough(page, 9)).toEqual([
         NAMES.en,
         NAMES.es,
         text(locale, 'account.signOut'),
+        text(locale, 'session.pair'),
+        text(locale, 'session.disconnect'),
         ...passwordForm,
       ]);
-      await expect(page.getByTestId('session-state')).toHaveCount(0);
-      expect(api.requests.filter((url) => /\/api\/(whatsapp|accounts)/.test(url))).toEqual([]);
+      await button(page, locale, 'session.pair').focus();
+      await page.keyboard.press('Enter');
+      await expect(page.getByRole('img', { name: text(locale, 'session.qrAlt') })).toBeVisible();
+      expect(api.requests.filter((url) => /\/api\/accounts/.test(url))).toEqual([]);
+    });
+
+    test('confirmação da redefinição: cancelar não envia nada', async ({
+      page,
+      api,
+    }) => {
+      api.account = { ...ACCOUNTS.administrator };
+      await page.goto('/');
+      const row = await askReset(page, locale);
+      await row.getByRole('button', { name: text(locale, 'accounts.cancel') }).click();
+      await expect(row.getByText(text(locale, 'accounts.confirmReset'))).toHaveCount(0);
+      expect(api.requests.some((url) => url.endsWith('/api/accounts/password'))).toBe(false);
     });
 
     test('alertas e orientação são anunciados', async ({ page, api }) => {

@@ -77,7 +77,7 @@ description: "Tarefas da feature 004-whatsapp-connections"
 - [X] T028 [US1] Testes web: aviso de privacidade com todos os itens de FR-009 antes de parear; redefinição só após confirmação, com o mesmo texto para qualquer conta comum, cancelar não envia (US4.2, US4.9); recusa por integração indisponível; parear, desconectar e redefinir com prazo de 125 s; renovação não envia pedido com outro pendente
 - [X] T029 [US1] Implementar em `apps/web/src/features/session/{SessionPanel.tsx,api.ts}`, `features/accounts/{AccountsPanel.tsx,management-api.ts}`, `shared/api/http.ts`; remover a mensagem de WhatsApp indisponível; textos em `shared/i18n/messages/{en,es}.ts` e termos em `docs/glossary.md`; atualizar `test/pseudo-locale.test.tsx`. Teste: T028 (FR-009, FR-010, FR-015)
 - [X] T030 [US1] `apps/web/nginx.conf.template`: `proxy_read_timeout 130s`; caso em `infra/test/protections.test.mjs`, antes, que reprove valor menor que o prazo da interface
-- [ ] T031 [US1] Telas novas em `apps/web/browser/{fixtures.ts,layout.spec.ts,interaction.spec.ts}`: área da conta comum, aviso de privacidade, confirmação da redefinição (320 a 1920, teclado, alvos). Verificar: `pnpm test:browser`
+- [X] T031 [US1] Telas novas em `apps/web/browser/{fixtures.ts,layout.spec.ts,interaction.spec.ts}`: área da conta comum, aviso de privacidade, confirmação da redefinição (320 a 1920, teclado, alvos). Verificar: `pnpm test:browser`
 
 **Verificação**: `pnpm verify && pnpm test:storage && pnpm test:browser`
 

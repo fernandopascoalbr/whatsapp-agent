@@ -10,6 +10,7 @@ import { createApp } from '../src/app.js';
 import { ResidueService } from '../src/features/connections/index.js';
 import { HEADER, seedAccount, signIn } from './accounts.js';
 import { EVOLUTION_BODY_SENTINEL, FakeEvolution } from './fake-evolution.js';
+import { MESSAGE_DATA } from './notice-data.js';
 import { FakeStorage } from './fake-storage.js';
 import { TEST_SECRETS, testEnv } from './test-env.js';
 
@@ -130,7 +131,7 @@ describe('falhas do armazenamento', () => {
     request(app.getHttpServer())
       .post('/webhooks/evolution')
       .set('x-webhook-secret', TEST_SECRETS.WEBHOOK_SECRET)
-      .send({ event: 'messages.upsert', instance: 'operator', data: {}, date_time: 'x' });
+      .send({ event: 'messages.upsert', instance: 'operator', data: MESSAGE_DATA, date_time: 'x' });
 
   it('indisponível → 503 com código constante, sem nada no log', async () => {
     storage.available = false;
@@ -157,6 +158,8 @@ describe('conexões, avisos, redefinição e resíduo com sentinelas (SC-006, FR
   const QR = 'SENTINELAQR1';
   const PERSONAL = ['00000000000', 'SENTINELA-PERFIL', 'SENTINELA-TOKEN-INSTANCIA', EVOLUTION_BODY_SENTINEL];
   const NOTICE_DATA = {
+    key: { id: 'SENTINELA-ID-AVISO', remoteJid: '5511999990000@s.whatsapp.net', fromMe: false },
+    messageTimestamp: 1_700_000_000,
     message: { conversation: 'SENTINELA-MENSAGEM' },
     sender: '5511999990000@s.whatsapp.net',
     pushName: 'SENTINELA-NOME-PERFIL',
@@ -249,5 +252,117 @@ describe('conexões, avisos, redefinição e resíduo com sentinelas (SC-006, FR
       expect(capture.text()).not.toContain(sentinel);
     }
     expect(capture.text()).not.toMatch(/wa-[0-9a-f]{32}|sentinela\./i);
+  });
+});
+
+describe('caixa de entrada: nenhum conteúdo fora do armazenamento (FR-017, SC-007)', () => {
+  const evolution = new FakeEvolution(TEST_SECRETS.EVOLUTION_API_KEY);
+  const NUMBER = '5511977770001';
+  const GROUP = '120363777700000001@g.us';
+  const SENTINELS = [
+    'SENTINELA-TEXTO-CAIXA',
+    'SENTINELA-NOME-CAIXA',
+    'SENTINELA-GRUPO-CAIXA',
+    'SENTINELA-LEGENDA-CAIXA',
+    'SENTINELA-IMAGEM-CAIXA',
+    'SENTINELA-FALHA-CAIXA',
+    NUMBER,
+  ];
+  let storage: FakeStorage;
+  let app: NestExpressApplication;
+  let capture: Capture;
+  let ana: string;
+  let bia: string;
+  const seen: string[] = [];
+
+  beforeAll(() => evolution.start());
+  afterAll(() => evolution.stop());
+  beforeEach(async () => {
+    evolution.reset();
+    seen.length = 0;
+    storage = new FakeStorage();
+    app = await createApp(testEnv({ EVOLUTION_BASE_URL: evolution.url }), storage);
+    await app.init();
+    capture = captureOutput();
+    await seedAccount(storage, { name: 'sentinela.ana', role: 'common' });
+    await seedAccount(storage, { name: 'sentinela.bia', role: 'common' });
+    ana = await signIn(app, 'sentinela.ana');
+    bia = await signIn(app, 'sentinela.bia');
+  });
+  afterEach(async () => {
+    capture.restore();
+    await app.close();
+  });
+
+  const as = (cookie: string, method: 'get' | 'post', path: string, body?: object) =>
+    request(app.getHttpServer())[method](path).set(...HEADER).set('cookie', cookie).send(body);
+  const record = (text: string) => seen.push(text);
+
+  const chat = (id: string, remoteJid: string, extra: Record<string, unknown> = {}) => ({
+    key: { id, remoteJid, fromMe: false, participant: `${NUMBER}@s.whatsapp.net` },
+    pushName: 'SENTINELA-NOME-CAIXA',
+    messageTimestamp: Math.floor(Date.now() / 1000) + 5,
+    message: { conversation: 'SENTINELA-TEXTO-CAIXA' },
+    ...extra,
+  });
+  const image = (id: string, bytes: Buffer) =>
+    chat(id, `${NUMBER}@s.whatsapp.net`, {
+      message: {
+        imageMessage: { mimetype: 'image/png', caption: 'SENTINELA-LEGENDA-CAIXA' },
+        base64: bytes.toString('base64'),
+      },
+    });
+  const notify = async (instance: string, data: unknown, event = 'messages.upsert') => {
+    const response = await request(app.getHttpServer())
+      .post('/webhooks/evolution')
+      .set('x-webhook-secret', TEST_SECRETS.WEBHOOK_SECRET)
+      .send({ event, instance, data, date_time: 'x' });
+    record(response.text);
+    record(JSON.stringify(response.headers));
+    return response;
+  };
+
+  it('ingestão, repetição, 400, 413, 404, 503 e falha de gravação: 0 ocorrências fora do armazenamento', async () => {
+    expect((await as(ana, 'post', '/api/whatsapp/session/pairing', { inboxVersion: 1 })).status).toBe(200);
+    const name = storage.connections.list.find((item) => item.link)!.link!.name;
+    evolution.groups.set(GROUP, 'SENTINELA-GRUPO-CAIXA');
+    // PNG inválido: o conteúdo da imagem não é imagem e fica só na recusa.
+    const fake = Buffer.from('SENTINELA-IMAGEM-CAIXA');
+
+    expect((await notify(name, chat('m1', `${NUMBER}@s.whatsapp.net`))).status).toBe(200);
+    expect((await notify(name, chat('m1', `${NUMBER}@s.whatsapp.net`))).status).toBe(200);
+    expect((await notify(name, chat('g1', GROUP))).status).toBe(200);
+    expect((await notify(name, image('i1', fake))).status).toBe(200);
+    expect((await notify(name, { ...chat('x', GROUP), message: undefined })).status).toBe(400);
+    const big = { ...chat('b1', GROUP), extra: 'SENTINELA-TEXTO-CAIXA'.repeat(1_200_000) };
+    expect((await notify(name, big)).status).toBe(413);
+    expect((await notify(`wa-${'e'.repeat(32)}`, chat('n1', GROUP))).status).toBe(404);
+
+    storage.available = false;
+    expect((await notify(name, chat('s1', GROUP))).status).toBe(503);
+    storage.available = true;
+    storage.failure = new Error('SENTINELA-FALHA-CAIXA SENTINELA-TEXTO-CAIXA');
+    expect((await notify(name, chat('f1', GROUP))).status).toBe(500);
+    storage.failure = undefined;
+
+    // O armazenamento guardou o conteúdo, e só ele.
+    expect(storage.inbox.messages.length).toBeGreaterThan(0);
+    expect(JSON.stringify(storage.connections.list.map(({ notices }) => notices))).not.toMatch(/SENTINELA/);
+
+    for (const cookie of [ana, bia]) {
+      for (const path of ['/api/inbox', '/api/whatsapp/notices', '/api/whatsapp/session']) {
+        const response = await as(cookie, 'get', path);
+        record(response.text);
+        record(JSON.stringify(response.headers));
+      }
+    }
+    const refused = await as(ana, 'post', '/api/inbox/accept', { version: 99 });
+    record(refused.text);
+
+    const urls = evolution.calls.map((call) => call.path);
+    const joined = [...seen, capture.text(), ...urls].join('\n');
+    for (const sentinel of SENTINELS) expect(joined).not.toContain(sentinel);
+    // A consulta do grupo leva o identificador dele, nunca nome, número ou texto.
+    expect(urls.filter((path) => path.includes('findGroupInfos'))).not.toHaveLength(0);
   });
 });

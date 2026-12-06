@@ -3,6 +3,7 @@ import type { NestExpressApplication } from '@nestjs/platform-express';
 import request from 'supertest';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createApp } from '../src/app.js';
+import { CURRENT_ACCEPT_VERSION } from '../src/storage/index.js';
 import { COMMON, HEADER, login, NAME_HEADER, PASSWORD, seedAccount, type Seed, signedIn } from './accounts.js';
 import { captureOutput, type Capture } from './capture-output.js';
 import { FakeEvolution } from './fake-evolution.js';
@@ -29,6 +30,8 @@ const ROUTES: readonly (readonly [Method, string, Level])[] = [
   ['post', '/api/whatsapp/session/pairing', 'account'],
   ['delete', '/api/whatsapp/session', 'account'],
   ['get', '/api/whatsapp/notices', 'account'],
+  ['get', '/api/inbox', 'account'],
+  ['post', '/api/inbox/accept', 'account'],
   ['get', '/api/accounts', 'administrator'],
   ['post', '/api/accounts', 'administrator'],
   ['put', '/api/accounts/status', 'administrator'],
@@ -49,6 +52,7 @@ const TARGET = 'sentinela.alvo';
 /** Corpo válido das rotas que exigem um, para os casos em que o pedido é aceito. */
 const BODIES: Partial<Record<string, object>> = {
   'PUT /api/session/password': { currentPassword: PASSWORD, newPassword: 'SENTINELA-senha-nova' },
+  'POST /api/inbox/accept': { version: CURRENT_ACCEPT_VERSION },
   'POST /api/accounts': { name: 'sentinela.nova', password: PASSWORD },
   'PUT /api/accounts/status': { name: TARGET, status: 'disabled' },
   'PUT /api/accounts/password': { name: TARGET, password: 'SENTINELA-senha-nova' },

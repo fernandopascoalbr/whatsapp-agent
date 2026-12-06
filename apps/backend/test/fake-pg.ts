@@ -11,7 +11,7 @@ export const rows = (...list: Record<string, unknown>[]): Promise<Answer> =>
 /** Armazenamento já na versão esperada: nada a aplicar. */
 export const upToDate: Responder = (sql) =>
   /FROM schema_migration/.test(sql)
-    ? rows({ version: 1 }, { version: 2 }, { version: 3 }, { version: 4 })
+    ? rows({ version: 1 }, { version: 2 }, { version: 3 }, { version: 4 }, { version: 5 })
     : rows();
 
 export class FakeClient extends EventEmitter {

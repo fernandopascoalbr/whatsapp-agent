@@ -4,6 +4,7 @@ import { createNotice } from './0001-create-notice.js';
 import { importLegacyNotices } from './0002-import-legacy-notices.js';
 import { createAccounts } from './0003-create-accounts.js';
 import { createConnection } from './0004-create-connection.js';
+import { createInbox } from './0005-create-inbox.js';
 import type { Migration } from './types.js';
 
 export const migrations: readonly Migration[] = [
@@ -11,6 +12,7 @@ export const migrations: readonly Migration[] = [
   importLegacyNotices,
   createAccounts,
   createConnection,
+  createInbox,
 ];
 
 export type { Migration, Query } from './types.js';

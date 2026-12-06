@@ -18,3 +18,5 @@ Revisado em 2026-12-06 (PO).
 
 Riscos para o Auditor: efeito da selagem sobre quem esquece a senha (aceito); definição de "sem
 intervalo observável" na coleta (plano); limite de 2 MB e de quota (ajustáveis sem mudar o modelo).
+
+Ciclo 2 (2026-12-06): tratados B1 a B3 e menores 1 a 9 do Auditor (FR-009, FR-012 a FR-014, FR-017, FR-021, FR-022, SC-005, SC-007, SC-010, Assumptions).

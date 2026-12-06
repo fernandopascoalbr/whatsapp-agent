@@ -93,7 +93,7 @@ describe('coleta sobre o PostgreSQL real', () => {
       const first = await storage.recordNotice(LINK, EVENT, false, direct('m1'), later(120_000));
       expect(first).toEqual({ counted: true, stored: true });
       const again = await storage.recordNotice(LINK, EVENT, false, direct('m1'), later(180_000));
-      expect(again).toEqual({ counted: false, stored: false });
+      expect(again).toEqual({ counted: false, stored: false, repeated: true });
       expect(await totals(storage, owner.id)).toBe(1);
       expect([await t.count('contact'), await t.count('conversation'), await t.count('message')]).toEqual([1, 1, 1]);
       const [row] = await t.rows('SELECT origin, kind, text, at FROM message');

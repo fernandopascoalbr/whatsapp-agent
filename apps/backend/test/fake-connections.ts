@@ -1,6 +1,12 @@
 /** Conexões e avisos em memória, com as mesmas condições do repositório sobre o PostgreSQL. */
 import type { ConnectionStore, Link } from '../src/storage/connections.js';
-import { CURRENT_ACCEPT_VERSION, type InboundMessage, type RecordResult } from '../src/storage/index.js';
+import {
+  CURRENT_ACCEPT_VERSION,
+  type InboundMessage,
+  type InboxSettings,
+  type InboxStore,
+  type RecordResult,
+} from '../src/storage/index.js';
 import { type Notices, NOTICE_TYPES } from '../src/storage/storage.js';
 import { emptySettings, type FakeInbox, type Settings } from './fake-inbox.js';
 
@@ -17,7 +23,7 @@ const settingsOf = (connection: Connection): Settings => (connection.settings ??
 
 const empty = (): Notices => ({ total: 0, lastReceivedAt: null, types: {} });
 
-export class FakeConnections implements ConnectionStore {
+export class FakeConnections implements ConnectionStore, InboxStore {
   list: Connection[] = [];
 
   /**
@@ -126,7 +132,7 @@ export class FakeConnections implements ConnectionStore {
         message,
         now,
       );
-      if (collected.repeated) return { counted: false, stored: false };
+      if (collected.repeated) return { counted: false, stored: false, repeated: true };
       result = collected.needsGroupName
         ? { stored: collected.stored, needsGroupName: collected.needsGroupName }
         : { stored: collected.stored };
@@ -138,6 +144,32 @@ export class FakeConnections implements ConnectionStore {
     notices.lastReceivedAt = at;
     notices.types[type] = { count: (notices.types[type]?.count ?? 0) + 1, lastReceivedAt: at };
     return { counted: true, ...result };
+  }
+
+  async settings(accountId: string): Promise<InboxSettings | undefined> {
+    this.use('settings');
+    const connection = this.of(accountId);
+    if (!connection) return undefined;
+    const { acceptedVersion, collectFrom, retentionDays, sealedAt } = settingsOf(connection);
+    return { acceptedVersion, collectFrom, retentionDays, sealedAt, linkState: connection.link?.state ?? null };
+  }
+
+  async accept(accountId: string, access: Buffer, now: Date): Promise<boolean> {
+    this.use('accept');
+    if (!this.valid(access, now)) return false;
+    const settings = settingsOf(this.of(accountId) ?? this.add(accountId));
+    if (settings.acceptedVersion !== CURRENT_ACCEPT_VERSION) {
+      settings.acceptedVersion = CURRENT_ACCEPT_VERSION;
+      settings.acceptedAt = now;
+      settings.collectFrom = now;
+    }
+    return true;
+  }
+
+  async setGroupName(linkName: string, groupJid: string, name: string, now: Date): Promise<void> {
+    this.use('setGroupName');
+    const connection = this.named(linkName);
+    if (connection) this.inbox.rename(connection, settingsOf(connection).seal, groupJid, name, now);
   }
 
   /** Avisos guardados em todas as conexões. */

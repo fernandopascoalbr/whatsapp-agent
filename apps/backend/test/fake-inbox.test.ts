@@ -81,6 +81,7 @@ describe('fake-inbox (paridade com a coleta real)', () => {
     expect(await storage.recordNotice(LINK, EVENT, false, direct('m1'), later(HOUR))).toEqual({
       counted: false,
       stored: false,
+      repeated: true,
     });
     expect((await storage.readNotices(owner.id)).total).toBe(1);
     expect(storage.inbox.messages.map((m) => m.at)).toEqual([later(HOUR)]);

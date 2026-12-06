@@ -1,7 +1,7 @@
 /** Interface do armazenamento da aplicação (contracts/storage.md). */
 import type { AccountStore } from './accounts.js';
 import type { ConnectionStore } from './connections.js';
-import type { InboundMessage, RecordResult } from './inbox.js';
+import type { InboundMessage, InboxStore, RecordResult } from './inbox.js';
 
 /** Conjunto fechado: nenhum texto vindo do aviso é gravado (data-model). */
 export const NOTICE_TYPES = ['messages.upsert', 'connection.update', 'other'] as const;
@@ -47,6 +47,7 @@ export interface Storage {
   ): Promise<RecordResult>;
   readonly accounts: AccountStore;
   readonly connections: ConnectionStore;
+  readonly inbox: InboxStore;
 }
 
 /** Falha sem detalhes de propósito: o erro do banco pode citar endereços e valores. */

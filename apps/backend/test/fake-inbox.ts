@@ -4,6 +4,7 @@ import {
   CURRENT_ACCEPT_VERSION,
   IMAGE_QUOTA_BYTES,
   type InboundMessage,
+  type InboxStore,
 } from '../src/storage/index.js';
 
 const HOUR = 3_600_000;
@@ -14,6 +15,8 @@ export interface Settings {
   acceptedAt: Date | null;
   collectFrom: Date | null;
   seal: number;
+  retentionDays: number;
+  sealedAt: Date | null;
 }
 
 export interface FakeContact {
@@ -61,12 +64,28 @@ export const emptySettings = (): Settings => ({
   acceptedAt: null,
   collectFrom: null,
   seal: 0,
+  retentionDays: 30,
+  sealedAt: null,
 });
 
-export class FakeInbox {
+export class FakeInbox implements InboxStore {
+  /** As configurações vivem nas conexões; o armazenamento falso liga este ponto a elas. */
+  store!: InboxStore;
+
   contacts: FakeContact[] = [];
   conversations: FakeConversation[] = [];
   messages: FakeMessage[] = [];
+
+  settings: InboxStore['settings'] = (accountId) => this.store.settings(accountId);
+  accept: InboxStore['accept'] = (...args) => this.store.accept(...args);
+  setGroupName: InboxStore['setGroupName'] = (...args) => this.store.setGroupName(...args);
+
+  rename(connection: object, seal: number, jid: string, name: string, now: Date): void {
+    const found = this.conversations.find(
+      (item) => item.connection === connection && item.seal === seal && item.groupJid === jid,
+    );
+    if (found) Object.assign(found, { groupName: name, groupNameAt: now });
+  }
 
   /**
    * Guarda a mensagem se a coleta está ativa. `repeated`: já existia, nada muda e o aviso não conta.

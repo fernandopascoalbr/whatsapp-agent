@@ -7,7 +7,7 @@ import {
   IntegrationError,
 } from '../../integrations/evolution/index.js';
 import { ApiException } from '../../shared/safe-exception.filter.js';
-import { type Link, STORAGE, type Storage } from '../../storage/index.js';
+import { type InboundMessage, type Link, type RecordResult, STORAGE, type Storage } from '../../storage/index.js';
 import { ConnectionLocks } from './connection-locks.js';
 import { newLinkName, PRESERVED_LINK } from './link-names.js';
 
@@ -55,7 +55,7 @@ export class ConnectionsService {
   }
 
   /** Renova o vínculo existente ou cria outro; uma sessão conectada nunca é substituída. */
-  pair(requester: Requester): Promise<{ state: 'connecting'; qrCode: string | null }> {
+  pair(requester: Requester, accept?: number): Promise<{ state: 'connecting'; qrCode: string | null }> {
     const { id } = requester.account;
     return this.locked(id, requester, async () => {
       const link = this.current(await this.storage.connections.findLink(id));
@@ -67,7 +67,7 @@ export class ConnectionsService {
         await this.ensureAccess(requester);
         qrCode = await this.evolution.connectInstance(link.name);
       } else {
-        qrCode = await this.create(requester);
+        qrCode = await this.create(requester, accept);
       }
       // O QR code só é entregue a um acesso ainda válido.
       await this.ensureAccess(requester);
@@ -117,16 +117,22 @@ export class ConnectionsService {
   }
 
   /**
-   * Conta o aviso somente em vínculo vigente. `false`: nenhum com esse nome, nada guardado. O
-   * conjunto pendente é lido antes da soma.
+   * Conta o aviso somente em vínculo vigente e, com `message`, a guarda na mesma transação se a
+   * coleta está ativa. `counted: false`: nenhum vínculo com esse nome, nada guardado. O conjunto
+   * pendente é lido antes da soma.
    */
-  async receiveNotice(linkName: string, event: string): Promise<boolean> {
-    const record = () => this.storage.recordNotice(linkName, event, this.pending.has(linkName));
-    if ((await record()).counted) return true;
-    if (linkName !== PRESERVED_LINK) return false;
+  async receiveNotice(
+    linkName: string,
+    event: string,
+    message?: InboundMessage,
+  ): Promise<RecordResult> {
+    const record = () =>
+      this.storage.recordNotice(linkName, event, this.pending.has(linkName), message);
+    const first = await record();
+    if (first.counted || first.repeated || linkName !== PRESERVED_LINK) return first;
     // Ambiente com a sessão preservada e sem conexão alguma: ela é adotada, sem dono.
     await this.storage.connections.adoptPreserved();
-    return (await record()).counted;
+    return record();
   }
 
   private current(link: Link | undefined): Link | undefined {
@@ -138,12 +144,12 @@ export class ConnectionsService {
    * Vínculo novo, em instância nova. A intenção é gravada antes de a integração ser acionada; o nome
    * só sai do conjunto pendente depois de gravado o resultado.
    */
-  private async create({ account, token }: Requester): Promise<string | null> {
+  private async create({ account, token }: Requester, accept?: number): Promise<string | null> {
     const { connections } = this.storage;
     const name = newLinkName();
     this.pending.add(name);
     try {
-      if (!(await connections.beginLink(account.id, name, token, new Date()))) throw unauthorized();
+      if (!(await connections.beginLink(account.id, name, token, new Date(), accept))) throw unauthorized();
       try {
         const qrCode = await this.evolution.createInstance(name);
         await connections.confirmLink(name);

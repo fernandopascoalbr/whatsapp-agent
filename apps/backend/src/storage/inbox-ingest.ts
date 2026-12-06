@@ -6,6 +6,7 @@ import { transaction } from './transaction.js';
 
 const HOUR = 3_600_000;
 const NONE: RecordResult = { counted: false, stored: false };
+const REPEATED: RecordResult = { counted: false, stored: false, repeated: true };
 
 interface Locked {
   id: string;
@@ -61,7 +62,7 @@ export function ingest(
     let stored = false;
     let needsGroupName: string | undefined;
     if (message && active && collects(locked, message)) {
-      if (await messageExists(query, locked.id, locked.seal, message.externalId)) return NONE;
+      if (await messageExists(query, locked.id, locked.seal, message.externalId)) return REPEATED;
       needsGroupName = await store(query, locked, message, now);
       stored = true;
     }

@@ -30,7 +30,7 @@ export class FakeStorage implements Storage {
   );
   /** Conteúdo da caixa de entrada em memória. */
   readonly inbox = new FakeInbox();
-  /** Conexões e avisos em memória. */
+  /** Conexões e avisos em memória; também responde pela caixa de entrada. */
   readonly connections: FakeConnections = new FakeConnections(
     (call) => this.use(call),
     (access, now) => this.accounts.isValid(access, now),
@@ -40,6 +40,7 @@ export class FakeStorage implements Storage {
 
   constructor(state: Partial<Pick<FakeStorage, 'prepared' | 'available'>> = {}) {
     Object.assign(this, state);
+    this.inbox.store = this.connections;
   }
 
   start(): void {}

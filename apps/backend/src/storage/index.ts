@@ -13,6 +13,8 @@ export {
   IMAGE_QUOTA_BYTES,
   type ImageRefusal,
   type InboundMessage,
+  type InboxSettings,
+  type InboxStore,
   type MessageKind,
   type RecordResult,
 } from './inbox.js';

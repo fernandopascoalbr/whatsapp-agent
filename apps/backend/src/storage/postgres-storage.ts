@@ -4,6 +4,7 @@ import { log, logStorageStepFailure } from '../shared/log.js';
 import { accountStore } from './accounts-repository.js';
 import { connectionStore } from './connections-repository.js';
 import { type PoolLike, withConnection } from './deadline.js';
+import { inboxStore } from './inbox-repository.js';
 import { ingest } from './inbox-ingest.js';
 import type { Hooks, InboundMessage, RecordResult } from './inbox.js';
 import { type Migration, migrations as known, type Query } from './migrations/index.js';
@@ -56,6 +57,7 @@ export class PostgresStorage implements Storage {
   private readonly hooks: Hooks | undefined;
   readonly accounts = accountStore((work) => this.use(work), () => this.hooks);
   readonly connections = connectionStore((work) => this.use(work));
+  readonly inbox = inboxStore((work) => this.use(work));
 
   constructor(
     private readonly config: Config,

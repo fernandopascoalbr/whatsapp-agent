@@ -1,6 +1,7 @@
 import pg from 'pg';
 import type { Config } from '../shared/config.js';
 import { log, logStorageStepFailure } from '../shared/log.js';
+import { agentStore } from './agent-repository.js';
 import { accountStore } from './accounts-repository.js';
 import { connectionStore } from './connections-repository.js';
 import { type PoolLike, withConnection } from './deadline.js';
@@ -58,6 +59,7 @@ export class PostgresStorage implements Storage {
   readonly accounts = accountStore((work) => this.use(work), () => this.hooks);
   readonly connections = connectionStore((work) => this.use(work));
   readonly inbox = inboxStore((work) => this.use(work));
+  readonly agent = agentStore((work) => this.use(work), () => this.hooks);
 
   constructor(
     private readonly config: Config,

@@ -6,16 +6,30 @@ export type {
   Role,
   StoredAccount,
 } from './accounts.js';
-export type {
-  AgentConfig,
-  AgentDecision,
-  AgentMode,
-  AgentPausedReason,
-  AgentRun,
-  AgentRunReason,
-  AgentRunState,
-  AiProvider,
-  WindowRange,
+export { type Evaluation, evaluate, insideWindow, isValidTimezone, parseWindows } from './agent-rules.js';
+export {
+  AGENT_NOTICE_VERSION,
+  LIMIT_PER_CONNECTION,
+  LIMIT_PER_CONVERSATION,
+  RULE_REASONS,
+  type AgentConfig,
+  type AgentGate,
+  type AgentStore,
+  type BeginCallResult,
+  type BeginDispatchResult,
+  type CallFailure,
+  type CallOutcome,
+  type FinishCallResult,
+  type RuleReason,
+  type RuleSnapshot,
+  type AgentDecision,
+  type AgentMode,
+  type AgentPausedReason,
+  type AgentRun,
+  type AgentRunReason,
+  type AgentRunState,
+  type AiProvider,
+  type WindowRange,
 } from './agent.js';
 export type { ConnectionStore, Link, LinkState } from './connections.js';
 export {

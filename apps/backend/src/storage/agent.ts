@@ -89,3 +89,125 @@ export interface AgentRun {
   createdAt: Date;
   updatedAt: Date;
 }
+
+/** Versão vigente do aviso do agente (FR-014). */
+export const AGENT_NOTICE_VERSION = 1;
+
+/** Motivos de FR-005, na ordem em que a avaliação os confere (data-model). */
+export const RULE_REASONS = [
+  'group',
+  'manual',
+  'off',
+  'paused',
+  'no_accept',
+  'no_token',
+  'account_disabled',
+  'not_linked',
+  'sealed',
+  'out_of_window',
+  'before_activation',
+  'not_text',
+  'owner_replied',
+  'limit',
+] as const satisfies readonly AgentRunReason[];
+
+export type RuleReason = (typeof RULE_REASONS)[number];
+
+export interface OwnerMessage {
+  /** Chave de envio da mensagem; a da própria execução não conta como resposta alheia. */
+  sendKey: string | null;
+}
+
+/**
+ * Instantâneo lido sob a trava da conexão (plan, "Serializador"): tudo que a avaliação de FR-005
+ * precisa, sem consultar nada fora dele.
+ */
+export interface RuleSnapshot {
+  runId: string;
+  now: Date;
+  /** Sem linha de agente: desligado. */
+  agent: {
+    enabled: boolean;
+    pausedReason: AgentPausedReason | null;
+    /** Aceite vigente do agente e coleta da 005 vigente. */
+    accepted: boolean;
+    /** Token do provedor escolhido gravado. */
+    hasToken: boolean;
+    activeFrom: Date | null;
+    timezone: string;
+    windows: unknown;
+  } | null;
+  accountActive: boolean;
+  linkState: string | null;
+  connectionSeal: number;
+  runSeal: number;
+  conversationKind: 'direct' | 'group';
+  manual: boolean;
+  trigger: { at: Date; kind: string; origin: string };
+  /** Mensagens da dona na conversa depois do gatilho. */
+  ownerMessagesAfter: OwnerMessage[];
+  /** Chamadas iniciadas na última hora; `null` quando o teto não se confere (checagens 2 e 3). */
+  counts: { conversation: number; connection: number } | null;
+}
+
+export const LIMIT_PER_CONVERSATION = 6;
+export const LIMIT_PER_CONNECTION = 30;
+
+/** Dados de que o executor precisa para chamar o provedor. */
+export interface CallStart {
+  outcome: 'call';
+  ruleVersion: number;
+  accountId: string;
+  connectionId: string;
+  conversationId: string;
+  triggerMessageId: string;
+  provider: AiProvider;
+  model: string | null;
+  prompt: string | null;
+  mode: AgentMode;
+}
+
+export type BeginCallResult = CallStart | { outcome: 'ignored'; reason: RuleReason } | { outcome: 'absent' };
+
+export type CallFailure = 'auth' | 'quota' | 'timeout' | 'unavailable' | 'invalid_response' | 'interrupted';
+
+export type CallOutcome = { ok: true; text: string } | { ok: false; reason: CallFailure };
+
+export type FinishCallResult =
+  | { outcome: 'draft'; expiresAt: Date }
+  /** Modo automático: segue a `beginDispatch` com o texto. */
+  | { outcome: 'proceed'; text: string }
+  | { outcome: 'cancelled'; reason: RuleReason | 'rule_changed' }
+  | { outcome: 'failed'; reason: CallFailure | 'empty' | 'too_long' }
+  | { outcome: 'absent' };
+
+export interface DispatchStart {
+  outcome: 'dispatch';
+  runId: string;
+  text: string;
+  /** `agent` sem edição; `platform` com texto editado pela pessoa. */
+  origin: 'agent' | 'platform';
+  accountId: string;
+  connectionId: string;
+  conversationId: string;
+}
+
+export type BeginDispatchResult =
+  | DispatchStart
+  | { outcome: 'cancelled'; reason: RuleReason | 'rule_changed' }
+  | { outcome: 'obsolete' }
+  | { outcome: 'expired' }
+  /** Texto inválido (fora de 1 a 4.096) ou execução fora de `calling`/`draft` (já despachada, rejeitada...). */
+  | { outcome: 'refused' }
+  | { outcome: 'absent' };
+
+/** As três checagens de FR-006, cada uma em transação própria (plan, "Serializador"). */
+export interface AgentGate {
+  beginCall(runId: string, now: Date): Promise<BeginCallResult>;
+  finishCall(runId: string, result: CallOutcome, now: Date): Promise<FinishCallResult>;
+  beginDispatch(runId: string, now: Date, edited?: string): Promise<BeginDispatchResult>;
+}
+
+export interface AgentStore {
+  readonly gate: AgentGate;
+}
